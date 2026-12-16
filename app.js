@@ -601,14 +601,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "205",
+    version: "206",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v205", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v206", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1468,11 +1468,21 @@ async function run() {
       const batchCards = bulkFiles.filter(Boolean);
       const bwFlag = ($("#mode") && $("#mode").value === "bw");
       const convertedList = [];
+      const ordinalWords = ["first", "second", "third", "fourth", "fifth"];
       for (let idx = 0; idx < batchCards.length; idx++) {
         const pct = 12 + Math.round(((idx + 0.5) / batchCards.length) * 80);
-        ov(`Interchanging card ${idx + 1}/${batchCards.length}: ${batchCards[idx].name}…`, pct);
+        const ordLabel = ordinalWords[idx] || (`#${idx + 1}`);
+        ov(`Processing ${ordLabel} template (${idx + 1}/${batchCards.length}): ${batchCards[idx].name}…`, pct);
+        // Isolate per-template state so data from one input never leaks into another output
         qrImg = null;
         portraitImg = null;
+        lastData = {};
+        window._lastMappedFaydaFields = {};
+        window._lastGoodPdfFields = {};
+        window._lastRenderData = null;
+        if (window.FAYDA_STAGING_JSON) {
+          window.FAYDA_STAGING_JSON.stagedFields = {};
+        }
         const curF = await extractExistingCard(batchCards[idx]);
         fill(curF);
         await render(curF, bwFlag);
@@ -1552,12 +1562,18 @@ async function runBulkPdfBatch(bw = false, onEachGenerated = null) {
   const generated = [];
   const baseTime = Date.now();
   try {
+    const ordLabels = ["first", "second", "third", "fourth", "fifth"];
     for (let idx = 0; idx < orders.length; idx++) {
       const ord = orders[idx];
       const pct = 10 + Math.round(((idx + 0.5) / orders.length) * 80);
-      ov(`Bulk Order ${idx + 1}/${orders.length}: ${ord.label}…`, pct);
+      const ordWord = ordLabels[idx] || (`#${idx + 1}`);
+      ov(`Processing ${ordWord} template (${idx + 1}/${orders.length}): ${ord.label}…`, pct);
       qrImg = null;
       portraitImg = null;
+      lastData = {};
+      window._lastMappedFaydaFields = {};
+      window._lastGoodPdfFields = {};
+      window._lastRenderData = null;
       const f = ord.type === "pdf"
         ? await extractFastPDF(ord.files[0])
         : await extractScreenshots(ord.files);
