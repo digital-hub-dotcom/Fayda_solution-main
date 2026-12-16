@@ -14,7 +14,7 @@ const TABS = {
   pdf: { h: "Upload Fayda PDF", d: "Instant direct conversion from official Fayda PDF to printable ID template.", s: ["Fayda PDF file"], pdf: 1 },
   bulk: { h: "Bulk PDF Converter", d: "Select multiple Fayda PDF files at once and convert them into ID cards and history automatically.", s: ["Bulk Fayda PDFs (Multiple)"], pdf: 1, bulk: 1 },
   two: { h: "2 Screenshot Basic ID", d: "Upload Profile, Front, and Back screenshots.", s: ["Profile", "Front", "Back"] },
-  swap: { h: "Template Interchange (Free)", d: "Upload an existing high-resolution ID card image (light, white, or dark background) to interchange its template for free (0 ETB).", s: ["Existing ID Card Image"], freeSwap: 1 }
+  swap: { h: "Template Interchange (Free)", d: "Upload 1 or multiple (5+) existing ID card images (including downloaded cards cleared from history) to apply the current template or keep as-is and export Mirrored A4 (up to 5 IDs/page) for free (0 ETB).", s: ["Existing ID Card Image(s) — Select 1 or Multiple (5+)"], freeSwap: 1, multi: 1 }
 };
 
 const FIELDS = [
@@ -97,8 +97,9 @@ function drawSlots() {
   $("#td").textContent = c.d;
   $("#go").disabled = true;
   if ($("#bulk-queue-list")) { $("#bulk-queue-list").classList.add("hide"); $("#bulk-queue-list").innerHTML = ""; }
+  setTimeout(injectInterchangeActionsUI, 0);
   $("#slots").innerHTML = c.s.map((n, i) =>
-    `<div class="slot"><label>${n}</label><div class="drop" data-i="${i}">${c.pdf ? "Click to select 1 or multiple PDFs" : "Click to select " + n + " screenshot"}</div><input type="file" hidden data-i="${i}" ${c.pdf ? "multiple" : ""} accept="${c.pdf ? ".pdf,application/pdf,*/*" : "image/*,.jpg,.jpeg,.png,.webp,*/*"}"></div>`
+    `<div class="slot"><label>${n}</label><div class="drop" data-i="${i}">${c.pdf ? "Click to select 1 or multiple PDFs" : (c.multi ? "Click to select 1 or multiple (5+) ID card images" : "Click to select " + n + " screenshot")}</div><input type="file" hidden data-i="${i}" ${(c.pdf || c.multi) ? "multiple" : ""} accept="${c.pdf ? ".pdf,application/pdf,*/*" : "image/*,.jpg,.jpeg,.png,.webp,*/*"}"></div>`
   ).join("");
   document.querySelectorAll(".drop").forEach(d => {
     const inp = d.nextElementSibling;
@@ -136,11 +137,15 @@ function pick(d, f, allFiles) {
       d.textContent = `✓ ${bulkFiles.length} PDF files selected in sequence (${bulkFiles[0].name} → ${bulkFiles[bulkFiles.length - 1].name})`;
       d.classList.add("has");
       $("#go").textContent = `Convert All ${bulkFiles.length} PDFs (5-in-1 A4 Groups)`;
-    } else {
+    } else if (c.multi) {
       multiList.forEach(item => {
         if (item && !bulkFiles.some(x => x && x.name === item.name && x.size === item.size)) bulkFiles.push(item);
       });
-      const sets = Math.floor(bulkFiles.length / perCard);
+      files[0] = bulkFiles[0];
+      d.textContent = `✓ ${bulkFiles.length} ID card images selected in sequence (${bulkFiles[0].name} → ${bulkFiles[bulkFiles.length - 1].name})`;
+      d.classList.add("has");
+      $("#go").textContent = `Interchange All ${bulkFiles.length} Cards to Current Template`;
+      const sets = bulkFiles.length;
       for (let i = 0; i < perCard; i++) {
         if (multiList[i]) {
           files[i] = multiList[i];
@@ -164,6 +169,15 @@ function pick(d, f, allFiles) {
         : `✓ ${f.name} (click again or use Select Multiple PDFs to add up to 100+)`;
       if (bulkFiles.length > 1) {
         $("#go").textContent = `Convert All ${bulkFiles.length} PDFs (5-in-1 A4 Groups)`;
+      }
+    } else if (c.multi) {
+      if (!bulkFiles.some(x => x && x.name === f.name && x.size === f.size)) bulkFiles.push(f);
+      files[0] = bulkFiles[0];
+      d.textContent = bulkFiles.length > 1
+        ? `✓ ${bulkFiles.length} ID card images selected (click again to add more, up to 5+)`
+        : `✓ ${f.name} (click again to add more card images)`;
+      if (bulkFiles.length > 1) {
+        $("#go").textContent = `Interchange All ${bulkFiles.length} Cards to Current Template`;
       }
     } else {
       bulkFiles = [];
@@ -587,14 +601,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "202",
+    version: "205",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v202", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v205", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -614,6 +628,67 @@ function mapStagedJsonToTemplate(bufferObj = null, targetTpl = null) {
   return normalized;
 }
 
+
+
+/* ---------- Keep As-Is & Mirrored A4 (Up to 5 IDs per A4 Sheet) ---------- */
+window.buildKeepAsIsA4Mirrored = async function(inputFiles = null) {
+  const srcFiles = (Array.isArray(inputFiles) && inputFiles.length)
+    ? inputFiles.filter(Boolean)
+    : ((Array.isArray(bulkFiles) && bulkFiles.length) ? bulkFiles.filter(Boolean) : files.filter(Boolean));
+  const slice5 = srcFiles.slice(0, 5);
+  if (!slice5.length) throw new Error("Select at least 1 card image first");
+  const items = [];
+  for (let i = 0; i < slice5.length; i++) {
+    const fl = slice5[i];
+    const dataUrl = await new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(String(r.result || ""));
+      r.onerror = rej;
+      r.readAsDataURL(fl);
+    });
+    items.push({
+      fcn: fl.name.replace(/\.[a-z0-9]+$/i, ""),
+      file: fl.name,
+      img: dataUrl
+    });
+  }
+  if (typeof window.buildA4Mirrored !== "function") {
+    throw new Error("Mirrored A4 builder not ready");
+  }
+  return await window.buildA4Mirrored(items);
+};
+
+function injectInterchangeActionsUI() {
+  if (tab !== "swap") return;
+  const slotsEl = $("#slots");
+  if (!slotsEl || $("#ti-keep-asis-box")) return;
+  const wrap = document.createElement("div");
+  wrap.id = "ti-keep-asis-box";
+  wrap.style.cssText = "margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center";
+  wrap.innerHTML = `
+    <button class="btn o" type="button" id="ti-keep-a4-btn" style="padding:8px 14px;font-size:13px">📄 Keep As-Is &amp; Download Mirrored A4 (Up to 5 IDs)</button>
+    <small style="color:var(--muted)">Uses selected card images directly on a 5-slot mirrored A4 sheet without altering their existing design.</small>
+  `;
+  slotsEl.appendChild(wrap);
+  const btn = $("#ti-keep-a4-btn");
+  if (btn) {
+    btn.onclick = async () => {
+      try {
+        ov("Building Keep As-Is Mirrored A4 sheet…", 45);
+        const a4Cv = await window.buildKeepAsIsA4Mirrored();
+        const link = document.createElement("a");
+        link.href = a4Cv.toDataURL("image/jpeg", 0.96);
+        link.download = "Fayda_Keep_As_Is_A4_Mirrored_5IDs.jpg";
+        link.click();
+        hideOv();
+        toast("Downloaded Keep As-Is Mirrored A4 sheet (up to 5 IDs) ✓", "ok");
+      } catch (err) {
+        hideOv();
+        toast(err && err.message ? err.message : "Select card image(s) first", "err");
+      }
+    };
+  }
+}
 
 if ($("#newconv")) {
   $("#newconv").onclick = () => {
@@ -1389,6 +1464,41 @@ async function run() {
   try {
     ov("Processing…", 10);
     let f;
+    if (tab === "swap" && Array.isArray(bulkFiles) && bulkFiles.length > 1) {
+      const batchCards = bulkFiles.filter(Boolean);
+      const bwFlag = ($("#mode") && $("#mode").value === "bw");
+      const convertedList = [];
+      for (let idx = 0; idx < batchCards.length; idx++) {
+        const pct = 12 + Math.round(((idx + 0.5) / batchCards.length) * 80);
+        ov(`Interchanging card ${idx + 1}/${batchCards.length}: ${batchCards[idx].name}…`, pct);
+        qrImg = null;
+        portraitImg = null;
+        const curF = await extractExistingCard(batchCards[idx]);
+        fill(curF);
+        await render(curF, bwFlag);
+        const outUrl = ($("#out") && typeof $("#out").toDataURL === "function") ? $("#out").toDataURL("image/jpeg", 0.90) : "";
+        const snapRec = typeof window.captureFullRenderSnapshot === "function" ? window.captureFullRenderSnapshot(curF, bwFlag) : null;
+        convertedList.push({
+          fcn: curF.fan_number || curF.id_number || batchCards[idx].name.replace(/\.[a-z0-9]+$/i, ""),
+          file: (curF.full_name_en ? curF.full_name_en.replace(/[^a-z0-9]+/gi, "_") : batchCards[idx].name.replace(/\.[a-z0-9]+$/i, "").replace(/[^a-z0-9]+/gi, "_")) + "_pair",
+          t: Date.now() + idx * 500,
+          img: outUrl,
+          snap: snapRec
+        });
+      }
+      window._lastBulkItems = convertedList;
+      if (typeof window.__pushInterchangeBatchToHistory === "function") {
+        window.__pushInterchangeBatchToHistory(convertedList);
+      }
+      ov("Done", 100);
+      hideOv();
+      $("#up").classList.add("hide");
+      $("#fs").classList.add("hide");
+      $("#rs").classList.remove("hide");
+      $("#rs").scrollIntoView({ behavior: "smooth" });
+      toast(`Interchanged ${convertedList.length} card(s) to current template ✓`, "ok");
+      return true;
+    }
     if (tab === "swap") {
       f = await extractExistingCard(list[0]);
     } else if (TABS[tab] && TABS[tab].pdf) {
@@ -2445,23 +2555,7 @@ async function buildA4Mirrored(streamItems) {
     x.restore();
   };
 
-  const batch = Array.isArray(streamItems) && streamItems.length > 0
-    ? streamItems.slice(0, 5)
-    : null;
-
-  if (!batch) {
-    if (_backCanvas && _frontCanvas) {
-      const cardW = 2090, cardH = Math.round(cardW * (CH / CW));
-      const marginX = 280, marginY = 180, gap = A4W - marginX * 2 - cardW * 2;
-      drawMirrored(_backCanvas, marginX, marginY, cardW, cardH);
-      drawMirrored(_frontCanvas, marginX + cardW + gap, marginY, cardW, cardH);
-    }
-    return c;
-  }
-
-  const loadedImgs = await Promise.all(batch.map(item => item && item.img ? loadDataImg(item.img) : Promise.resolve(null)));
-
-  const rows = batch.length;
+  // Exact 5-row PVC A4 ruler geometry (identical position & scale whether 1, 2, 3, 4, or 5 IDs are placed)
   const padX = 240, padTop = 110, padBottom = 110, colGap = 220;
   const maxCardW = Math.floor((A4W - padX * 2 - colGap) / 2);
   const availH = A4H - padTop - padBottom;
@@ -2470,21 +2564,58 @@ async function buildA4Mirrored(streamItems) {
   const drawW = Math.round(drawH * (CW / CH));
   const totalRowW = drawW * 2 + colGap;
   const startX = Math.floor((A4W - totalRowW) / 2);
+  const leftCardX = startX;
+  const rightCardX = startX + drawW + colGap;
 
+  const drawPvcRowRulerMarks = (ry) => {
+    x.save();
+    x.strokeStyle = "#cbd5e1";
+    x.lineWidth = 2;
+    const tick = 14;
+    [leftCardX, rightCardX].forEach(bx => {
+      // Top-left & top-right subtle PVC alignment ticks
+      x.beginPath();
+      x.moveTo(bx - 6, ry + tick); x.lineTo(bx - 6, ry - 4); x.lineTo(bx + tick, ry - 4);
+      x.moveTo(bx + drawW - tick, ry - 4); x.lineTo(bx + drawW + 6, ry - 4); x.lineTo(bx + drawW + 6, ry + tick);
+      // Bottom-left & bottom-right subtle PVC alignment ticks
+      x.moveTo(bx - 6, ry + drawH - tick); x.lineTo(bx - 6, ry + drawH + 4); x.lineTo(bx + tick, ry + drawH + 4);
+      x.moveTo(bx + drawW - tick, ry + drawH + 4); x.lineTo(bx + drawW + 6, ry + drawH + 4); x.lineTo(bx + drawW + 6, ry + drawH - tick);
+      x.stroke();
+    });
+    x.restore();
+  };
+
+  const batch = Array.isArray(streamItems) && streamItems.length > 0
+    ? streamItems.slice(0, 5)
+    : null;
+
+  if (!batch) {
+    if (_backCanvas && _frontCanvas) {
+      const ry = padTop + Math.max(0, Math.floor((slotStep - drawH) / 2));
+      drawPvcRowRulerMarks(ry);
+      drawMirrored(_backCanvas, leftCardX, ry, drawW, drawH);
+      drawMirrored(_frontCanvas, rightCardX, ry, drawW, drawH);
+    }
+    return c;
+  }
+
+  const loadedImgs = await Promise.all(batch.map(item => item && item.img ? loadDataImg(item.img) : Promise.resolve(null)));
+
+  const rows = Math.min(5, batch.length);
   for (let r = 0; r < rows; r++) {
     const ry = padTop + r * slotStep + Math.max(0, Math.floor((slotStep - drawH) / 2));
+    drawPvcRowRulerMarks(ry);
     const im = loadedImgs[r];
     if (im && im.naturalWidth > 0) {
-      // Side-by-side image has Front on left [0..cardW] and Back on right [im.width - cardW..im.width]
       const ratio = CW / (CW * 2 + GAP);
       const srcCardW = Math.round(im.naturalWidth * ratio);
       const srcH = im.naturalHeight;
       // Row r: Back mirrored on Left, Front mirrored on Right
-      drawMirroredCrop(im, im.naturalWidth - srcCardW, 0, srcCardW, srcH, startX, ry, drawW, drawH);
-      drawMirroredCrop(im, 0, 0, srcCardW, srcH, startX + drawW + colGap, ry, drawW, drawH);
+      drawMirroredCrop(im, im.naturalWidth - srcCardW, 0, srcCardW, srcH, leftCardX, ry, drawW, drawH);
+      drawMirroredCrop(im, 0, 0, srcCardW, srcH, rightCardX, ry, drawW, drawH);
     } else if (r === 0 && _backCanvas && _frontCanvas) {
-      drawMirrored(_backCanvas, startX, ry, drawW, drawH);
-      drawMirrored(_frontCanvas, startX + drawW + colGap, ry, drawW, drawH);
+      drawMirrored(_backCanvas, leftCardX, ry, drawW, drawH);
+      drawMirrored(_frontCanvas, rightCardX, ry, drawW, drawH);
     }
   }
   return c;

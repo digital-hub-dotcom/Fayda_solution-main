@@ -1203,6 +1203,22 @@ let U = Lg("user"),
 
 
 
+  window.__pushInterchangeBatchToHistory = function(items = []) {
+    if (!Array.isArray(items) || !items.length) return;
+    items.forEach((it, idx) => {
+      H.push({
+        email: (U && U.email) || "guest",
+        fcn: it.fcn || "—",
+        file: it.file || "interchanged_pair",
+        seq: H.length + idx + 1,
+        t: it.t || (Date.now() + idx * 500),
+        img: it.img || "",
+        snap: it.snap || null
+      });
+    });
+    saveH();
+  };
+
   function saveH() {
     for (let i = H.length - 1; ; i--) {
       try { Sv("hist", H); return; }
