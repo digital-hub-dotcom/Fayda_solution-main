@@ -942,12 +942,16 @@
   function applyShellSlotExtras() {
     const cur = getCurTab();
     const f = cur === "fan", q = cur === "qr";
-    const hasSlots = Boolean(getTabs()[cur] && getTabs()[cur].s && getTabs()[cur].s.length > 0);
-    Q("#sel3").classList.toggle("hide", !hasSlots);
+    const tabCfg = getTabs()[cur] || {};
+    const isPdf = Boolean(tabCfg.pdf || cur === "pdf" || cur === "bulk");
+    const isTwoShot = cur === "two";
+    const allowMulti = Boolean(isPdf || isTwoShot);
     if (Q("#sel3")) {
-      const isPdf = Boolean((getTabs()[cur] && getTabs()[cur].pdf) || cur === "pdf" || cur === "bulk");
-      Q("#sel3").textContent = isPdf ? "Select Multiple PDFs (up to 100+)" : "Select Multiple Screenshots";
-      if (Q("#m3")) Q("#m3").accept = isPdf ? ".pdf,application/pdf,*/*" : "image/*,.jpg,.jpeg,.png,.webp,*/*";
+      Q("#sel3").classList.toggle("hide", !allowMulti);
+      Q("#sel3").textContent = isPdf ? "Select Multiple PDFs" : "Select All at Once";
+      if (Q("#m3")) {
+        Q("#m3").accept = isPdf ? ".pdf,application/pdf,*/*" : "image/*,.jpg,.jpeg,.png,.webp,*/*";
+      }
     }
     Q("#ct").classList.toggle("hide", f);
     Q("#mbox").classList.toggle("hide", f);

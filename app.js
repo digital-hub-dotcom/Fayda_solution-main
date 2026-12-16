@@ -98,7 +98,7 @@ function drawSlots() {
   $("#go").disabled = true;
   if ($("#bulk-queue-list")) { $("#bulk-queue-list").classList.add("hide"); $("#bulk-queue-list").innerHTML = ""; }
   $("#slots").innerHTML = c.s.map((n, i) =>
-    `<div class="slot"><label>${n}</label><div class="drop" data-i="${i}">Click to select 1 or multiple ${c.pdf ? "PDFs (up to 100+)" : "screenshots"}</div><input type="file" hidden data-i="${i}" multiple accept="${c.pdf ? ".pdf,application/pdf,*/*" : "image/*,.jpg,.jpeg,.png,.webp,*/*"}"></div>`
+    `<div class="slot"><label>${n}</label><div class="drop" data-i="${i}">${c.pdf ? "Click to select 1 or multiple PDFs" : "Click to select " + n + " screenshot"}</div><input type="file" hidden data-i="${i}" ${c.pdf ? "multiple" : ""} accept="${c.pdf ? ".pdf,application/pdf,*/*" : "image/*,.jpg,.jpeg,.png,.webp,*/*"}"></div>`
   ).join("");
   document.querySelectorAll(".drop").forEach(d => {
     const inp = d.nextElementSibling;
@@ -555,7 +555,8 @@ async function extractScreenshots(list) {
     // Contrast/pick most frequent 16-digit FAN candidate
     const counts = Object.create(null);
     for (const c of fanCandidates) counts[c] = (counts[c] || 0) + 1;
-    f.fan_number = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
+    const sortedFans = Object.entries(counts || {}).sort((a, b) => b[1] - a[1]);
+    if (sortedFans.length && sortedFans[0]) f.fan_number = sortedFans[0][0];
   } else {
     const fallback16 = compactDigits.replace(/\s+/g, "").match(/\d{16}/);
     if (fallback16) f.fan_number = fallback16[0];
