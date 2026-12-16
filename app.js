@@ -587,14 +587,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "200",
+    version: "201",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v200", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v201", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1262,7 +1262,26 @@ async function extractExistingCard(cardFile) {
   portraitImg = cropCanvas(frontCv, 0.068, 0.269, 0.312, 0.635);
   qrImg = cropCanvas(backCv, 0.456, 0.058, 0.502, 0.805);
   const fanBoxCrop = cropCanvas(frontCv, 0.454, 0.754, 0.266, 0.172);
-  const finBoxCrop = cropCanvas(backCv, 0.058, 0.820, 0.286, 0.058);
+  const rawFinCrop = cropCanvas(backCv, 0.058, 0.820, 0.286, 0.058);
+  const finBoxCrop = (() => {
+    const fc2 = document.createElement("canvas");
+    fc2.width = rawFinCrop.width;
+    fc2.height = rawFinCrop.height;
+    const fx2 = fc2.getContext("2d");
+    fx2.drawImage(rawFinCrop, 0, 0);
+    const id2 = fx2.getImageData(0, 0, fc2.width, fc2.height);
+    const d2 = id2.data;
+    for (let i = 0; i < d2.length; i += 4) {
+      const lum = 0.299 * d2[i] + 0.587 * d2[i + 1] + 0.114 * d2[i + 2];
+      if (lum > 185) {
+        d2[i + 3] = 0;
+      } else if (lum > 135) {
+        d2[i + 3] = Math.max(0, Math.min(255, Math.round((185 - lum) * 5.0)));
+      }
+    }
+    fx2.putImageData(id2, 0, 0);
+    return fc2;
+  })();
   const snBoxCrop = cropCanvas(backCv, 0.768, 0.906, 0.192, 0.052);
 
   // Strip old template background cleanly from all text/label/emblem zones (supports light/mint, white, and dark-mode cards)
@@ -1354,8 +1373,11 @@ async function extractExistingCard(cardFile) {
             continue;
           }
           if (isOliveLabel) {
-            // Keep olive/sage labels bold and readable (min alpha 175 for dark/mid olive strokes)
-            d[idx + 3] = Math.max(0, Math.min(255, Math.round((184 - lum) * 10.5)));
+            // Darken and intensify olive/sage labels so they stay crisp, bold & high-contrast on any template
+            d[idx] = Math.max(0, Math.round(r * 0.72));
+            d[idx + 1] = Math.max(0, Math.round(g * 0.70));
+            d[idx + 2] = Math.max(0, Math.round(b * 0.55));
+            d[idx + 3] = Math.max(190, Math.min(255, Math.round((192 - lum) * 12.0)));
             continue;
           }
           // Every other background / guilloché pixel becomes 100% transparent
@@ -1572,7 +1594,7 @@ function to3MBJpeg(canvas) {
 }
 const sx = x => (x / 1000) * CW;
 const sy = y => (y / 624) * CH;
-const INK = "#0b0f14", OLIVE = "#77743d", TEAL = "#0e4f66";
+const INK = "#0b0f14", OLIVE = "#5b5822", TEAL = "#0e4f66";
 let _frontCanvas = null, _backCanvas = null;
 
 function roundRectPath(c, x, y, w, h, r) {
@@ -2275,11 +2297,11 @@ async function render(rawF, bw) {
   drawFaydaWordmark(cf, sx(758), sy(372), sx(198), sy(78), false);
 
   /* Front Details Column (x = 398) — Labels + Values */
-  txf("ሙሉ ስም | Full Name", 398, 152, 18.5, lc, "700", "left", 520);
-  txf(v("full_name_am"), 398, 184, 27.5, INK, "800", "left", 520);
-  txf(v("full_name_en"), 398, 217, 28.5, INK, "800", "left", 520);
+  txf("ሙሉ ስም | Full Name", 398, 152, 20, lc, "800", "left", 520);
+  txf(v("full_name_am"), 398, 185, 28, INK, "800", "left", 520);
+  txf(v("full_name_en"), 398, 218, 29, INK, "800", "left", 520);
 
-  txf("የትውልድ ቀን | Date of Birth", 398, 256, 18.5, lc, "700", "left", 420);
+  txf("የትውልድ ቀን | Date of Birth", 398, 256, 20, lc, "800", "left", 420);
   const fmtEcMon = (d) => {
     const m = /^(\d{4})[\/.\-](\d{1,2})[\/.\-](\d{1,2})$/.exec(String(d || "").trim());
     if (!m) return d;
@@ -2290,11 +2312,11 @@ async function render(rawF, bw) {
   const dobText = [v("date_of_birth_eth"), fmtGC(v("date_of_birth"))].filter(Boolean).join(" | ");
   txf(dobText, 398, 288, 25.5, INK, "800", "left", 420);
 
-  txf("ጾታ | Sex", 398, 326, 18.5, lc, "700", "left", 320);
+  txf("ጾታ | Sex", 398, 326, 20, lc, "800", "left", 320);
   const sexText = v("sex") ? `${v("sex_am") || (v("sex") === "Female" ? "ሴት" : "ወንድ")} | ${v("sex")}` : "";
-  txf(sexText, 398, 358, 25.5, INK, "800", "left", 320);
+  txf(sexText, 398, 359, 26, INK, "800", "left", 320);
 
-  txf("የሚያበቃበት ቀን | Date of Expiry", 398, 396, 18.5, lc, "700", "left", 420);
+  txf("የሚያበቃበት ቀን | Date of Expiry", 398, 396, 20, lc, "800", "left", 420);
   const expText = [v("expiry_date_eth"), v("expiry_date")].filter(Boolean).join(" | ");
   txf(expText, 398, 428, 25.5, INK, "800", "left", 420);
 
@@ -2395,12 +2417,12 @@ async function render(rawF, bw) {
         cf.drawImage(fanBoxIm, sx(456), sy(472), sx(262), sy(104));
       }
 
-      // Back card: new template background + background-free text + exact QR, FIN & SN white boxes
+      // Back card: new template background + background-free text (shifted +8px down for clean top margin above Phone Number) + transparent FIN
       cb.save();
       setCtxFilter(cb, getTplFilter());
       drawGuillocheBg(cb, true);
       cb.restore();
-      cb.drawImage(fgBackIm, 0, 0, CW, CH);
+      cb.drawImage(fgBackIm, 0, sy(8), CW, CH);
 
       // Exact QR Code White Box
       roundRectPath(cb, sx(448), sy(28), sx(518), sy(518), 12);
@@ -2410,12 +2432,9 @@ async function render(rawF, bw) {
         cb.drawImage(qrImg, sx(460), sy(40), sx(494), sy(494));
       }
 
-      // Exact FIN White Box (perfectly aligned at x=55, y=510, w=292, h=40 with zero old background border)
-      roundRectPath(cb, sx(55), sy(510), sx(292), sy(40), 7);
-      cb.fillStyle = "#ffffff";
-      cb.fill();
+      // Transparent FIN text & divider placed directly on the template (no unwanted white box)
       if (finBoxIm) {
-        cb.drawImage(finBoxIm, sx(60), sy(513), sx(282), sy(34));
+        cb.drawImage(finBoxIm, sx(56), sy(512), sx(286), sy(36));
       }
 
       // Exact Serial Number (SN) White Box
@@ -2472,18 +2491,18 @@ async function render(rawF, bw) {
   };
 
   /* Left Column Details (x = 55) — Labels + Values */
-  txb("ስልክ | Phone Number", 55, 58, 19.5, lc, "700", "left", 380);
-  txb(v("phone_number"), 55, 92, 28.5, INK, "800", "left", 380);
+  txb("ስልክ | Phone Number", 55, 66, 21, lc, "800", "left", 380);
+  txb(v("phone_number"), 55, 100, 29, INK, "800", "left", 380);
 
-  txb("ዜግነት | Nationality", 55, 126, 19.5, lc, "700", "left", 380);
-  txb("(በተገለጸው መሰረት | Self Declared)", 55, 146, 14.5, lc, "700", "left", 380);
+  txb("ዜግነት | Nationality", 55, 134, 21, lc, "800", "left", 380);
+  txb("(በተገለጸው መሰረት | Self Declared)", 55, 155, 15.5, lc, "800", "left", 380);
   const rawNat = v("nationality") || "Ethiopian";
   const natLabel = /^ethiopia$/i.test(rawNat) ? "Ethiopian" : rawNat;
   const natAm = /ethiopia/i.test(natLabel) ? "ኢትዮጵያዊ" : (v("nationality_am") || natLabel);
-  txb(`${natAm} | ${natLabel}`, 55, 179, 26.5, INK, "800", "left", 380);
+  txb(`${natAm} | ${natLabel}`, 55, 187, 27, INK, "800", "left", 380);
 
-  txb("አድራሻ | Address", 55, 212, 19.5, lc, "700", "left", 380);
-  let y = 244;
+  txb("አድራሻ | Address", 55, 220, 21, lc, "800", "left", 380);
+  let y = 252;
   [["region_am", "region"], ["zone_am", "zone"], ["woreda_am", "woreda"]].forEach(([a, e]) => {
     if (v(a)) {
       txb(v(a), 55, y, 25.5, INK, "800", "left", 380);
