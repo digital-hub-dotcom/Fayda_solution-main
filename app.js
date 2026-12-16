@@ -587,14 +587,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "198",
+    version: "199",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v198", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v199", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1396,8 +1396,7 @@ async function extractExistingCard(cardFile) {
     ]);
     const fanM = (rFan.data.text || "").replace(/[^\d]/g, "").match(/\d{16}/);
     if (fanM) f.fan_number = fanM[0];
-    const enLine = (rName.data.text || "").split(/?
-/).map(s => s.trim()).find(s => /^[A-Za-z][A-Za-z\s'-]{3,}$/.test(s));
+    const enLine = (rName.data.text || "").split(/\r?\n/).map(s => s.trim()).find(s => /^[A-Za-z][A-Za-z\s'-]{3,}$/.test(s));
     if (enLine) f.full_name_en = enLine;
   } catch (_) {}
 
