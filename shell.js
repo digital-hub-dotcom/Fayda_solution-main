@@ -219,7 +219,7 @@ let U = Lg("user"),
     const box = Q("#tpl-picker");
     if (box) {
       drawTplPicker();
-      box.onclick = e => {
+      box.onclick = async e => {
         const card = e.target.closest("[data-tp]");
         if (!card) return;
         TID = +card.dataset.tp;

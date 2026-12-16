@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "214",
+    version: "215",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v214", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v215", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -739,7 +739,7 @@ window.buildKeepAsIsA4Mirrored = async function(inputFiles = null) {
   if (typeof window.buildA4Mirrored !== "function") {
     throw new Error("Mirrored A4 builder not ready");
   }
-  return await window.buildA4Mirrored(items);
+  return window.buildA4Mirrored(items);
 };
 
 function injectInterchangeActionsUI() {
