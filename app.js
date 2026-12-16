@@ -1740,7 +1740,7 @@ async function render(f, bw) {
   drawPortrait(cf, portraitImg, sx(824), sy(460), sx(94), sy(114), bw, keepWhite);
 
   /* Metallic gold "ፋይዳ" wordmark */
-  drawFaydaWordmark(cf, sx(758), sy(372), sx(198), sy(78), profileBw);
+  drawFaydaWordmark(cf, sx(758), sy(372), sx(198), sy(78), false);
 
   /* Front Details Column (x = 398) — Labels + Values */
   txf("ሙሉ ስም | Full Name", 398, 152, 18.5, lc, "700", "left", 520);
