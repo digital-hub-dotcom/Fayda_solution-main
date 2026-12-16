@@ -861,7 +861,7 @@ function drawGuillocheBg(c, isBack) {
 /* Subtle Ethiopian national emblem star security watermark with radiating rays */
 function drawFrontRightStar(c) {
   c.save();
-  const cx = sx(768), cy = sy(248), r = sx(116);
+  const cx = sx(772), cy = sy(266), r = sx(128);
   c.translate(cx, cy);
 
   /* Soft luminous backing glow */
@@ -1287,7 +1287,18 @@ async function render(f, bw) {
   txf(v("full_name_en"), 398, 217, 28.5, INK, "800", "left", 520);
 
   txf("የትውልድ ቀን | Date of Birth", 398, 256, 18.5, lc, "700", "left", 420);
-  const dobText = [v("date_of_birth_eth"), v("date_of_birth")].filter(Boolean).join(" | ");
+  const fmtEcMon = (d) => {
+    const m = /^(\d{4})[\/.\-](\d{1,2})[\/.\-](\d{1,2})$/.exec(String(d || "").trim());
+    if (!m) return d;
+    const idx = parseInt(m[2], 10) - 1;
+    const mon = (typeof MONS !== "undefined" && MONS[idx]) ? MONS[idx] : m[2];
+    return `${m[1]}/${mon}/${m[3].padStart(2, "0")}`;
+  };
+  const dobRaw = v("date_of_birth");
+  const dobGcSlash = /^(\d{4})\/([A-Za-z]{3}|\d{2})\/(\d{2})$/.test(dobRaw)
+    ? dobRaw
+    : dobRaw;
+  const dobText = [dobGcSlash, fmtEcMon(v("date_of_birth_eth"))].filter(Boolean).join(" | ");
   txf(dobText, 398, 288, 25.5, INK, "800", "left", 420);
 
   txf("ጾታ | Sex", 398, 326, 18.5, lc, "700", "left", 320);
@@ -1303,20 +1314,43 @@ async function render(f, bw) {
   txf("ቁጥር", 400, 529, 16, lc, "700", "left", 46);
   txf("FAN", 402, 553, 16, lc, "700", "left", 46);
 
-  roundRectPath(cf, sx(450), sy(468), sx(274), sy(126), 12);
+  roundRectPath(cf, sx(450), sy(468), sx(274), sy(112), 12);
   cf.fillStyle = "#ffffff";
   cf.fill();
 
   const fanRaw = v("fan_number").replace(/\D/g, "") || "0000000000000000";
   const fanDisplay = fanRaw.replace(/(\d{4})(?=\d)/g, "$1 ").trim();
-  txf(fanDisplay, 462, 491, 19.5, INK, "800", "left", 250);
+  const barX = 462, barW = 250;
+  try {
+    cf.save();
+    cf.fillStyle = INK;
+    cf.font = F(20.5, "800");
+    cf.textAlign = "left";
+    const chars = [...fanDisplay];
+    if (chars.length > 1) {
+      const glyphWidths = chars.map(ch => cf.measureText(ch).width);
+      const totalGlyphW = glyphWidths.reduce((acc, w) => acc + w, 0);
+      const targetW = sx(barW);
+      const gapSpace = (targetW - totalGlyphW) / (chars.length - 1);
+      let curX = sx(barX);
+      const yPos = sy(493);
+      for (let i = 0; i < chars.length; i++) {
+        cf.fillText(chars[i], curX, yPos);
+        curX += glyphWidths[i] + gapSpace;
+      }
+    } else {
+      cf.fillText(fanDisplay, sx(barX), sy(493), sx(barW));
+    }
+    cf.restore();
+  } catch (_) {
+    txf(fanDisplay, barX, 493, 20.5, INK, "800", "left", barW);
+  }
 
   try {
     const b = document.createElement("canvas");
     JsBarcode(b, fanRaw, { format: "CODE128", displayValue: false, height: 68, margin: 0, width: 2.2 });
-    cf.drawImage(b, sx(462), sy(501), sx(250), sy(64));
+    cf.drawImage(b, sx(barX), sy(503), sx(barW), sy(66));
   } catch (_) {}
-  txf(`FAN ${fanDisplay}`, 587, 586, 19, INK, "800", "center", 254);
 
   /* ================= BACK CARD ================= */
   const bc = document.createElement("canvas");
@@ -1349,7 +1383,8 @@ async function render(f, bw) {
 
   txb("ዜግነት | Nationality", 55, 126, 19.5, lc, "700", "left", 380);
   txb("(በተገለጸው መሰረት | Self Declared)", 55, 146, 14.5, lc, "700", "left", 380);
-  const natLabel = v("nationality") || "Ethiopia";
+  const rawNat = v("nationality") || "Ethiopian";
+  const natLabel = /^ethiopia$/i.test(rawNat) ? "Ethiopian" : rawNat;
   const natAm = /ethiopia/i.test(natLabel) ? "ኢትዮጵያዊ" : (v("nationality_am") || natLabel);
   txb(`${natAm} | ${natLabel}`, 55, 179, 26.5, INK, "800", "left", 380);
 
@@ -1400,9 +1435,10 @@ async function render(f, bw) {
   cb.lineTo(sx(110), sy(544));
   cb.stroke();
   const finDigits = v("id_number").replace(/\D/g, "");
+  const finSep = (window.TPL && window.TPL.finStyle === "space") ? " " : "-";
   const finFmt = finDigits
-    ? finDigits.replace(/(\d{4})(?=\d)/g, "$1 ").trim()
-    : v("id_number").replace(/-/g, " ").trim();
+    ? finDigits.replace(/(\d{4})(?=\d)/g, "$1" + finSep).trim()
+    : v("id_number").trim();
   txb(`FIN ${finFmt}`, 118, 538, 22, INK, "800", "left", 220);
 
   /* Bottom Legal Disclaimer */
