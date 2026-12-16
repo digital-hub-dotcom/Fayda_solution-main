@@ -315,30 +315,30 @@ async function extractFastPDF(file) {
   const nameLn = cellLines(0.25, 0.66, 0.245, 0.300, /ሙሉ\s*ስም|First|Middle|Surname|০৮৯৯৭০/i);
   const fanLn  = cellLines(0.10, 0.29, 0.260, 0.300, /FCN/i);
   const dobLn  = cellLines(0.08, 0.33, 0.325, 0.368, /ትውልድ|Date\s*of\s*Birth|Birth|৭৮৯৫/i);
-  const regLn  = cellLines(0.32, 0.66, 0.325, 0.368, /ክልል|Region|HAA/i);
+  const regLn  = cellLines(0.32, 0.66, 0.328, 0.368, /^(?:ክልል|Region|HAA)(?:\s*[\/|:-]\s*(?:ክልል|Region|HAA))*$/i);
   const sexLn  = cellLines(0.08, 0.33, 0.364, 0.408, /ፆታ|SEX/i);
-  const zonLn  = cellLines(0.32, 0.66, 0.364, 0.408, /ክፍለ|ከተማ|ዞን|Subcity|zone/i);
+  const zonLn  = cellLines(0.32, 0.66, 0.367, 0.408, /^(?:ክፍለ\s*ከተማ|ዞን|Subcity|zone)(?:\s*[\/|:-]\s*(?:ክፍለ\s*ከተማ|ዞን|Subcity|zone))*$/i);
   const natLn  = cellLines(0.08, 0.33, 0.405, 0.448, /ዜግነት|Nationality/i);
-  const worLn  = cellLines(0.32, 0.66, 0.405, 0.448, /ወረዳ|Woreda/i);
+  const worLn  = cellLines(0.32, 0.66, 0.407, 0.448, /^(?:ወረዳ|Woreda)(?:\s*[\/|:-]\s*(?:ወረዳ|Woreda))*$/i);
   const phLn   = cellLines(0.08, 0.33, 0.444, 0.482, /ስልክ|Phone/i);
 
   const pickAm = arr => arr.find(s => /[\u1200-\u137F]/.test(s)) || "";
-  const pickEn = arr => arr.find(s => /[A-Za-z]/.test(s) && !/Date\s*of\s*Birth|Subcity|Nationality|Woreda|Phone|Region|SEX/i.test(s)) || "";
+  const pickEn = arr => arr.find(s => /[A-Za-z]/.test(s) && !/^(?:Date\s*of\s*Birth|Subcity|Nationality|Woreda|Phone|Region|SEX)[\s\/|:-]*$/i.test(s)) || "";
   const dateTokens = dobLn.join(" ").match(/\d{2,4}[\/.-]\d{1,2}[\/.-]\d{2,4}/g) || [];
-  const ecDob = dateTokens.find(d => d.startsWith("19") || d.startsWith("20")) || dobLn[0] || "";
-  const gcDob = dateTokens.find(d => d !== ecDob) || dobLn[1] || "";
+  const ecDob = dateTokens.find(d => /^\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4}$/.test(d)) || dateTokens[0] || "";
+  const gcDob = dateTokens.find(d => d !== ecDob && /^\d{4}[\/.-]\d{1,2}[\/.-]\d{1,2}$/.test(d)) || dateTokens[1] || "";
 
   const f = {
     full_name_am: pickAm(nameLn) || nameLn[0] || "",
     full_name_en: pickEn(nameLn) || nameLn[1] || "",
     fan_number: fanLn.join("").replace(/\D/g, ""),
-    date_of_birth_eth: ecDob,
+    date_of_birth_eth: ecDob.replace(/[.-]/g, "/"),
     date_of_birth: fmtGC(gcDob),
     region_am: pickAm(regLn) || "",
     region: pickEn(regLn) || "",
     sex_am: pickAm(sexLn) || "",
     sex: /female|ሴት/i.test(sexLn.join(" ")) ? "Female" : "Male",
-    nationality: pickEn(natLn) || "Ethiopia",
+    nationality: pickEn(natLn) || "Ethiopian",
     zone_am: pickAm(zonLn) || "",
     zone: pickEn(zonLn) || "",
     woreda_am: pickAm(worLn) || "",
@@ -381,6 +381,11 @@ async function extractFastPDF(file) {
 
   portraitImg = cropCanvas(pgCv, 0.0904, 0.1184, 0.1428, 0.1396);
   qrImg = cropCanvas(pgCv, 0.1848, 0.4882, 0.2755, 0.1924);
+  try {
+    const qCtx = qrImg.getContext("2d");
+    const qScan = jsQR(qCtx.getImageData(0, 0, qrImg.width, qrImg.height).data, qrImg.width, qrImg.height, { inversionAttempts: "attemptBoth" });
+    if (qScan && qScan.data) f.qr_data = qScan.data;
+  } catch (_) {}
 
   /* 3. Fast independent micro-OCR on ONLY the 3 raster-only fields (Expiry, Issue, FIN) */
   ov("Processing card numbers…", 68);
@@ -405,9 +410,9 @@ async function extractFastPDF(file) {
   try {
     if (!engWorker) engWorker = await Tesseract.createWorker("eng");
     const [rExp, rIss, rFin] = await Promise.all([
-      engWorker.recognize(prepStrip(cropCanvas(pgCv, 0.695, 0.326, 0.150, 0.016))),
-      engWorker.recognize(prepStrip(cropCanvas(pgCv, 0.895, 0.140, 0.025, 0.125, -90))),
-      engWorker.recognize(prepStrip(cropCanvas(pgCv, 0.815, 0.580, 0.095, 0.022)))
+      engWorker.recognize(prepStrip(cropCanvas(pgCv, 0.685, 0.318, 0.175, 0.028))),
+      engWorker.recognize(prepStrip(cropCanvas(pgCv, 0.890, 0.130, 0.035, 0.145, -90))),
+      engWorker.recognize(prepStrip(cropCanvas(pgCv, 0.805, 0.572, 0.115, 0.030)))
     ]);
 
     const [expEc, expGc] = parseDatePair(rExp.data.text);
@@ -1294,11 +1299,7 @@ async function render(f, bw) {
     const mon = (typeof MONS !== "undefined" && MONS[idx]) ? MONS[idx] : m[2];
     return `${m[1]}/${mon}/${m[3].padStart(2, "0")}`;
   };
-  const dobRaw = v("date_of_birth");
-  const dobGcSlash = /^(\d{4})\/([A-Za-z]{3}|\d{2})\/(\d{2})$/.test(dobRaw)
-    ? dobRaw
-    : dobRaw;
-  const dobText = [dobGcSlash, fmtEcMon(v("date_of_birth_eth"))].filter(Boolean).join(" | ");
+  const dobText = [v("date_of_birth_eth"), fmtGC(v("date_of_birth"))].filter(Boolean).join(" | ");
   txf(dobText, 398, 288, 25.5, INK, "800", "left", 420);
 
   txf("ጾታ | Sex", 398, 326, 18.5, lc, "700", "left", 320);
