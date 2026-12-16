@@ -318,16 +318,85 @@ function mapExactFaydaFields(raw = {}, prior = {}) {
   return out;
 }
 
-const get = () => {
-  const f = { nationality: "Ethiopian", ...(window._lastMappedFaydaFields || {}), ...lastData };
-  FIELDS.forEach(([k]) => {
-    const el = $("#f-" + k);
-    if (el && el.value && el.value.trim()) f[k] = el.value.trim();
+/* ---------- Complete Data Collector (Same Precision as PDF -> Template) ---------- */
+function collectAllCardData(incoming = {}) {
+  const domVals = {};
+  if (typeof FIELDS !== "undefined" && Array.isArray(FIELDS)) {
+    FIELDS.forEach(([k]) => {
+      const el = $("#f-" + k);
+      if (el && el.value != null && String(el.value).trim() !== "") {
+        domVals[k] = String(el.value).trim();
+      }
+    });
+  }
+  const stagedVals = (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {};
+  const pdfGoodVals = window._lastGoodPdfFields || {};
+  const mappedVals = window._lastMappedFaydaFields || {};
+  const renderVals = window._lastRenderData || {};
+  const baseLast = lastData || {};
+
+  const merged = Object.assign(
+    { nationality: "Ethiopian" },
+    stagedVals,
+    pdfGoodVals,
+    mappedVals,
+    renderVals,
+    baseLast,
+    domVals,
+    incoming || {}
+  );
+
+  [
+    "full_name_am", "full_name_en",
+    "date_of_birth_eth", "date_of_birth",
+    "sex", "sex_am",
+    "expiry_date_eth", "expiry_date",
+    "date_of_issue_eth", "date_of_issue",
+    "fan_number", "phone_number",
+    "nationality", "nationality_am",
+    "region_am", "region",
+    "zone_am", "zone",
+    "woreda_am", "woreda",
+    "id_number", "serial_number", "qr_data"
+  ].forEach(key => {
+    const cur = cleanFieldVal(merged[key] == null ? "" : String(merged[key]).trim());
+    const isZeroFan = (key === "fan_number") && /^0+$/.test(cur.replace(/\D/g, ""));
+    if (!cur || isZeroFan) {
+      for (const src of [incoming, domVals, baseLast, renderVals, mappedVals, pdfGoodVals, stagedVals]) {
+        if (!src) continue;
+        const cand = cleanFieldVal(src[key] == null ? "" : String(src[key]).trim());
+        const candZeroFan = (key === "fan_number") && /^0+$/.test(cand.replace(/\D/g, ""));
+        if (cand && !candZeroFan) {
+          merged[key] = cand;
+          break;
+        }
+      }
+    }
   });
-  return mapExactFaydaFields(f, window._lastMappedFaydaFields || {});
+
+  const exact = mapExactFaydaFields(merged, Object.assign({}, pdfGoodVals, mappedVals));
+  if (exact.fan_number && /^\d{16}$/.test(exact.fan_number.replace(/\D/g, "")) && !/^0{16}$/.test(exact.fan_number.replace(/\D/g, ""))) {
+    window._lastGoodPdfFields = Object.assign({}, window._lastGoodPdfFields || {}, exact);
+  }
+  return exact;
+}
+
+window.collectAllCardData = collectAllCardData;
+
+window.applyTemplateWithFullData = async function(nextTpl, bw) {
+  if (nextTpl && typeof nextTpl === "object") {
+    window.TPL = nextTpl;
+  }
+  const fullData = collectAllCardData(window._lastRenderData || lastData || {});
+  fill(fullData);
+  const useBw = (typeof bw === "boolean") ? bw : Boolean(window._bwProfile || ($("#mode") && $("#mode").value === "bw"));
+  await render(fullData, useBw);
+  return fullData;
 };
+
+const get = () => collectAllCardData(lastData);
 const fill = f => {
-  const mapped = mapExactFaydaFields(f, window._lastMappedFaydaFields || {});
+  const mapped = collectAllCardData(f);
   stageFaydaDataToJson(mapped, (window.TPL && window.TPL.id) || 1);
   lastData = { ...mapped };
   FIELDS.forEach(([k]) => { const e = $("#f-" + k); if (e) e.value = mapped[k] || ""; });
@@ -518,14 +587,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "189",
+    version: "190",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v189", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v190", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1955,7 +2024,8 @@ const getTplFilter = () => (window.TPL && window.TPL.filter) ? window.TPL.filter
 const setCtxFilter = (ctx, value) => { try { ctx.filter = value; } catch (_) {} };
 
 async function render(rawF, bw) {
-  const staged = stageFaydaDataToJson(rawF || {}, (window.TPL && window.TPL.id) || 1);
+  const collected = collectAllCardData(rawF || {});
+  const staged = stageFaydaDataToJson(collected, (window.TPL && window.TPL.id) || 1);
   const f = mapStagedJsonToTemplate(staged, window.TPL || null);
   await document.fonts.load('700 28px "Noto Sans Ethiopic"');
   const profileBw = Boolean(bw || window._bwProfile);

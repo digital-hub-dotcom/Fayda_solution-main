@@ -166,7 +166,9 @@ let U = Lg("user"),
         drawTplPicker();
         tpls();
         closeModal();
-        if (typeof render === "function" && window._lastRenderData) {
+        if (typeof window.applyTemplateWithFullData === "function") {
+          window.applyTemplateWithFullData(window.TPL, Boolean(window._bwProfile));
+        } else if (typeof render === "function" && window._lastRenderData) {
           render(window._lastRenderData, Boolean(window._bwProfile));
         }
         notify("Template selected: " + window.TPL.name, "ok");
@@ -206,7 +208,9 @@ let U = Lg("user"),
         setTpl();
         drawTplPicker();
         tpls();
-        if (typeof render === "function" && window._lastRenderData) {
+        if (typeof window.applyTemplateWithFullData === "function") {
+          await window.applyTemplateWithFullData(window.TPL, Boolean(window._bwProfile));
+        } else if (typeof render === "function" && window._lastRenderData) {
           await render(window._lastRenderData, Boolean(window._bwProfile));
         }
         notify("Template set: " + window.TPL.name, "ok");
