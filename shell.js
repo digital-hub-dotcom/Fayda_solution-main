@@ -19,6 +19,10 @@
   }
 
   const Lg = k => {
+const DEFAULT_PAY = [
+    ["Telebirr — Ermias Firew (Primary)", "Ermias Firew Mulugeta", "0902682361", "Pay using Telebirr mobile money"],
+    ["Telebirr — Ermias Firew (Secondary)", "Ermias Firew Mulugeta", "0920889688", "Pay using Telebirr mobile money"]
+  ];
     try { return JSON.parse(localStorage.getItem(k) || "null"); }
     catch { return null; }
   };
@@ -908,7 +912,7 @@
 
   const FALLBACK_TABS = {
     three: { h: "3 Screenshots", d: "Upload Front, Back, and Profile photos", s: ["Front", "Back", "Profile"] },
-    two: { h: "2 Screenshot Basic ID", d: "Upload Front and Back screenshots", s: ["Front", "Back"] },
+    two: { h: "2 Screenshot Basic ID", d: "Upload Profile, Front, and Back screenshots", s: ["Profile", "Front", "Back"] },
     pdf: { h: "Upload PDF", d: "Upload your official Fayda PDF file", s: ["Fayda PDF"] },
     fan: { h: "Convert using FAN", d: "Request an OTP using your 16-digit FAN", s: [] },
     qr: { h: "FAN + QR Screenshot", d: "Enter the FAN and upload the QR screenshot", s: ["QR Screenshot"] }
@@ -999,7 +1003,7 @@
 
   if (hasApp) {
     Object.assign(TABS.three, { h: "3 Screenshots", d: "Upload Front, Back, and Profile photos", s: ["Front", "Back", "Profile"] });
-    Object.assign(TABS.two, { s: ["Front", "Back"] });
+    Object.assign(TABS.two, { h: "2 Screenshot Basic ID", d: "Upload Profile, Front, and Back screenshots", s: ["Profile", "Front", "Back"] });
     TABS.fan = { h: "Convert using FAN", d: "Request an OTP using your 16-digit FAN", s: [] };
     TABS.qr = { h: "FAN + QR Screenshot", d: "Enter the FAN and upload the QR screenshot", s: ["QR Screenshot"] };
 
@@ -1586,11 +1590,7 @@ for (let i = H.length - 1; ; i--) {
   }
 
   /* checkout */
-  const DEFAULT_PAY = [
-    ["Telebirr — Ermias Firew (Primary)", "Ermias Firew Mulugeta", "0902682361", "Pay using Telebirr mobile money"],
-    ["Telebirr — Ermias Firew (Secondary)", "Ermias Firew Mulugeta", "0920889688", "Pay using Telebirr mobile money"]
-  ];
-  const _rawPay = (Lg("custom_pay") && Lg("custom_pay").length) ? Lg("custom_pay") : DEFAULT_PAY;
+    const _rawPay = (Lg("custom_pay") && Lg("custom_pay").length) ? Lg("custom_pay") : DEFAULT_PAY;
   const PAY = _rawPay.filter(row => !(Array.isArray(row) && /ebirr/i.test(String(row[0] || ""))));
   let bp = 0, bm = 0;
 
