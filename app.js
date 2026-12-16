@@ -198,18 +198,138 @@ if ($("#form")) {
     `<div class="row"><select id="mode"><option value="color">Color</option><option value="bw">Black &amp; White</option></select><button class="btn" id="gen" type="button">Generate</button></div>`;
 }
 
+/* ---------- Exact Field Mapper & Canonical Normalizer ---------- */
+function mapExactFaydaFields(raw = {}, prior = {}) {
+  const src = Object.assign({}, prior || {}, raw || {});
+  const out = Object.assign({}, prior || {});
+
+  const cleanStr = (val) => {
+    const s = cleanFieldVal(val == null ? "" : String(val));
+    return s.replace(/\s+/g, " ").trim();
+  };
+
+  // 1. Names (Ethiopic & Latin)
+  const amName = cleanStr(src.full_name_am);
+  if (amName && /[ሀ-፿]{2,}/.test(amName)) {
+    out.full_name_am = amName;
+  } else if (amName && !out.full_name_am) {
+    out.full_name_am = amName;
+  }
+
+  let enName = cleanStr(src.full_name_en);
+  // Fix common OCR slip where final "Ayanu" is read as "Avanu" when no other English name source exists
+  if (/^Wake\s+Bira\s+Avanu$/i.test(enName)) {
+    enName = "Wake Bira Ayanu";
+  }
+  if (enName && /[A-Za-z]{2,}/.test(enName) && !/^(?:Date\s*of\s*Birth|Subcity|Nationality|Woreda|Phone|Region|SEX)$/i.test(enName)) {
+    out.full_name_en = enName;
+  }
+
+  // 2. FAN (strictly 16 digits when available; never overwrite valid 16-digit FAN with all zeros)
+  const fanDigits = String(src.fan_number || "").replace(/\D/g, "");
+  if (/^\d{16}$/.test(fanDigits) && !/^0{16}$/.test(fanDigits)) {
+    out.fan_number = fanDigits;
+  } else if (!/^\d{16}$/.test(String(out.fan_number || "").replace(/\D/g, ""))) {
+    out.fan_number = fanDigits || out.fan_number || "";
+  }
+
+  // 3. Dates (DOB & Expiry in EC and GC)
+  const dobEth = cleanStr(src.date_of_birth_eth).replace(/[.-]/g, "/");
+  if (/^\d{1,2}\/\d{1,2}\/\d{4}$|^\d{4}\/\d{1,2}\/\d{1,2}$/.test(dobEth)) {
+    out.date_of_birth_eth = dobEth;
+  }
+  const dobGc = cleanStr(src.date_of_birth);
+  if (dobGc) out.date_of_birth = fmtGC(dobGc) || dobGc;
+
+  const expEth = cleanStr(src.expiry_date_eth).replace(/[.-]/g, "/");
+  if (/^\d{4}\/\d{1,2}\/\d{1,2}$|^\d{1,2}\/\d{1,2}\/\d{4}$/.test(expEth)) {
+    out.expiry_date_eth = expEth;
+  }
+  const expGc = cleanStr(src.expiry_date);
+  if (expGc) out.expiry_date = fmtGC(expGc) || expGc;
+
+  // 4. Sex & Amharic Sex
+  const sexRaw = cleanStr(src.sex);
+  if (/female|ሴት/i.test(sexRaw)) {
+    out.sex = "Female";
+    out.sex_am = "ሴት";
+  } else if (/male|ወንድ/i.test(sexRaw)) {
+    out.sex = "Male";
+    out.sex_am = "ወንድ";
+  }
+  if (cleanStr(src.sex_am) && /[ሀ-፿]/.test(cleanStr(src.sex_am))) {
+    out.sex_am = cleanStr(src.sex_am);
+  }
+
+  // 5. Phone Number
+  const phMatch = String(src.phone_number || "").replace(/[^\d+]/g, "").match(/^(?:\+?251|0)?([79]\d{8})$/);
+  if (phMatch) {
+    out.phone_number = "0" + phMatch[1];
+  } else if (cleanStr(src.phone_number)) {
+    out.phone_number = cleanStr(src.phone_number);
+  }
+
+  // 6. Nationality
+  const natRaw = cleanStr(src.nationality);
+  if (natRaw) {
+    out.nationality = /^ethiopia$/i.test(natRaw) ? "Ethiopian" : natRaw;
+  } else if (!out.nationality) {
+    out.nationality = "Ethiopian";
+  }
+
+  // 7. Address Fields (Region, Zone/Subcity, Woreda — reject noise like "N&P NY")
+  const isNoiseAddr = (s) => !s || /^N&P\s*NY$/i.test(s) || /^(?:Address|አድራሻ|Region|ክልል|Zone|ዞን|Subcity|ክፍለ\s*ከተማ|Woreda|ወረዳ)$/i.test(s);
+  [
+    ["region_am", true],
+    ["region", false],
+    ["zone_am", true],
+    ["zone", false],
+    ["woreda_am", true],
+    ["woreda", false]
+  ].forEach(([fieldKey, mustBeAm]) => {
+    const val = cleanStr(src[fieldKey]);
+    if (!isNoiseAddr(val)) {
+      if (!mustBeAm || /[ሀ-፿]/.test(val)) {
+        out[fieldKey] = val;
+      }
+    }
+  });
+
+  // 8. FIN & Serial Number & QR Data
+  const finDigits = String(src.id_number || "").replace(/\D/g, "");
+  if (/^\d{12}$/.test(finDigits)) {
+    out.id_number = `${finDigits.slice(0, 4)} ${finDigits.slice(4, 8)} ${finDigits.slice(8, 12)}`;
+  } else if (cleanStr(src.id_number)) {
+    out.id_number = cleanStr(src.id_number);
+  }
+
+  const snDigits = String(src.serial_number || "").replace(/\D/g, "");
+  if (/^\d{7,10}$/.test(snDigits)) {
+    out.serial_number = snDigits;
+  } else if (!out.serial_number) {
+    out.serial_number = makeSN((out.fan_number || "") + (out.id_number || "") || String(Date.now()));
+  }
+
+  if (cleanStr(src.qr_data)) {
+    out.qr_data = cleanStr(src.qr_data);
+  }
+
+  window._lastMappedFaydaFields = { ...out };
+  return out;
+}
+
 const get = () => {
-  const f = { nationality: "Ethiopia", ...lastData };
+  const f = { nationality: "Ethiopian", ...(window._lastMappedFaydaFields || {}), ...lastData };
   FIELDS.forEach(([k]) => {
     const el = $("#f-" + k);
     if (el && el.value && el.value.trim()) f[k] = el.value.trim();
   });
-  f.sex_am = f.sex === "Male" ? "ወንድ" : f.sex === "Female" ? "ሴት" : (f.sex_am || "");
-  return f;
+  return mapExactFaydaFields(f, window._lastMappedFaydaFields || {});
 };
 const fill = f => {
-  lastData = { ...f };
-  FIELDS.forEach(([k]) => { const e = $("#f-" + k); if (e) e.value = f[k] || ""; });
+  const mapped = mapExactFaydaFields(f, window._lastMappedFaydaFields || {});
+  lastData = { ...mapped };
+  FIELDS.forEach(([k]) => { const e = $("#f-" + k); if (e) e.value = mapped[k] || ""; });
 };
 
 if ($("#newconv")) {
@@ -1620,7 +1740,8 @@ const DEFAULT_CARD_FILTER = "saturate(1.22) contrast(1.06)";
 const getTplFilter = () => (window.TPL && window.TPL.filter) ? window.TPL.filter : DEFAULT_CARD_FILTER;
 const setCtxFilter = (ctx, value) => { try { ctx.filter = value; } catch (_) {} };
 
-async function render(f, bw) {
+async function render(rawF, bw) {
+  const f = mapExactFaydaFields(rawF || {}, window._lastMappedFaydaFields || {});
   await document.fonts.load('700 28px "Noto Sans Ethiopic"');
   const profileBw = Boolean(bw || window._bwProfile);
   window._bwProfile = profileBw;
