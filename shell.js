@@ -920,7 +920,7 @@ let U = Lg("user"),
 
   const FALLBACK_TABS = {
     three: { h: "3 Screenshots", d: "Upload Front, Back, and Profile photos", s: ["Front", "Back", "Profile"] },
-    two: { h: "2 Screenshot Basic ID", d: "Upload Profile, Front, and Back screenshots", s: ["Profile", "Front", "Back"] },
+    two: { h: "Front, Back & Profile Screenshots", d: "Upload Front, Back, and Profile screenshots", s: ["Front", "Back", "Profile"] },
     pdf: { h: "Upload PDF", d: "Upload your official Fayda PDF file", s: ["Fayda PDF"] },
     fan: { h: "Convert using FAN", d: "Request an OTP using your 16-digit FAN", s: [] },
     qr: { h: "FAN + QR Screenshot", d: "Enter the FAN and upload the QR screenshot", s: ["QR Screenshot"] },

@@ -13,7 +13,7 @@ const $ = s => document.querySelector(s);
 const TABS = {
   pdf: { h: "Upload Fayda PDF", d: "Instant direct conversion from official Fayda PDF to printable ID template.", s: ["Fayda PDF file"], pdf: 1 },
   bulk: { h: "Bulk PDF Converter", d: "Select multiple Fayda PDF files at once and convert them into ID cards and history automatically.", s: ["Bulk Fayda PDFs (Multiple)"], pdf: 1, bulk: 1 },
-  two: { h: "2 Screenshot Basic ID", d: "Upload Profile, Front, and Back screenshots.", s: ["Profile", "Front", "Back"] },
+  two: { h: "Front, Back & Profile Screenshots", d: "Upload Front, Back, and Profile screenshots to stage JSON and render onto the selected template.", s: ["Front", "Back", "Profile"] },
   swap: { h: "Template Interchange (Free)", d: "Upload 1 or multiple (5+) existing ID card images (including downloaded cards cleared from history) to apply the current template or keep as-is and export Mirrored A4 (up to 5 IDs/page) for free (0 ETB).", s: ["Existing ID Card Image(s) — Select 1 or Multiple (5+)"], freeSwap: 1, multi: 1 }
 };
 
@@ -601,14 +601,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "206",
+    version: "211",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v206", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v211", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -748,6 +748,168 @@ function cropCanvas(src, rx, ry, rw, rh, rotDeg = 0) {
   return c;
 }
 
+
+/* ---------- Unified PDF-Style Reader for Screenshots & All Templates ---------- */
+async function extractDigitalCardDocument(sourceInput, hintRole = "card") {
+  const isFileObj = sourceInput && typeof sourceInput.arrayBuffer === "function";
+  const bytes = isFileObj ? await sourceInput.arrayBuffer() : null;
+  const img = isFileObj
+    ? await loadImg(sourceInput)
+    : (typeof sourceInput === "string" ? await loadDataImg(sourceInput) : sourceInput);
+  if (!img) throw new Error("Could not load digital card input");
+
+  const iw = img.naturalWidth || img.width || 1000;
+  const ih = img.naturalHeight || img.height || 624;
+  const scale = (window.innerWidth <= 820) ? 1.5 : 2.0;
+  const pgCv = document.createElement("canvas");
+  pgCv.width = Math.max(600, Math.round(iw * Math.min(scale, 2.0)));
+  pgCv.height = Math.max(400, Math.round(ih * Math.min(scale, 2.0)));
+  const pCtx = pgCv.getContext("2d");
+  pCtx.fillStyle = "#ffffff";
+  pCtx.fillRect(0, 0, pgCv.width, pgCv.height);
+  pCtx.drawImage(img, 0, 0, pgCv.width, pgCv.height);
+
+  // Split side-by-side card into Front & Back if wide, or treat single panel according to hintRole
+  const isWidePair = pgCv.width > pgCv.height * 1.45;
+  const frontCv = isWidePair ? cropCanvas(pgCv, 0.0, 0.0, 0.48, 1.0) : pgCv;
+  const backCv = isWidePair ? cropCanvas(pgCv, 0.52, 0.0, 0.48, 1.0) : pgCv;
+
+  if (hintRole === "profile") {
+    portraitImg = pgCv;
+  } else if (!portraitImg) {
+    const isTall = frontCv.height > frontCv.width * 1.15;
+    portraitImg = isTall
+      ? cropCanvas(frontCv, 0.24, 0.145, 0.52, 0.355)
+      : cropCanvas(frontCv, 0.068, 0.269, 0.312, 0.635);
+  }
+
+  if (hintRole !== "profile" && !qrImg) {
+    const isTallBack = backCv.height > backCv.width * 1.15;
+    qrImg = isTallBack
+      ? cropCanvas(backCv, 0.080, 0.115, 0.840, 0.450)
+      : cropCanvas(backCv, 0.456, 0.058, 0.502, 0.805);
+  }
+
+  const f = { nationality: "Ethiopian", _sourceByteLen: bytes ? bytes.byteLength : 0 };
+  try {
+    if (qrImg) {
+      const qCtx = qrImg.getContext("2d");
+      const qScan = jsQR(qCtx.getImageData(0, 0, qrImg.width, qrImg.height).data, qrImg.width, qrImg.height, { inversionAttempts: "attemptBoth" });
+      if (qScan && qScan.data) f.qr_data = qScan.data;
+    }
+  } catch (_) {}
+
+  // Coordinate-indexed text items & baseline grouping (mirrors PDF getTextContent + cellLines)
+  const items = [];
+  const pushWords = (words, xNorm, yNorm) => {
+    if (!Array.isArray(words)) return;
+    words.forEach(w => {
+      const txt = cleanFieldVal(w && w.text ? String(w.text).trim() : "");
+      if (!txt || !w.bbox) return;
+      const cx = ((w.bbox.x0 + w.bbox.x1) / 2) / pgCv.width;
+      const cy = ((w.bbox.y0 + w.bbox.y1) / 2) / pgCv.height;
+      items.push({ t: txt, x: cx, y: cy, rawX: xNorm, rawY: yNorm });
+    });
+  };
+
+  const cellLines = (x0, x1, y0, y1, skipRe) => {
+    const sub = items
+      .filter(i => i.x >= x0 && i.x <= x1 && i.y >= y0 && i.y <= y1)
+      .sort((a, b) => a.y - b.y || a.x - b.x);
+    const lines = [];
+    for (const it of sub) {
+      const last = lines[lines.length - 1];
+      if (last && Math.abs(it.y - last.y) < 0.015) last.items.push(it);
+      else lines.push({ y: it.y, items: [it] });
+    }
+    const out = [];
+    for (const ln of lines) {
+      const txt = ln.items.sort((a, b) => a.x - b.x).map(i => i.t).join(" ").replace(/\s+/g, " ").trim();
+      const cTxt = cleanFieldVal(txt);
+      if (cTxt && (!skipRe || !skipRe.test(cTxt)) && !out.includes(cTxt)) out.push(cTxt);
+    }
+    return out;
+  };
+
+  try {
+    if (!amhWorker) amhWorker = await Tesseract.createWorker("amh+eng");
+    if (!engWorker) engWorker = await Tesseract.createWorker("eng");
+    const [rAmh, rEng] = await Promise.all([
+      amhWorker.recognize(pgCv),
+      engWorker.recognize(pgCv)
+    ]);
+    pushWords(rAmh && rAmh.data && rAmh.data.words, 0, 0);
+    pushWords(rEng && rEng.data && rEng.data.words, 0, 0);
+
+    const fullTxt = [
+      (rAmh && rAmh.data && rAmh.data.text) || "",
+      (rEng && rEng.data && rEng.data.text) || ""
+    ].join("\n");
+
+    const pickAm = arr => arr.find(s => /[\u1200-\u137F]/.test(s)) || "";
+    const pickEn = arr => arr.find(s => /[A-Za-z]/.test(s) && !/^(?:Date\s*of\s*Birth|Subcity|Nationality|Woreda|Phone|Region|SEX)[\s\/|:-]*$/i.test(s)) || "";
+
+    const nameLn = cellLines(0.05, 0.95, 0.15, 0.55, /ሙሉ\s*ስም|First|Middle|Surname/i);
+    const fanLn = cellLines(0.05, 0.95, 0.45, 0.95, /FCN|FAN/i);
+    const phLn = cellLines(0.05, 0.95, 0.05, 0.65, /ስልክ|Phone/i);
+
+    if (!f.full_name_am) f.full_name_am = pickAm(nameLn);
+    if (!f.full_name_en) f.full_name_en = pickEn(nameLn);
+
+    const fanM = fullTxt.replace(/(\d)[ -](?=\d)/g, "$1").match(/\b(\d{16})\b/);
+    if (fanM && !/^0{16}$/.test(fanM[1])) f.fan_number = fanM[1];
+
+    const phM = fullTxt.match(/\b((?:\+?251|0)[79]\d{8})\b/);
+    if (phM) f.phone_number = phM[1];
+
+    const allEcDates = fullTxt.match(/\b\d{1,2}\/\d{1,2}\/\d{4}\b|\b20\d{2}\/\d{2}\/\d{2}\b/g) || [];
+    const allGcDates = fullTxt.match(/\b(?:19|20)\d{2}\/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|\d{2})\/\d{1,2}\b/gi) || [];
+    if (allEcDates[0]) f.date_of_birth_eth = allEcDates[0];
+    if (allGcDates[0]) f.date_of_birth = fmtGC(allGcDates[0]);
+
+    // Targeted micro-OCR strips for expiry date, issue date, and FIN when needed
+    const prepStrip = (src) => {
+      const c = document.createElement("canvas");
+      c.width = src.width * 2 + 24;
+      c.height = src.height * 2 + 24;
+      const x = c.getContext("2d");
+      x.fillStyle = "#fff";
+      x.fillRect(0, 0, c.width, c.height);
+      x.filter = "grayscale(1) contrast(1.75)";
+      x.drawImage(src, 12, 12, src.width * 2, src.height * 2);
+      return c;
+    };
+    const [rExp, rIss, rFin] = await Promise.all([
+      engWorker.recognize(prepStrip(cropCanvas(pgCv, 0.05, 0.45, 0.90, 0.35))),
+      engWorker.recognize(prepStrip(cropCanvas(pgCv, 0.0, 0.05, 0.20, 0.90, -90))),
+      engWorker.recognize(prepStrip(cropCanvas(pgCv, 0.05, 0.65, 0.90, 0.30)))
+    ]);
+    const expTxt = (rExp && rExp.data && rExp.data.text) || "";
+    const expEc = (expTxt.match(/\b20\d{2}\/\d{2}\/\d{2}\b/) || [""])[0];
+    const expGc = (expTxt.match(/\b20\d{2}\/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\/\d{1,2}\b/i) || [""])[0];
+    if (expEc) f.expiry_date_eth = expEc;
+    if (expGc) f.expiry_date = fmtGC(expGc);
+
+    const issTxt = (rIss && rIss.data && rIss.data.text) || "";
+    const issEc = (issTxt.match(/\b20\d{2}\/\d{2}\/\d{2}\b/) || [""])[0];
+    const issGc = (issTxt.match(/\b20\d{2}\/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\/\d{1,2}\b/i) || [""])[0];
+    if (issEc) f.date_of_issue_eth = issEc;
+    if (issGc) f.date_of_issue = fmtGC(issGc);
+
+    const finM = ((rFin && rFin.data && rFin.data.text) || fullTxt).replace(/[^\d\s]/g, " ").match(/\b(\d{4})\s*(\d{4})\s*(\d{4})\b/);
+    if (finM) f.id_number = `${finM[1]} ${finM[2]} ${finM[3]}`;
+
+    if (/ሴት|\bfemale\b/i.test(fullTxt)) { f.sex = "Female"; f.sex_am = "ሴት"; }
+    else if (/ወንድ|\bmale\b/i.test(fullTxt)) { f.sex = "Male"; f.sex_am = "ወንድ"; }
+  } catch (_) {}
+
+  if (!f.serial_number) {
+    f.serial_number = makeSN((f.fan_number || "") + (f.id_number || "") || String(Date.now()));
+  }
+  return mapExactFaydaFields(f, f);
+}
+window.extractDigitalCardDocument = extractDigitalCardDocument;
+
 async function extractFastPDF(file) {
   if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
     pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
@@ -850,10 +1012,11 @@ async function extractFastPDF(file) {
   /* 2. Render PDF page at 3x for crisp Portrait, QR, and card-only numeric crops */
   ov("Processing photo & QR…", 42);
   const isSmallDevice = (window.innerWidth <= 820) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
-  const vp = page.getViewport({ scale: isSmallDevice ? 2.0 : 3.0 });
+  const vp = page.getViewport({ scale: isSmallDevice ? 3.0 : 4.0 });
   const pgCv = document.createElement("canvas");
   pgCv.width = vp.width;
   pgCv.height = vp.height;
+  applyHighQualitySmoothing(pgCv.getContext("2d"));
   await page.render({ canvasContext: pgCv.getContext("2d"), viewport: vp }).promise;
 
   portraitImg = cropCanvas(pgCv, 0.0904, 0.1184, 0.1428, 0.1396);
@@ -1268,6 +1431,8 @@ async function extractScreenshots(list) {
   }
 
   f.serial_number = makeSN((f.fan_number || "") + (f.id_number || "") || String(Date.now()));
+  const normalizedScr = mapExactFaydaFields(f, f);
+  Object.assign(f, normalizedScr);
   return f;
 }
 
@@ -1428,8 +1593,8 @@ async function extractExistingCard(cardFile) {
 
     const regAm = pickFirstAm(rRegAm.data.text);
     const regEn = pickFirstEn(rRegEn.data.text);
-    const zonAm = pickFirstAm(rZonAm.data.text);
-    const zonEn = pickFirstEn(rZonEn.data.text);
+    const zonAm = (rZonAm.data.text || "").split(/\r?\n/).map(s => cleanFieldVal(s.replace(/^[=•·|]+/, "").trim())).filter(s => /[\u1200-\u137F]{2,}/.test(s)).join(" - ") || pickFirstAm(rZonAm.data.text);
+    const zonEn = (rZonEn.data.text || "").split(/\r?\n/).map(s => cleanFieldVal(s.replace(/^[=•·|]+/, "").trim())).filter(s => /[A-Za-z]{2,}/.test(s) && !/[\u1200-\u137F]/.test(s)).join(" - ") || pickFirstEn(rZonEn.data.text);
     const worAm = pickFirstAm(rWorAm.data.text);
     const worEn = pickFirstEn(rWorEn.data.text);
 
@@ -2237,7 +2402,53 @@ function drawPortrait(c, img, x, y, w, h, bw, keepWhite) {
   c.restore();
 }
 
-const DEFAULT_CARD_FILTER = "saturate(1.22) contrast(1.06)";
+
+/* ---------- HD Clarity & Crisp Detail Enhancer (Zero Blur) ---------- */
+function applyHighQualitySmoothing(ctx) {
+  if (!ctx) return;
+  try {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+  } catch (_) {}
+}
+
+function enhanceHdCanvasClarity(canvas) {
+  if (!canvas || !canvas.width || !canvas.height) return canvas;
+  try {
+    const w = canvas.width, h = canvas.height;
+    const ctx = canvas.getContext("2d");
+    applyHighQualitySmoothing(ctx);
+
+    const softCv = document.createElement("canvas");
+    softCv.width = w;
+    softCv.height = h;
+    const sCtx = softCv.getContext("2d");
+    applyHighQualitySmoothing(sCtx);
+    try { sCtx.filter = "blur(0.45px)"; } catch (_) {}
+    sCtx.drawImage(canvas, 0, 0, w, h);
+
+    const origData = ctx.getImageData(0, 0, w, h);
+    const softData = sCtx.getImageData(0, 0, w, h);
+    const od = origData.data;
+    const sd = softData.data;
+    const amount = 0.28;
+    for (let i = 0; i < od.length; i += 4) {
+      const dr = od[i] - sd[i];
+      const dg = od[i + 1] - sd[i + 1];
+      const db = od[i + 2] - sd[i + 2];
+      if (Math.abs(dr) < 42 && Math.abs(dg) < 42 && Math.abs(db) < 42) {
+        od[i] = Math.max(0, Math.min(255, Math.round(od[i] + dr * amount)));
+        od[i + 1] = Math.max(0, Math.min(255, Math.round(od[i + 1] + dg * amount)));
+        od[i + 2] = Math.max(0, Math.min(255, Math.round(od[i + 2] + db * amount)));
+      }
+    }
+    ctx.putImageData(origData, 0, 0);
+  } catch (_) {}
+  return canvas;
+}
+window.enhanceHdCanvasClarity = enhanceHdCanvasClarity;
+
+const DEFAULT_CARD_FILTER = "saturate(1.25) contrast(1.10)";
 const getTplFilter = () => (window.TPL && window.TPL.filter) ? window.TPL.filter : DEFAULT_CARD_FILTER;
 const setCtxFilter = (ctx, value) => { try { ctx.filter = value; } catch (_) {} };
 
@@ -2540,10 +2751,12 @@ async function render(rawF, bw) {
   cv.width = CW * 2 + GAP;
   cv.height = CH;
   const ctx = cv.getContext("2d");
+  applyHighQualitySmoothing(ctx);
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, cv.width, cv.height);
   ctx.drawImage(fc, 0, 0);
   ctx.drawImage(bc, CW + GAP, 0);
+  enhanceHdCanvasClarity(cv);
 }
 
 /* Build A4 Mirrored Sheet (Rows 1..5 in exact sequence: Back mirrored on Left, Front mirrored on Right — PVC heat-transfer layout) */
@@ -2634,6 +2847,7 @@ async function buildA4Mirrored(streamItems) {
       drawMirrored(_frontCanvas, rightCardX, ry, drawW, drawH);
     }
   }
+  enhanceHdCanvasClarity(c);
   return c;
 }
 window.buildA4Mirrored = buildA4Mirrored;
