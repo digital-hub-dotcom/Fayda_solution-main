@@ -328,9 +328,223 @@ const get = () => {
 };
 const fill = f => {
   const mapped = mapExactFaydaFields(f, window._lastMappedFaydaFields || {});
+  stageFaydaDataToJson(mapped, (window.TPL && window.TPL.id) || 1);
   lastData = { ...mapped };
   FIELDS.forEach(([k]) => { const e = $("#f-" + k); if (e) e.value = mapped[k] || ""; });
 };
+
+/* ---------- Temporary JSON Staging Buffer Before Template Mapping ---------- */
+window.FAYDA_STAGING_JSON = {
+  "version": "189",
+  "status": "staged_for_template_mapping",
+  "createdAt": "2026-12-16T18:59:00+03:00",
+  "targetGrid": {
+    "referenceWidth": 1000,
+    "referenceHeight": 624,
+    "canvasWidth": 2400,
+    "canvasHeight": 1500,
+    "gutter": 168
+  },
+  "stagedFields": {
+    "full_name_am": "",
+    "full_name_en": "",
+    "date_of_birth_eth": "",
+    "date_of_birth": "",
+    "sex_am": "",
+    "sex": "",
+    "expiry_date_eth": "",
+    "expiry_date": "",
+    "date_of_issue_eth": "",
+    "date_of_issue": "",
+    "fan_number": "",
+    "phone_number": "",
+    "nationality_am": "ኢትዮጵያዊ",
+    "nationality": "Ethiopian",
+    "region_am": "",
+    "region": "",
+    "zone_am": "",
+    "zone": "",
+    "woreda_am": "",
+    "woreda": "",
+    "id_number": "",
+    "serial_number": "",
+    "qr_data": ""
+  },
+  "templateCoordinateMap": {
+    "front": {
+      "full_name_am": {
+        "x": 398,
+        "y": 184,
+        "size": 27.5,
+        "weight": "800",
+        "align": "left",
+        "maxW": 520
+      },
+      "full_name_en": {
+        "x": 398,
+        "y": 217,
+        "size": 28.5,
+        "weight": "800",
+        "align": "left",
+        "maxW": 520
+      },
+      "date_of_birth_pair": {
+        "x": 398,
+        "y": 288,
+        "size": 25.5,
+        "weight": "800",
+        "align": "left",
+        "maxW": 420
+      },
+      "sex_pair": {
+        "x": 398,
+        "y": 358,
+        "size": 25.5,
+        "weight": "800",
+        "align": "left",
+        "maxW": 320
+      },
+      "expiry_date_pair": {
+        "x": 398,
+        "y": 428,
+        "size": 25.5,
+        "weight": "800",
+        "align": "left",
+        "maxW": 420
+      },
+      "fan_number": {
+        "x": 450,
+        "y": 468,
+        "boxW": 274,
+        "boxH": 112,
+        "textY": 493,
+        "barcodeY": 503
+      },
+      "date_of_issue_eth": {
+        "x": 39,
+        "y": 588,
+        "offset": 122,
+        "size": 18,
+        "rotateDeg": -90
+      },
+      "date_of_issue": {
+        "x": 39,
+        "y": 588,
+        "offset": 416,
+        "size": 18,
+        "rotateDeg": -90
+      },
+      "portrait_main": {
+        "x": 68,
+        "y": 168,
+        "w": 312,
+        "h": 396
+      },
+      "portrait_mini": {
+        "x": 824,
+        "y": 460,
+        "w": 94,
+        "h": 114
+      },
+      "fayda_wordmark": {
+        "x": 758,
+        "y": 372,
+        "w": 198,
+        "h": 78,
+        "keepGoldInBw": true
+      }
+    },
+    "back": {
+      "phone_number": {
+        "x": 55,
+        "y": 92,
+        "size": 28.5,
+        "weight": "800",
+        "align": "left",
+        "maxW": 380
+      },
+      "nationality_pair": {
+        "x": 55,
+        "y": 179,
+        "size": 26.5,
+        "weight": "800",
+        "align": "left",
+        "maxW": 380
+      },
+      "address": {
+        "x": 55,
+        "startY": 244,
+        "size": 25.5,
+        "weight": "800",
+        "align": "left",
+        "maxW": 380,
+        "stepAm": 30,
+        "stepEn": 38
+      },
+      "qr_box": {
+        "x": 448,
+        "y": 28,
+        "boxW": 518,
+        "boxH": 518,
+        "imgX": 460,
+        "imgY": 40,
+        "imgSize": 494
+      },
+      "fin_box": {
+        "x": 55,
+        "y": 510,
+        "boxW": 292,
+        "boxH": 40,
+        "textX": 118,
+        "textY": 538,
+        "size": 22
+      },
+      "serial_number": {
+        "x": 764,
+        "y": 564,
+        "boxW": 200,
+        "boxH": 36,
+        "textX": 816,
+        "textY": 589,
+        "size": 22
+      }
+    }
+  }
+};
+
+function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
+  const mapped = mapExactFaydaFields(fields || {}, window._lastMappedFaydaFields || {});
+  const tplId = selectedTemplateId != null
+    ? Number(selectedTemplateId)
+    : Number((window.TPL && window.TPL.id) || 1);
+  const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
+    version: "189",
+    status: "staged_for_template_mapping",
+    stagedAt: new Date().toISOString(),
+    targetTemplateId: tplId,
+    stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
+  });
+  window.FAYDA_STAGING_JSON = bufferObj;
+  try { localStorage.setItem("fayda_staged_json_v189", JSON.stringify(bufferObj)); } catch (_) {}
+  return bufferObj;
+}
+
+function mapStagedJsonToTemplate(bufferObj = null, targetTpl = null) {
+  const buf = bufferObj || window.FAYDA_STAGING_JSON || {};
+  const baseFields = (buf && buf.stagedFields) || {};
+  const normalized = mapExactFaydaFields(baseFields, window._lastMappedFaydaFields || {});
+  if (targetTpl && typeof targetTpl === "object") {
+    window.TPL = targetTpl;
+  }
+  window.FAYDA_STAGING_JSON = Object.assign({}, buf, {
+    status: "mapped_to_template",
+    mappedTemplateId: Number((window.TPL && window.TPL.id) || buf.targetTemplateId || 1),
+    mappedAt: new Date().toISOString(),
+    stagedFields: normalized
+  });
+  return normalized;
+}
+
 
 if ($("#newconv")) {
   $("#newconv").onclick = () => {
@@ -1741,7 +1955,8 @@ const getTplFilter = () => (window.TPL && window.TPL.filter) ? window.TPL.filter
 const setCtxFilter = (ctx, value) => { try { ctx.filter = value; } catch (_) {} };
 
 async function render(rawF, bw) {
-  const f = mapExactFaydaFields(rawF || {}, window._lastMappedFaydaFields || {});
+  const staged = stageFaydaDataToJson(rawF || {}, (window.TPL && window.TPL.id) || 1);
+  const f = mapStagedJsonToTemplate(staged, window.TPL || null);
   await document.fonts.load('700 28px "Noto Sans Ethiopic"');
   const profileBw = Boolean(bw || window._bwProfile);
   window._bwProfile = profileBw;
