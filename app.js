@@ -866,7 +866,7 @@ function drawGuillocheBg(c, isBack) {
 /* Subtle Ethiopian national emblem star security watermark with radiating rays */
 function drawFrontRightStar(c) {
   c.save();
-  const cx = sx(772), cy = sy(266), r = sx(128);
+  const cx = sx(772), cy = sy(332), r = sx(136);
   c.translate(cx, cy);
 
   /* Soft luminous backing glow */
@@ -1092,79 +1092,133 @@ function keyOutWhiteBg(img, keepWhite) {
   const q = new Int32Array(nPx);
   let head = 0, tail = 0;
 
-  // Estimate background color from outer border pixels (top, left, right, bottom)
-  let bSumR = 0, bSumG = 0, bSumB = 0, bCnt = 0;
-  for (let x = 0; x < w; x++) {
-    for (const y of [0, 1, h - 2, h - 1]) {
-      if (y >= 0 && y < h) {
-        const p = (y * w + x) * 4;
-        bSumR += d[p]; bSumG += d[p + 1]; bSumB += d[p + 2]; bCnt++;
-      }
-    }
+  // Sample background from top/left/right upper border (above shoulders) to get true studio backdrop RGB
+  const samples = [];
+  const sampleAt = (x, y) => {
+    if (x < 0 || x >= w || y < 0 || y >= h) return;
+    const p = (y * w + x) * 4;
+    if (d[p + 3] > 200) samples.push([d[p], d[p + 1], d[p + 2]]);
+  };
+  for (let x = 2; x < w - 2; x++) {
+    sampleAt(x, 2);
+    sampleAt(x, 3);
+    sampleAt(x, 4);
   }
-  const bgR = bCnt ? bSumR / bCnt : 245;
-  const bgG = bCnt ? bSumG / bCnt : 248;
-  const bgB = bCnt ? bSumB / bCnt : 245;
+  for (let y = 2; y < Math.floor(h * 0.62); y++) {
+    sampleAt(2, y);
+    sampleAt(3, y);
+    sampleAt(w - 3, y);
+    sampleAt(w - 4, y);
+  }
+  samples.sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2]));
+  const mid = samples.length ? samples[Math.floor(samples.length * 0.5)] : [235, 238, 236];
+  const bgR = mid[0], bgG = mid[1], bgB = mid[2];
+
+  const isSkinTone = (r, g, b) => {
+    // Protect warm Ethiopian skin tones (high R relative to G and B)
+    return (r > 75 && r > g + 10 && r > b + 18 && (r - b) > 22 && g >= b - 4);
+  };
 
   const isBgPixel = idx => {
     const p = idx * 4;
-    if (d[p + 3] < 12) return true;
+    if (d[p + 3] < 16) return true;
     const r = d[p], g = d[p + 1], b = d[p + 2];
+    if (isSkinTone(r, g, b)) return false;
     const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const sat = max - min;
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
     const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
-    // Bright/pastel backdrop or close to border backdrop color
-    if (lum > 218 && (max - min) < 38) return true;
-    if (distBg < 44 && lum > 155) return true;
+    // Pure white / near-white backdrop
+    if (lum > 208 && sat < 42) return true;
+    // Studio grey / light-blue / beige neutral backdrop matching border sample
+    if (distBg < 54 && lum > 118 && sat < 52) return true;
+    // Uniform neutral light-grey studio wall
+    if (lum > 148 && sat < 24 && distBg < 68) return true;
     return false;
   };
 
-  // Flood-fill from all 4 edges to clear outer background
+  // Clear 2px outer crop frame first so thin border artifacts never block flood-fill
   for (let x = 0; x < w; x++) {
-    if (isBgPixel(x)) { vis[x] = 1; q[tail++] = x; }
-    const bot = (h - 1) * w + x;
-    if (!vis[bot] && isBgPixel(bot)) { vis[bot] = 1; q[tail++] = bot; }
+    for (const y of [0, 1, h - 2, h - 1]) {
+      if (y >= 0 && y < h) {
+        const idx = y * w + x;
+        vis[idx] = 1;
+        d[idx * 4 + 3] = 0;
+        q[tail++] = idx;
+      }
+    }
   }
   for (let y = 0; y < h; y++) {
-    const l = y * w, r = y * w + (w - 1);
-    if (!vis[l] && isBgPixel(l)) { vis[l] = 1; q[tail++] = l; }
-    if (!vis[r] && isBgPixel(r)) { vis[r] = 1; q[tail++] = r; }
+    for (const x of [0, 1, w - 2, w - 1]) {
+      if (x >= 0 && x < w) {
+        const idx = y * w + x;
+        if (!vis[idx]) {
+          vis[idx] = 1;
+          d[idx * 4 + 3] = 0;
+          q[tail++] = idx;
+        }
+      }
+    }
   }
 
+  // 8-connected flood-fill from outer border inward
   while (head < tail) {
     const idx = q[head++];
     d[idx * 4 + 3] = 0;
     const x = idx % w, y = (idx / w) | 0;
-    if (x > 0 && !vis[idx - 1] && isBgPixel(idx - 1)) { vis[idx - 1] = 1; q[tail++] = idx - 1; }
-    if (x + 1 < w && !vis[idx + 1] && isBgPixel(idx + 1)) { vis[idx + 1] = 1; q[tail++] = idx + 1; }
-    if (y > 0 && !vis[idx - w] && isBgPixel(idx - w)) { vis[idx - w] = 1; q[tail++] = idx - w; }
-    if (y + 1 < h && !vis[idx + w] && isBgPixel(idx + w)) { vis[idx + w] = 1; q[tail++] = idx + w; }
-  }
-
-  // Also clear enclosed light/pastel background pockets (e.g., hair/neck/collar gaps) that are very bright & low-saturation
-  for (let i = 0; i < nPx; i++) {
-    if (!vis[i]) {
-      const p = i * 4;
-      const r = d[p], g = d[p + 1], b = d[p + 2];
-      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-      const sat = Math.max(r, g, b) - Math.min(r, g, b);
-      if (lum > 232 && sat < 22) {
-        d[p + 3] = 0;
-        vis[i] = 1;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= h) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx;
+        if (nx < 0 || nx >= w) continue;
+        const nIdx = ny * w + nx;
+        if (!vis[nIdx] && isBgPixel(nIdx)) {
+          vis[nIdx] = 1;
+          q[tail++] = nIdx;
+        }
       }
     }
   }
 
-  // Soft anti-aliased edge transition along the person silhouette
+  // Clear enclosed bright/neutral pockets (e.g., between neck, collar, and hair)
+  for (let i = 0; i < nPx; i++) {
+    if (!vis[i]) {
+      const p = i * 4;
+      const r = d[p], g = d[p + 1], b = d[p + 2];
+      if (!isSkinTone(r, g, b)) {
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const sat = Math.max(r, g, b) - Math.min(r, g, b);
+        const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
+        if ((lum > 220 && sat < 26) || (distBg < 36 && lum > 160 && sat < 26)) {
+          d[p + 3] = 0;
+          vis[i] = 1;
+        }
+      }
+    }
+  }
+
+  // 2-pass anti-aliased edge feathering & background color decontamination
+  const alphaCopy = new Uint8ClampedArray(nPx);
+  for (let i = 0; i < nPx; i++) alphaCopy[i] = d[i * 4 + 3];
+
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const idx = y * w + x;
-      if (!vis[idx] && (vis[idx - 1] || vis[idx + 1] || vis[idx - w] || vis[idx + w])) {
-        const p = idx * 4;
-        const lum = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
-        if (lum > 185) {
-          d[p + 3] = Math.max(0, Math.min(255, Math.round((235 - lum) * 4.5)));
+      if (alphaCopy[idx] === 0) continue;
+      let emptyNeighbors = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          if (alphaCopy[(y + dy) * w + (x + dx)] === 0) emptyNeighbors++;
         }
+      }
+      if (emptyNeighbors > 0) {
+        const p = idx * 4;
+        const distBg = Math.hypot(d[p] - bgR, d[p + 1] - bgG, d[p + 2] - bgB);
+        const keepRatio = Math.min(1, Math.max(0.15, (distBg / 65) * (1 - emptyNeighbors * 0.08)));
+        d[p + 3] = Math.round(alphaCopy[idx] * keepRatio);
       }
     }
   }
@@ -1436,10 +1490,9 @@ async function render(f, bw) {
   cb.lineTo(sx(110), sy(544));
   cb.stroke();
   const finDigits = v("id_number").replace(/\D/g, "");
-  const finSep = (window.TPL && window.TPL.finStyle === "space") ? " " : "-";
   const finFmt = finDigits
-    ? finDigits.replace(/(\d{4})(?=\d)/g, "$1" + finSep).trim()
-    : v("id_number").trim();
+    ? finDigits.replace(/(\d{4})(?=\d)/g, "$1 ").trim()
+    : v("id_number").replace(/-/g, " ").replace(/\s+/g, " ").trim();
   txb(`FIN ${finFmt}`, 118, 538, 22, INK, "800", "left", 220);
 
   /* Bottom Legal Disclaimer */
