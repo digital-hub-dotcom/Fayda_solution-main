@@ -1075,6 +1075,43 @@ function drawGuillocheBg(c, isBack) {
   const pal = (window.TPL && Array.isArray(window.TPL.bg) && window.TPL.bg.length === 4)
     ? window.TPL.bg
     : ["#cdece1", "#e3f5ec", "#e6f3d8", "#cae8df"];
+  const masterIm = isBack ? window._masterBackArtImg : window._masterFrontArtImg;
+  if (masterIm && masterIm.complete && masterIm.naturalWidth > 0) {
+    c.save();
+    c.fillStyle = "#ffffff";
+    c.fillRect(0, 0, CW, CH);
+    c.drawImage(masterIm, 0, 0, CW, CH);
+
+    // Apply the selected template's color palette tint cleanly while keeping every original guilloché line, wave band & star intact
+    const grad = c.createLinearGradient(0, 0, CW, CH);
+    if (!isBack) {
+      grad.addColorStop(0, pal[0]);
+      grad.addColorStop(0.45, pal[1]);
+      grad.addColorStop(0.75, pal[2]);
+      grad.addColorStop(1, pal[3]);
+    } else {
+      grad.addColorStop(0, pal[0]);
+      grad.addColorStop(0.5, pal[1]);
+      grad.addColorStop(1, pal[3]);
+    }
+    c.globalCompositeOperation = "multiply";
+    c.globalAlpha = 0.72;
+    c.fillStyle = grad;
+    c.fillRect(0, 0, CW, CH);
+
+    c.globalCompositeOperation = "screen";
+    c.globalAlpha = 0.28;
+    c.fillStyle = grad;
+    c.fillRect(0, 0, CW, CH);
+
+    if (!isBack && window.TPL && window.TPL.bgImage && window._customTplImg && window._customTplImg.complete && window._customTplImg.naturalWidth > 0) {
+      c.globalCompositeOperation = "source-over";
+      c.globalAlpha = 0.20;
+      c.drawImage(window._customTplImg, 0, 0, CW, CH);
+    }
+    c.restore();
+    return;
+  }
   if (!isBack && window.TPL && window.TPL.bgImage && window._customTplImg && window._customTplImg.complete && window._customTplImg.naturalWidth > 0) {
     c.save();
     c.globalAlpha = 0.24;
@@ -1626,6 +1663,15 @@ async function render(f, bw) {
   } else {
     window._origBackBgImg = null;
     window._origBackBgSrc = "";
+  }
+  const masterArt = window.FAYDA_MASTER_SECURITY_ART || {};
+  if (masterArt.front && (!window._masterFrontArtImg || window._masterFrontArtSrc !== masterArt.front)) {
+    window._masterFrontArtSrc = masterArt.front;
+    window._masterFrontArtImg = await loadDataImg(masterArt.front);
+  }
+  if (masterArt.back && (!window._masterBackArtImg || window._masterBackArtSrc !== masterArt.back)) {
+    window._masterBackArtSrc = masterArt.back;
+    window._masterBackArtImg = await loadDataImg(masterArt.back);
   }
 
   const [imgFlag] = await Promise.all([
