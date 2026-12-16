@@ -18,7 +18,7 @@
     try {
       r = await fetch(BASE + "/rest/v1/rpc/" + path, {
         method: "POST",
-        headers: { "Content-Type": "application/json", apikey: KEY },
+        headers: { "Content-Type": "application/json", apikey: KEY, Authorization: "Bearer " + KEY },
         body: JSON.stringify(body)
       });
     } catch (_) {
@@ -72,7 +72,16 @@
     if (Array.isArray(c.custom_templates)) set("custom_templates", c.custom_templates);
     if (Array.isArray(c.hidden_templates)) set("hidden_templates", c.hidden_templates);
     if (c.template_overrides && typeof c.template_overrides === "object") set("template_overrides", c.template_overrides);
-    if (c.pay_accounts) set("custom_pay", c.pay_accounts.filter(row => !(Array.isArray(row) && /ebirr/i.test(String(row[0] || "")))));
+    const fallbackAccounts = [
+      ["Telebirr — Ermias Firew (Primary)", "Ermias Firew Mulugeta", "0902682361", "Pay using Telebirr mobile money"],
+      ["Telebirr — Ermias Firew (Secondary)", "Ermias Firew Mulugeta", "0920889688", "Pay using Telebirr mobile money"]
+    ];
+    if (Array.isArray(c.pay_accounts) && c.pay_accounts.length > 0) {
+      const filtered = c.pay_accounts.filter(row => !(Array.isArray(row) && /ebirr/i.test(String(row[0] || ""))));
+      set("custom_pay", filtered.length > 0 ? filtered : fallbackAccounts);
+    } else if (!Array.isArray(get("custom_pay")) || get("custom_pay").length === 0) {
+      set("custom_pay", fallbackAccounts);
+    }
     if (c.rate !== undefined || c.min_deposit !== undefined) {
       const cfg = get("app_cfg") || {};
       if (c.rate !== undefined) cfg.rate = Number(c.rate) || 10;
@@ -163,7 +172,27 @@
     ui.line("Paid to: 0920889688 or 0902682361");
     const count = ui.line("Confirming receipt…");
     const timer = null;
-    const run = asUser("submit", { method, reference }).then(r => ({ r }), e => ({ e }));
+    const defaultAccounts = [
+      ["Telebirr — Ermias Firew (Primary)", "Ermias Firew Mulugeta", "0902682361", "Pay using Telebirr mobile money"],
+      ["Telebirr — Ermias Firew (Secondary)", "Ermias Firew Mulugeta", "0920889688", "Pay using Telebirr mobile money"]
+    ];
+    if (!Array.isArray(get("custom_pay")) || get("custom_pay").length === 0) {
+      set("custom_pay", defaultAccounts);
+    }
+    const chosenMethod = method || (defaultAccounts[0][0]);
+    const run = (async () => {
+      try {
+        return await asUser("submit", { method: chosenMethod, reference, pay_accounts: defaultAccounts });
+      } catch (err1) {
+        if (/no receiving payment account is configured/i.test(String((err1 && err1.message) || ""))) {
+          try {
+            await asUser("adminSave", { key: "pay_accounts", value: defaultAccounts });
+          } catch (_) {}
+          return await asUser("submit", { method: chosenMethod, reference, pay_accounts: defaultAccounts });
+        }
+        throw err1;
+      }
+    })().then(r => ({ r }), e => ({ e }));
 
     await new Promise(res => setTimeout(res, 3000));
     const { r, e } = await run;

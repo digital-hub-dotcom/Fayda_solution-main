@@ -587,14 +587,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "190",
+    version: "193",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v190", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v193", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -847,6 +847,95 @@ async function extractFastPDF(file) {
     f.id_number = `${d12.slice(0,4)} ${d12.slice(4,8)} ${d12.slice(8,12)}`;
   }
   f.serial_number = makeSN((f.fan_number || "") + (f.id_number || ""));
+  /* Full PDF text-layer extraction fallback so no field is ever missed */
+  if (typeof fullTxt === "string" && fullTxt.length > 0) {
+    const flatTxt = fullTxt.replace(/\s+/g, " ");
+
+    if (!f.fan_number || f.fan_number.replace(/\D/g, "").length !== 16 || /^0+$/.test(f.fan_number.replace(/\D/g, ""))) {
+      const mFan = flatTxt.match(/(\d{4})\s*(\d{4})\s*(\d{4})\s*(\d{4})/);
+      if (mFan) f.fan_number = `${mFan[1]}${mFan[2]}${mFan[3]}${mFan[4]}`;
+    }
+
+    if (!f.phone_number) {
+      const mPh = flatTxt.match(/((?:\+?251|0)[79]\d{8})/);
+      if (mPh) f.phone_number = mPh[1].startsWith("+251") ? ("0" + mPh[1].slice(4)) : mPh[1];
+    }
+
+    if (!f.full_name_am) {
+      const mAmName = flatTxt.match(/(?:First,\s*Middle,\s*Surname|ሙሉ\s*ስም)\s+([ሀ-፿]{2,}(?:\s+[ሀ-፿]{2,}){1,3})/i);
+      if (mAmName) f.full_name_am = mAmName[1].trim();
+    }
+
+    if (!f.full_name_en) {
+      const mEnName = flatTxt.match(/(?:First,\s*Middle,\s*Surname|ሙሉ\s*ስም)\s+[ሀ-፿]{2,}(?:\s+[ሀ-፿]{2,}){1,3}\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,3})/);
+      if (mEnName) f.full_name_en = mEnName[1].trim();
+    }
+
+    const allEcDates = flatTxt.match(/\d{1,2}\/\d{1,2}\/\d{4}|20\d{2}\/\d{2}\/\d{2}/g) || [];
+    const allGcDates = flatTxt.match(/(?:19|20)\d{2}\/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|\d{2})\/\d{1,2}/gi) || [];
+
+    if (!f.date_of_birth_eth && allEcDates[0]) f.date_of_birth_eth = allEcDates[0];
+    if (!f.date_of_birth && allGcDates[0]) f.date_of_birth = fmtGC(allGcDates[0]);
+
+    // Expiry dates on Fayda PDFs typically follow DOB (or appear in 2026..2045 range)
+    const expEcCand = allEcDates.find(d => {
+      const yr = parseInt((d.match(/\d{4}/) || ["0"])[0], 10);
+      return yr >= 2025 && d !== f.date_of_birth_eth;
+    });
+    if (!f.expiry_date_eth && expEcCand) f.expiry_date_eth = expEcCand;
+
+    const expGcCand = allGcDates.find(d => {
+      const yr = parseInt((d.match(/\d{4}/) || ["0"])[0], 10);
+      return yr >= 2028 && fmtGC(d) !== f.date_of_birth;
+    });
+    if (!f.expiry_date && expGcCand) f.expiry_date = fmtGC(expGcCand);
+
+    // Issue dates (if present near bottom of PDF, e.g. 2019/04/02 | 2026/Dec/11)
+    const issEcCand = allEcDates.find(d => d !== f.date_of_birth_eth && d !== f.expiry_date_eth);
+    if (!f.date_of_issue_eth && issEcCand) f.date_of_issue_eth = issEcCand;
+
+    const issGcCand = allGcDates.find(d => fmtGC(d) !== f.date_of_birth && fmtGC(d) !== f.expiry_date);
+    if (!f.date_of_issue && issGcCand) f.date_of_issue = fmtGC(issGcCand);
+
+    if (!f.id_number) {
+      const mFin = flatTxt.match(/FIN\s*[:\-]?\s*(\d{4})\s*(\d{4})\s*(\d{4})/i);
+      if (mFin) f.id_number = `${mFin[1]} ${mFin[2]} ${mFin[3]}`;
+    }
+
+    if (!f.serial_number) {
+      const mSn = flatTxt.match(/SN\s*[:\-]?\s*(\d{7,10})/i);
+      if (mSn) f.serial_number = mSn[1];
+    }
+
+    if (!f.region_am || !f.region) {
+      const mReg = flatTxt.match(/(?:AA\s*\/\s*Region|Region)\s+([ሀ-፿]+(?:\s+[ሀ-፿]+)?)\s+([A-Za-z]+(?:\s+[A-Za-z]+)?)/i);
+      if (mReg) {
+        if (!f.region_am) f.region_am = mReg[1].trim();
+        if (!f.region) f.region = mReg[2].trim();
+      }
+    }
+
+    if (!f.zone_am || !f.zone) {
+      const mZon = flatTxt.match(/(?:Subcity\/zone|Subcity|zone)\s+([ሀ-፿]+(?:\s+[ሀ-፿]+)?)\s+([A-Za-z]+(?:\s+[A-Za-z]+)?)/i);
+      if (mZon) {
+        if (!f.zone_am) f.zone_am = mZon[1].trim();
+        if (!f.zone) f.zone = mZon[2].trim();
+      }
+    }
+
+    if (!f.woreda_am || !f.woreda) {
+      const mWor = flatTxt.match(/Woreda\s+([ሀ-፿]+(?:\s+[ሀ-፿]+)?)\s+([A-Za-z]+(?:\s+[A-Za-z]+)?)/i);
+      if (mWor) {
+        if (!f.woreda_am) f.woreda_am = mWor[1].trim();
+        if (!f.woreda) f.woreda = mWor[2].trim();
+      }
+    }
+  }
+
+  const normalizedPdf = mapExactFaydaFields(f, f);
+  Object.assign(f, normalizedPdf);
+  window._lastGoodPdfFields = { ...f };
+
   return f;
 }
 
