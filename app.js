@@ -1147,6 +1147,45 @@ function drawGuillocheBg(c, isBack) {
     }
   }
 
+  if (window.TPL && window.TPL.securityCfg) {
+    const sc = window.TPL.securityCfg;
+    if (sc.showRibbonBand !== false) {
+      const ribGrad = c.createLinearGradient(0, 0, CW, 0);
+      ribGrad.addColorStop(0, sc.ribbonLeft || "#8b7f96");
+      ribGrad.addColorStop(1, sc.ribbonRight || "#a66c7a");
+      c.strokeStyle = ribGrad;
+      c.globalAlpha = 0.24;
+      c.lineWidth = 1.0;
+      for (let x = 0; x <= CW; x += 6) {
+        const yc = CH * (0.20 + 0.14 * Math.sin((x / CW) * Math.PI * 1.15) + 0.18 * (x / CW));
+        c.beginPath();
+        c.moveTo(x - 5, yc - 14);
+        c.quadraticCurveTo(x + 2, yc, x + 6, yc + 14);
+        c.stroke();
+      }
+    }
+    if (sc.showDustyRose !== false) {
+      c.strokeStyle = sc.dustyRose || "#ad7380";
+      c.globalAlpha = 0.20;
+      c.lineWidth = 0.9;
+      for (let k = 0; k < 6; k++) {
+        c.beginPath();
+        for (let x = 0; x <= CW * 0.54; x += 6) {
+          const t = x / (CW * 0.54);
+          const y = CH * (0.76 + 0.18 * t - 0.07 * Math.sin(t * Math.PI)) + k * 4.5 + (((Math.floor(x / 6) + k) % 2 === 0 ? -1 : 1) * 3.8);
+          if (x === 0) c.moveTo(x, y); else c.lineTo(x, y);
+        }
+        c.stroke();
+      }
+    }
+    if (!isBack && sc.showBottomMask) {
+      c.globalAlpha = 1;
+      c.fillStyle = "#ffffff";
+      c.beginPath();
+      c.roundRect(CW * 0.50, CH * 0.83, CW * 0.28, CH * 0.10, 8);
+      c.fill();
+    }
+  }
   if (!isBack) drawFrontRightStar(c);
   c.restore();
 }

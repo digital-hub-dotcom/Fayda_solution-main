@@ -1002,7 +1002,6 @@ const DEFAULT_PAY = [
   }
 
   if (hasApp) {
-    Object.assign(TABS.three, { h: "3 Screenshots", d: "Upload Front, Back, and Profile photos", s: ["Front", "Back", "Profile"] });
     Object.assign(TABS.two, { h: "2 Screenshot Basic ID", d: "Upload Profile, Front, and Back screenshots", s: ["Profile", "Front", "Back"] });
     TABS.fan = { h: "Convert using FAN", d: "Request an OTP using your 16-digit FAN", s: [] };
     TABS.qr = { h: "FAN + QR Screenshot", d: "Enter the FAN and upload the QR screenshot", s: ["QR Screenshot"] };
