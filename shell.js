@@ -923,7 +923,8 @@ let U = Lg("user"),
     two: { h: "2 Screenshot Basic ID", d: "Upload Profile, Front, and Back screenshots", s: ["Profile", "Front", "Back"] },
     pdf: { h: "Upload PDF", d: "Upload your official Fayda PDF file", s: ["Fayda PDF"] },
     fan: { h: "Convert using FAN", d: "Request an OTP using your 16-digit FAN", s: [] },
-    qr: { h: "FAN + QR Screenshot", d: "Enter the FAN and upload the QR screenshot", s: ["QR Screenshot"] }
+    qr: { h: "FAN + QR Screenshot", d: "Enter the FAN and upload the QR screenshot", s: ["QR Screenshot"] },
+    swap: { h: "Template Interchange (Free)", d: "Upload an existing high-resolution ID card image (light, white, or dark background) to interchange its template for free (0 ETB).", s: ["Existing ID Card Image"], freeSwap: 1 }
   };
 
   function getTabs() { return hasApp ? TABS : FALLBACK_TABS; }

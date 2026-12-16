@@ -14,7 +14,7 @@ const TABS = {
   pdf: { h: "Upload Fayda PDF", d: "Instant direct conversion from official Fayda PDF to printable ID template.", s: ["Fayda PDF file"], pdf: 1 },
   bulk: { h: "Bulk PDF Converter", d: "Select multiple Fayda PDF files at once and convert them into ID cards and history automatically.", s: ["Bulk Fayda PDFs (Multiple)"], pdf: 1, bulk: 1 },
   two: { h: "2 Screenshot Basic ID", d: "Upload Profile, Front, and Back screenshots.", s: ["Profile", "Front", "Back"] },
-  swap: { h: "Template Background Swapper (Free)", d: "Upload an existing ID card image and swap only its background template for free (0 ETB).", s: ["Existing ID Card Image"], freeSwap: 1 }
+  swap: { h: "Template Interchange (Free)", d: "Upload an existing high-resolution ID card image (light, white, or dark background) to interchange its template for free (0 ETB).", s: ["Existing ID Card Image"], freeSwap: 1 }
 };
 
 const FIELDS = [
@@ -587,14 +587,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "196",
+    version: "197",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v196", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v197", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1262,7 +1262,7 @@ async function extractExistingCard(cardFile) {
   portraitImg = cropCanvas(frontCv, 0.064, 0.262, 0.320, 0.646);
   qrImg = cropCanvas(backCv, 0.456, 0.058, 0.502, 0.805);
 
-  // Strip old template background while preserving 100% of text, portraits, flag, barcode, QR & white boxes
+  // Strip old template background (supports light/mint, pure-white, and dark-mode templates) while preserving 100% of data
   const stripCardBackground = (panelCv, isBackPanel) => {
     const pw = panelCv.width, ph = panelCv.height;
     const out = document.createElement("canvas");
@@ -1273,7 +1273,7 @@ async function extractExistingCard(cardFile) {
     const imgData = ox.getImageData(0, 0, pw, ph);
     const d = imgData.data;
 
-    // Sample median background color from clean top-center header margin
+    // Sample clean header margin to detect background RGB and whether source card is dark-mode or light/white
     const sX0 = Math.floor(pw * (isBackPanel ? 0.34 : 0.24));
     const sX1 = Math.floor(pw * (isBackPanel ? 0.43 : 0.34));
     const sY0 = Math.floor(ph * 0.02);
@@ -1282,25 +1282,22 @@ async function extractExistingCard(cardFile) {
     for (let y = sY0; y < sY1; y += 2) {
       for (let x = sX0; x < sX1; x += 2) {
         const idx = (y * pw + x) * 4;
-        const lum = 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
-        if (lum > 165) {
-          rSum += d[idx]; gSum += d[idx + 1]; bSum += d[idx + 2]; cnt++;
-        }
+        rSum += d[idx]; gSum += d[idx + 1]; bSum += d[idx + 2]; cnt++;
       }
     }
-    const bgR = cnt ? rSum / cnt : 212;
-    const bgG = cnt ? gSum / cnt : 238;
-    const bgB = cnt ? bSum / cnt : 225;
+    const bgR = cnt ? rSum / cnt : 225;
+    const bgG = cnt ? gSum / cnt : 242;
+    const bgB = cnt ? bSum / cnt : 232;
+    const bgLum = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
+    const isDarkBg = bgLum < 115;
 
     const inProtectedBox = (nx, ny) => {
       if (!isBackPanel) {
-        // Ethiopian flag (top-left), Main portrait (left), FAN white box, Mini portrait (bottom-right)
         if (nx >= 0.055 && nx <= 0.212 && ny >= 0.025 && ny <= 0.165) return true;
         if (nx >= 0.064 && nx <= 0.384 && ny >= 0.262 && ny <= 0.908) return true;
         if (nx >= 0.445 && nx <= 0.728 && ny >= 0.742 && ny <= 0.935) return true;
         if (nx >= 0.818 && nx <= 0.922 && ny >= 0.732 && ny <= 0.925) return true;
       } else {
-        // QR white box (right half), FIN white box (bottom-left), SN white box (bottom-right)
         if (nx >= 0.444 && nx <= 0.970 && ny >= 0.040 && ny <= 0.880) return true;
         if (nx >= 0.050 && nx <= 0.352 && ny >= 0.810 && ny <= 0.888) return true;
         if (nx >= 0.760 && nx <= 0.968 && ny >= 0.898 && ny <= 0.965) return true;
@@ -1320,22 +1317,29 @@ async function extractExistingCard(cardFile) {
         const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
         const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
 
-        // Preserve dark text ink (black/charcoal/olive labels), top-right blue emblem, and golden Fayda mark
-        const isDarkInk = lum < 132;
-        const isBlueEmblem = !isBackPanel && nx >= 0.71 && nx <= 0.81 && ny >= 0.025 && ny <= 0.165 && b > r + 15 && lum < 185;
-        const isGoldWordmark = !isBackPanel && nx >= 0.745 && nx <= 0.965 && ny >= 0.585 && ny <= 0.730 && (r - b) > 18 && lum < 195;
+        const isBlueEmblem = !isBackPanel && nx >= 0.71 && nx <= 0.81 && ny >= 0.025 && ny <= 0.165 && b > r + 15 && lum < 200;
+        const isGoldWordmark = !isBackPanel && nx >= 0.745 && nx <= 0.965 && ny >= 0.585 && ny <= 0.730 && (r - b) > 18 && lum < 210;
 
-        if (isDarkInk || isBlueEmblem || isGoldWordmark) {
-          // Crisp anti-aliased ink
-          if (lum > 105 && !isBlueEmblem && !isGoldWordmark) {
-            d[idx + 3] = Math.max(0, Math.min(255, Math.round((135 - lum) * 8.5)));
+        if (isBlueEmblem || isGoldWordmark) continue;
+
+        if (isDarkBg) {
+          if (lum > 145 && distBg > 55) {
+            const inkAlpha = Math.max(0, Math.min(255, Math.round((lum - 140) * 3.0)));
+            d[idx] = 20; d[idx + 1] = 28; d[idx + 2] = 36; d[idx + 3] = inkAlpha;
+          } else {
+            d[idx + 3] = 0;
           }
-          continue;
-        }
-
-        // Remove pastel/guilloché background pixels smoothly
-        if (lum >= 132 && (distBg < 72 || sat < 0.34)) {
-          d[idx + 3] = 0;
+        } else {
+          const isDarkInk = lum < 138;
+          if (isDarkInk) {
+            if (lum > 105) {
+              d[idx + 3] = Math.max(0, Math.min(255, Math.round((138 - lum) * 7.8)));
+            }
+            continue;
+          }
+          if (lum >= 138 && (distBg < 85 || sat < 0.38)) {
+            d[idx + 3] = 0;
+          }
         }
       }
     }
@@ -1369,8 +1373,7 @@ async function extractExistingCard(cardFile) {
     ]);
     const fanM = (rFan.data.text || "").replace(/[^\d]/g, "").match(/\d{16}/);
     if (fanM) f.fan_number = fanM[0];
-    const enLine = (rName.data.text || "").split(/?
-/).map(s => s.trim()).find(s => /^[A-Za-z][A-Za-z\s'-]{3,}$/.test(s));
+    const enLine = (rName.data.text || "").split(/\r?\n/).map(s => s.trim()).find(s => /^[A-Za-z][A-Za-z\s\'-]{3,}$/.test(s));
     if (enLine) f.full_name_en = enLine;
   } catch (_) {}
 
