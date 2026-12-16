@@ -167,11 +167,12 @@ let U = Lg("user"),
         tpls();
         closeModal();
         if (typeof window.applyTemplateWithFullData === "function") {
-          window.applyTemplateWithFullData(window.TPL, Boolean(window._bwProfile));
+          await window.applyTemplateWithFullData(window.TPL, Boolean(window._bwProfile));
         } else if (typeof render === "function" && window._lastRenderData) {
-          render(window._lastRenderData, Boolean(window._bwProfile));
+          await render(window._lastRenderData, Boolean(window._bwProfile));
         }
-        notify("Template selected: " + window.TPL.name, "ok");
+        await rerenderAllHistoryToCurrentTemplate();
+        notify("Template applied to current & history cards: " + window.TPL.name, "ok");
       };
     }
   }
@@ -213,7 +214,8 @@ let U = Lg("user"),
         } else if (typeof render === "function" && window._lastRenderData) {
           await render(window._lastRenderData, Boolean(window._bwProfile));
         }
-        notify("Template set: " + window.TPL.name, "ok");
+        await rerenderAllHistoryToCurrentTemplate();
+        notify("Template applied to current & history cards: " + window.TPL.name, "ok");
       };
     }
     const box = Q("#tpl-picker");
@@ -1081,13 +1083,15 @@ let U = Lg("user"),
       const batchStartIdx = H.length;
       const items = await window.runBulkPdfBatch(bw, async (rec, f, idx) => {
         sel.clear();
+        const snapB = typeof window.captureFullRenderSnapshot === "function" ? window.captureFullRenderSnapshot(f, bw) : null;
         H.push({
           email: (U && U.email) || "guest",
           fcn: rec.fcn,
           file: rec.file,
           seq: batchStartIdx + idx + 1,
           t: rec.t,
-          img: rec.img
+          img: rec.img,
+          snap: snapB
         });
         saveH();
         spend(1, { fcn: rec.fcn, file: rec.file, kind: "card" });
@@ -1157,13 +1161,15 @@ let U = Lg("user"),
     if (ok && !Q("#rs").classList.contains("hide")) {
       const f = typeof get === "function" ? get() : {};
       sel.clear();
+      const snapS = typeof window.captureFullRenderSnapshot === "function" ? window.captureFullRenderSnapshot(f, Boolean(window._bwProfile)) : null;
       const entry = {
         email: (U && U.email) || "guest",
         fcn: f.fan_number || f.id_number || (isFreeSwap ? "FREE-SWAP" : "—"),
         file: isFreeSwap ? "template_swap_free" : (f.full_name_en ? f.full_name_en.replace(/[^a-z0-9]+/gi, "_") : (Date.now() % 1e9) + "_pair"),
         seq: H.length + 1,
         t: Date.now(),
-        img: Q("#out").toDataURL("image/jpeg", .85)
+        img: Q("#out").toDataURL("image/jpeg", .85),
+        snap: snapS
       };
       H.push(entry);
       saveH();
@@ -1197,9 +1203,63 @@ let U = Lg("user"),
 
 
   function saveH() {
-for (let i = H.length - 1; ; i--) {
+    for (let i = H.length - 1; ; i--) {
       try { Sv("hist", H); return; }
-      catch (e) { if (i < 1) return; delete H[i].img; }
+      catch (e) {
+        if (i < 0) return;
+        if (H[i] && H[i].snap) delete H[i].snap;
+        else if (i >= 1 && H[i] && H[i].img) delete H[i].img;
+        else return;
+      }
+    }
+  }
+
+  async function rerenderAllHistoryToCurrentTemplate() {
+    if (!Array.isArray(H) || !H.length || typeof window.renderSnapshotToDataUrl !== "function") return;
+    let changed = false;
+    for (let i = 0; i < H.length; i++) {
+      const rec = H[i];
+      if (!rec) continue;
+      if (rec.snap && rec.snap.fields) {
+        const nextUrl = await window.renderSnapshotToDataUrl(rec.snap, window.TPL);
+        if (nextUrl) {
+          rec.img = nextUrl;
+          changed = true;
+        }
+      } else if (rec.img && typeof extractExistingCard === "function") {
+        // Fallback for older history items without a saved snapshot: strip background from stored card & composite onto new template
+        try {
+          const resp = await fetch(rec.img);
+          const blob = await resp.blob();
+          const fObj = new File([blob], (rec.file || "card") + ".jpg", { type: "image/jpeg" });
+          const extracted = await extractExistingCard(fObj);
+          const snapLegacy = {
+            fields: extracted,
+            bw: false,
+            _isDirectSwap: true,
+            _swapFrontUrl: extracted._swapFrontUrl,
+            _swapBackUrl: extracted._swapBackUrl
+          };
+          const nextUrl = await window.renderSnapshotToDataUrl(snapLegacy, window.TPL);
+          if (nextUrl) {
+            rec.img = nextUrl;
+            rec.snap = snapLegacy;
+            changed = true;
+          }
+        } catch (_) {}
+      }
+    }
+    if (changed) {
+      saveH();
+      if (Array.isArray(window._lastBulkItems)) {
+        window._lastBulkItems.forEach((it, idx) => {
+          const match = H.find(h => h && h.fcn === it.fcn && h.file === it.file) || H[idx];
+          if (match && match.img) it.img = match.img;
+        });
+      }
+      if (Q("#p-history") && !Q("#p-history").classList.contains("hide")) {
+        hist();
+      }
     }
   }
 

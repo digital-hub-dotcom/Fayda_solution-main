@@ -587,14 +587,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "194",
+    version: "195",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v194", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v195", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1199,7 +1199,7 @@ async function extractScreenshots(list) {
 /* ---------- Direct Convert & Render (No Review Screen) ---------- */
 
 async function extractExistingCard(cardFile) {
-  ov("Reading existing ID card…", 18);
+  ov("Extracting exact card data layer…", 22);
   const srcUrl = await new Promise((res, rej) => {
     const r = new FileReader();
     r.onload = () => res(r.result);
@@ -1218,7 +1218,7 @@ async function extractExistingCard(cardFile) {
   const fullCtx = fullCv.getContext("2d");
   fullCtx.drawImage(srcImg, 0, 0, W, H);
 
-  // Detect the white center gap between Front card and Back card
+  // Detect the white center gutter between Front card and Back card
   let frontW = Math.floor(W / 2);
   let backX0 = frontW;
   let backW = W - backX0;
@@ -1258,126 +1258,128 @@ async function extractExistingCard(cardFile) {
   backCv.height = H;
   backCv.getContext("2d").drawImage(fullCv, backX0, 0, backW, H, 0, 0, backW, H);
 
-  // Crop crisp Portrait from Front card & QR Code from Back card
+  // Keep crisp portrait & QR crops for secondary metadata/fallback
   portraitImg = cropCanvas(frontCv, 0.064, 0.262, 0.320, 0.646);
   qrImg = cropCanvas(backCv, 0.456, 0.058, 0.502, 0.805);
 
-  const f = { nationality: "Ethiopian" };
+  // Strip old template background while preserving 100% of text, portraits, flag, barcode, QR & white boxes
+  const stripCardBackground = (panelCv, isBackPanel) => {
+    const pw = panelCv.width, ph = panelCv.height;
+    const out = document.createElement("canvas");
+    out.width = pw;
+    out.height = ph;
+    const ox = out.getContext("2d");
+    ox.drawImage(panelCv, 0, 0);
+    const imgData = ox.getImageData(0, 0, pw, ph);
+    const d = imgData.data;
+
+    // Sample median background color from clean top-center header margin
+    const sX0 = Math.floor(pw * (isBackPanel ? 0.34 : 0.24));
+    const sX1 = Math.floor(pw * (isBackPanel ? 0.43 : 0.34));
+    const sY0 = Math.floor(ph * 0.02);
+    const sY1 = Math.floor(ph * 0.14);
+    let rSum = 0, gSum = 0, bSum = 0, cnt = 0;
+    for (let y = sY0; y < sY1; y += 2) {
+      for (let x = sX0; x < sX1; x += 2) {
+        const idx = (y * pw + x) * 4;
+        const lum = 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
+        if (lum > 165) {
+          rSum += d[idx]; gSum += d[idx + 1]; bSum += d[idx + 2]; cnt++;
+        }
+      }
+    }
+    const bgR = cnt ? rSum / cnt : 212;
+    const bgG = cnt ? gSum / cnt : 238;
+    const bgB = cnt ? bSum / cnt : 225;
+
+    const inProtectedBox = (nx, ny) => {
+      if (!isBackPanel) {
+        // Ethiopian flag (top-left), Main portrait (left), FAN white box, Mini portrait (bottom-right)
+        if (nx >= 0.055 && nx <= 0.212 && ny >= 0.025 && ny <= 0.165) return true;
+        if (nx >= 0.064 && nx <= 0.384 && ny >= 0.262 && ny <= 0.908) return true;
+        if (nx >= 0.445 && nx <= 0.728 && ny >= 0.742 && ny <= 0.935) return true;
+        if (nx >= 0.818 && nx <= 0.922 && ny >= 0.732 && ny <= 0.925) return true;
+      } else {
+        // QR white box (right half), FIN white box (bottom-left), SN white box (bottom-right)
+        if (nx >= 0.444 && nx <= 0.970 && ny >= 0.040 && ny <= 0.880) return true;
+        if (nx >= 0.050 && nx <= 0.352 && ny >= 0.810 && ny <= 0.888) return true;
+        if (nx >= 0.760 && nx <= 0.968 && ny >= 0.898 && ny <= 0.965) return true;
+      }
+      return false;
+    };
+
+    for (let y = 0; y < ph; y++) {
+      const ny = y / ph;
+      for (let x = 0; x < pw; x++) {
+        const nx = x / pw;
+        if (inProtectedBox(nx, ny)) continue;
+        const idx = (y * pw + x) * 4;
+        const r = d[idx], g = d[idx + 1], b = d[idx + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
+        const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
+        const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
+
+        // Preserve dark text ink (black/charcoal/olive labels), top-right blue emblem, and golden Fayda mark
+        const isDarkInk = lum < 132;
+        const isBlueEmblem = !isBackPanel && nx >= 0.71 && nx <= 0.81 && ny >= 0.025 && ny <= 0.165 && b > r + 15 && lum < 185;
+        const isGoldWordmark = !isBackPanel && nx >= 0.745 && nx <= 0.965 && ny >= 0.585 && ny <= 0.730 && (r - b) > 18 && lum < 195;
+
+        if (isDarkInk || isBlueEmblem || isGoldWordmark) {
+          // Crisp anti-aliased ink
+          if (lum > 105 && !isBlueEmblem && !isGoldWordmark) {
+            d[idx + 3] = Math.max(0, Math.min(255, Math.round((135 - lum) * 8.5)));
+          }
+          continue;
+        }
+
+        // Remove pastel/guilloché background pixels smoothly
+        if (lum >= 132 && (distBg < 72 || sat < 0.34)) {
+          d[idx + 3] = 0;
+        }
+      }
+    }
+    ox.putImageData(imgData, 0, 0);
+    return out.toDataURL("image/png");
+  };
+
+  ov("Removing old template background…", 55);
+  const swapFrontUrl = stripCardBackground(frontCv, false);
+  const swapBackUrl = stripCardBackground(backCv, true);
+
+  const f = {
+    nationality: "Ethiopian",
+    _isDirectSwap: true,
+    _swapFrontUrl: swapFrontUrl,
+    _swapBackUrl: swapBackUrl
+  };
+
   try {
     const qCtx = qrImg.getContext("2d");
     const qScan = jsQR(qCtx.getImageData(0, 0, qrImg.width, qrImg.height).data, qrImg.width, qrImg.height, { inversionAttempts: "attemptBoth" });
     if (qScan && qScan.data) f.qr_data = qScan.data;
   } catch (_) {}
 
-  ov("Extracting card details…", 48);
-  const prepZone = (src, scale = 3.5, binarize = true) => {
-    const c = document.createElement("canvas");
-    c.width = Math.round(src.width * scale) + 32;
-    c.height = Math.round(src.height * scale) + 32;
-    const x = c.getContext("2d");
-    x.fillStyle = "#ffffff";
-    x.fillRect(0, 0, c.width, c.height);
-    x.drawImage(src, 16, 16, Math.round(src.width * scale), Math.round(src.height * scale));
-    if (binarize) {
-      const id = x.getImageData(0, 0, c.width, c.height);
-      const d = id.data;
-      for (let i = 0; i < d.length; i += 4) {
-        const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-        const vPix = l < 138 ? 0 : 255;
-        d[i] = d[i + 1] = d[i + 2] = vPix;
-      }
-      x.putImageData(id, 0, 0);
-    }
-    return c;
-  };
-
-  const cleanLine = (txt) => cleanFieldVal(String(txt || "").replace(/^[=•·|]+/, "").trim());
-
+  // Quick non-blocking OCR solely to label History FCN / Name metadata (does NOT alter the crisp image overlay)
   try {
     if (!engWorker) engWorker = await Tesseract.createWorker("eng");
-    if (!amhWorker) amhWorker = await Tesseract.createWorker("amh+eng");
-
-    const [
-      rAmName, rEnName, rDobExp, rSex, rFan, rIss,
-      rPhone, rRegAm, rRegEn, rZonAm, rZonEn, rWorAm, rWorEn, rFin, rSn
-    ] = await Promise.all([
-      amhWorker.recognize(prepZone(cropCanvas(frontCv, 0.390, 0.268, 0.530, 0.068), 3.6)),
-      engWorker.recognize(prepZone(cropCanvas(frontCv, 0.390, 0.322, 0.530, 0.068), 3.6)),
-      engWorker.recognize(prepZone(cropCanvas(frontCv, 0.390, 0.430, 0.440, 0.285), 3.5)),
-      amhWorker.recognize(prepZone(cropCanvas(frontCv, 0.390, 0.545, 0.320, 0.075), 3.6)),
-      engWorker.recognize(prepZone(cropCanvas(frontCv, 0.450, 0.742, 0.275, 0.072), 4.0)),
-      engWorker.recognize(prepZone(cropCanvas(frontCv, 0.012, 0.040, 0.048, 0.920, -90), 3.2)),
-      engWorker.recognize(prepZone(cropCanvas(backCv, 0.045, 0.125, 0.400, 0.085), 3.8)),
-      amhWorker.recognize(prepZone(cropCanvas(backCv, 0.045, 0.435, 0.380, 0.068), 3.8)),
-      engWorker.recognize(prepZone(cropCanvas(backCv, 0.045, 0.495, 0.380, 0.065), 3.8)),
-      amhWorker.recognize(prepZone(cropCanvas(backCv, 0.045, 0.562, 0.405, 0.070), 3.8)),
-      engWorker.recognize(prepZone(cropCanvas(backCv, 0.045, 0.625, 0.405, 0.070), 3.8)),
-      amhWorker.recognize(prepZone(cropCanvas(backCv, 0.045, 0.692, 0.380, 0.068), 3.8)),
-      engWorker.recognize(prepZone(cropCanvas(backCv, 0.045, 0.752, 0.380, 0.068), 3.8)),
-      engWorker.recognize(prepZone(cropCanvas(backCv, 0.108, 0.805, 0.255, 0.085), 3.8)),
-      engWorker.recognize(prepZone(cropCanvas(backCv, 0.800, 0.892, 0.172, 0.075), 3.6))
+    const [rFan, rName] = await Promise.all([
+      engWorker.recognize(cropCanvas(frontCv, 0.450, 0.742, 0.275, 0.072)),
+      engWorker.recognize(cropCanvas(frontCv, 0.390, 0.322, 0.530, 0.068))
     ]);
-
-    const pickFirstAm = (t) => (t || "").split(/\r?\n/).map(cleanLine).find(s => /[\u1200-\u137F]{2,}/.test(s)) || "";
-    const pickFirstEn = (t) => (t || "").split(/\r?\n/).map(cleanLine).find(s => /[A-Za-z]{2,}/.test(s) && !/[\u1200-\u137F]/.test(s)) || "";
-
-    const amName = pickFirstAm(rAmName.data.text);
-    const enName = pickFirstEn(rEnName.data.text);
-    if (amName) f.full_name_am = amName;
-    if (enName) f.full_name_en = enName;
-
-    const frontDates = (rDobExp.data.text || "").replace(/\s+/g, " ");
-    const dobM = frontDates.match(/(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4})\s*[|I1l]\s*(\d{4}[\/.-][A-Za-z]{3}[\/.-]\d{1,2})/);
-    if (dobM) {
-      f.date_of_birth_eth = dobM[1].replace(/[.-]/g, "/");
-      f.date_of_birth = fmtGC(dobM[2]);
-    }
-    const expM = frontDates.match(/(\d{4}[\/.-]\d{2}[\/.-]\d{2})\s*[|I1l]\s*(\d{4}[\/.-][A-Za-z]{3}[\/.-]\d{1,2})/);
-    if (expM) {
-      f.expiry_date_eth = expM[1].replace(/[.-]/g, "/");
-      f.expiry_date = fmtGC(expM[2]);
-    }
-
-    const sexTxt = (rSex.data.text || "") + " " + frontDates;
-    if (/ሴት|female/i.test(sexTxt)) { f.sex = "Female"; f.sex_am = "ሴት"; }
-    else if (/ወንድ|male/i.test(sexTxt)) { f.sex = "Male"; f.sex_am = "ወንድ"; }
-
-    const issTxt = (rIss.data.text || "").replace(/\s+/g, " ");
-    const issEc = issTxt.match(/\b(20\d{2}[\/.-]\d{2}[\/.-]\d{2})\b/);
-    const issGc = issTxt.match(/\b(20\d{2}[\/.-][A-Za-z]{3}[\/.-]\d{2})\b/);
-    if (issEc) f.date_of_issue_eth = issEc[1].replace(/[.-]/g, "/");
-    if (issGc) f.date_of_issue = fmtGC(issGc[1]);
-
     const fanM = (rFan.data.text || "").replace(/[^\d]/g, "").match(/\d{16}/);
     if (fanM) f.fan_number = fanM[0];
+    const enLine = (rName.data.text || "").split(/?
+/).map(s => s.trim()).find(s => /^[A-Za-z][A-Za-z\s'-]{3,}$/.test(s));
+    if (enLine) f.full_name_en = enLine;
+  } catch (_) {}
 
-    const phM = (rPhone.data.text || "").replace(/[^\d+]/g, " ").match(/\b(0[79]\d{8}|\+251[79]\d{8})\b/);
-    if (phM) f.phone_number = phM[1];
-
-    const regAm = pickFirstAm(rRegAm.data.text);
-    const regEn = pickFirstEn(rRegEn.data.text);
-    const zonAm = pickFirstAm(rZonAm.data.text);
-    const zonEn = pickFirstEn(rZonEn.data.text);
-    const worAm = pickFirstAm(rWorAm.data.text);
-    const worEn = pickFirstEn(rWorEn.data.text);
-
-    if (regAm) f.region_am = regAm;
-    if (regEn) f.region = regEn;
-    if (zonAm) f.zone_am = zonAm;
-    if (zonEn) f.zone = zonEn;
-    if (worAm) f.woreda_am = worAm;
-    if (worEn) f.woreda = worEn;
-
-    const finM = (rFin.data.text || "").replace(/[^\d]/g, "").match(/\d{12}/);
-    if (finM) f.id_number = `${finM[0].slice(0,4)} ${finM[0].slice(4,8)} ${finM[0].slice(8,12)}`;
-
-    const snM = (rSn.data.text || "").replace(/[^\d]/g, "").match(/\d{7,9}/);
-    if (snM) f.serial_number = snM[0];
-  } catch (err) {
-    console.warn("Card OCR fallback:", err);
-  }
-
-  if (!f.serial_number) f.serial_number = makeSN((f.fan_number || "") + (f.id_number || "") || String(Date.now()));
+  window._swapLayerCache = {
+    frontUrl: swapFrontUrl,
+    backUrl: swapBackUrl,
+    fan_number: f.fan_number || "",
+    full_name_en: f.full_name_en || ""
+  };
   return f;
 }
 
@@ -2308,6 +2310,60 @@ async function render(rawF, bw) {
   bc.height = CH;
   const cb = bc.getContext("2d");
 
+  const swapFrontSrc = (rawF && rawF._swapFrontUrl) || (f && f._swapFrontUrl) || "";
+  const swapBackSrc = (rawF && rawF._swapBackUrl) || (f && f._swapBackUrl) || "";
+  if ((rawF && rawF._isDirectSwap && swapFrontSrc && swapBackSrc)) {
+    const [fgFrontIm, fgBackIm] = await Promise.all([loadDataImg(swapFrontSrc), loadDataImg(swapBackSrc)]);
+    if (fgFrontIm && fgBackIm) {
+      cf.save();
+      setCtxFilter(cf, getTplFilter());
+      drawGuillocheBg(cf, false);
+      cf.restore();
+
+      if (window.TPL && window.TPL.halo) {
+        cf.save();
+        const hx = sx(224), hy = sy(345), hr = sx(210);
+        const hg = cf.createRadialGradient(hx, hy, sx(30), hx, hy, hr);
+        hg.addColorStop(0, "rgba(255,255,255,0.96)");
+        hg.addColorStop(0.58, "rgba(255,255,255,0.82)");
+        hg.addColorStop(1, "rgba(255,255,255,0)");
+        cf.fillStyle = hg;
+        cf.beginPath();
+        cf.arc(hx, hy, hr, 0, Math.PI * 2);
+        cf.fill();
+        cf.restore();
+      }
+
+      cf.drawImage(fgFrontIm, 0, 0, CW, CH);
+      if (profileBw) {
+        drawPortrait(cf, portraitImg, sx(68), sy(168), sx(312), sy(396), true, keepWhite);
+        drawPortrait(cf, portraitImg, sx(824), sy(460), sx(94), sy(114), true, keepWhite);
+      }
+
+      cb.save();
+      setCtxFilter(cb, getTplFilter());
+      drawGuillocheBg(cb, true);
+      cb.restore();
+      cb.drawImage(fgBackIm, 0, 0, CW, CH);
+
+      _frontCanvas = fc;
+      _backCanvas = bc;
+      const cv = $("#out");
+      if (cv) {
+        cv.width = CW * 2 + GAP;
+        cv.height = CH;
+        const ctx = cv.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, cv.width, cv.height);
+        ctx.drawImage(fc, 0, 0);
+        ctx.drawImage(bc, CW + GAP, 0);
+      }
+      window._lastRenderData = { ...f, _isDirectSwap: true, _swapFrontUrl: swapFrontSrc, _swapBackUrl: swapBackSrc };
+      return;
+    }
+  }
+
+
   cb.save();
   setCtxFilter(cb, getTplFilter());
   drawGuillocheBg(cb, true);
@@ -2548,3 +2604,78 @@ drawSlots();
     /* Front & back card emblems, National ID header, and golden Fayda mark are rendered directly at their exact coordinates inside render(). */
   };
 })();
+
+
+/* ---------- Full History Record Snapshot & Automatic Re-Templating ---------- */
+window.captureFullRenderSnapshot = function(fieldsOverride = null, bwOverride = null) {
+  const base = collectAllCardData(fieldsOverride || window._lastRenderData || lastData || {});
+  const isSwap = Boolean((fieldsOverride && fieldsOverride._isDirectSwap) || (window._lastRenderData && window._lastRenderData._isDirectSwap));
+  let pUrl = "";
+  let qUrl = "";
+  try {
+    if (portraitImg) {
+      const pc = document.createElement("canvas");
+      pc.width = portraitImg.naturalWidth || portraitImg.width || 312;
+      pc.height = portraitImg.naturalHeight || portraitImg.height || 396;
+      pc.getContext("2d").drawImage(portraitImg, 0, 0, pc.width, pc.height);
+      pUrl = pc.toDataURL("image/png");
+    }
+  } catch (_) {}
+  try {
+    if (qrImg) {
+      const qc = document.createElement("canvas");
+      qc.width = qrImg.naturalWidth || qrImg.width || 494;
+      qc.height = qrImg.naturalHeight || qrImg.height || 494;
+      qc.getContext("2d").drawImage(qrImg, 0, 0, qc.width, qc.height);
+      qUrl = qc.toDataURL("image/png");
+    }
+  } catch (_) {}
+  return {
+    fields: { ...base },
+    bw: typeof bwOverride === "boolean" ? bwOverride : Boolean(window._bwProfile),
+    portraitUrl: pUrl,
+    qrUrl: qUrl,
+    _isDirectSwap: isSwap,
+    _swapFrontUrl: isSwap ? ((fieldsOverride && fieldsOverride._swapFrontUrl) || (window._lastRenderData && window._lastRenderData._swapFrontUrl) || "") : "",
+    _swapBackUrl: isSwap ? ((fieldsOverride && fieldsOverride._swapBackUrl) || (window._lastRenderData && window._lastRenderData._swapBackUrl) || "") : ""
+  };
+};
+
+window.renderSnapshotToDataUrl = async function(snap, targetTpl = null) {
+  if (!snap || !snap.fields) return "";
+  const prevTpl = window.TPL;
+  const prevPortrait = portraitImg;
+  const prevQr = qrImg;
+  const prevMapped = window._lastMappedFaydaFields;
+  const prevGoodPdf = window._lastGoodPdfFields;
+  const prevLastRender = window._lastRenderData;
+  const prevLastData = lastData;
+  const prevBw = window._bwProfile;
+
+  try {
+    if (targetTpl && typeof targetTpl === "object") window.TPL = targetTpl;
+    if (snap.portraitUrl) portraitImg = await loadDataImg(snap.portraitUrl);
+    if (snap.qrUrl) qrImg = await loadDataImg(snap.qrUrl);
+    window._lastMappedFaydaFields = { ...snap.fields };
+    window._lastGoodPdfFields = { ...snap.fields };
+    lastData = { ...snap.fields };
+    const payload = {
+      ...snap.fields,
+      _isDirectSwap: Boolean(snap._isDirectSwap),
+      _swapFrontUrl: snap._swapFrontUrl || "",
+      _swapBackUrl: snap._swapBackUrl || ""
+    };
+    await render(payload, Boolean(snap.bw));
+    const outCv = $("#out");
+    return outCv ? outCv.toDataURL("image/jpeg", 0.90) : "";
+  } finally {
+    window.TPL = prevTpl;
+    portraitImg = prevPortrait;
+    qrImg = prevQr;
+    window._lastMappedFaydaFields = prevMapped;
+    window._lastGoodPdfFields = prevGoodPdf;
+    window._lastRenderData = prevLastRender;
+    lastData = prevLastData;
+    window._bwProfile = prevBw;
+  }
+};
