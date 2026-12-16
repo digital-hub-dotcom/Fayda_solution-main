@@ -587,14 +587,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "197",
+    version: "198",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v197", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v198", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1258,11 +1258,14 @@ async function extractExistingCard(cardFile) {
   backCv.height = H;
   backCv.getContext("2d").drawImage(fullCv, backX0, 0, backW, H, 0, 0, backW, H);
 
-  // Keep crisp portrait & QR crops for secondary metadata/fallback
-  portraitImg = cropCanvas(frontCv, 0.064, 0.262, 0.320, 0.646);
+  // Crop clean portraits (main & mini) and crisp white-box inserts (FAN, QR, FIN, SN) so each can be placed at exact template coordinates
+  portraitImg = cropCanvas(frontCv, 0.068, 0.269, 0.312, 0.635);
   qrImg = cropCanvas(backCv, 0.456, 0.058, 0.502, 0.805);
+  const fanBoxCrop = cropCanvas(frontCv, 0.454, 0.754, 0.266, 0.172);
+  const finBoxCrop = cropCanvas(backCv, 0.058, 0.820, 0.286, 0.058);
+  const snBoxCrop = cropCanvas(backCv, 0.768, 0.906, 0.192, 0.052);
 
-  // Strip old template background (supports light/mint, pure-white, and dark-mode templates) while preserving 100% of data
+  // Strip old template background cleanly from all text/label/emblem zones (supports light/mint, white, and dark-mode cards)
   const stripCardBackground = (panelCv, isBackPanel) => {
     const pw = panelCv.width, ph = panelCv.height;
     const out = document.createElement("canvas");
@@ -1291,13 +1294,15 @@ async function extractExistingCard(cardFile) {
     const bgLum = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
     const isDarkBg = bgLum < 115;
 
-    const inProtectedBox = (nx, ny) => {
+    // Regions rendered cleanly by dedicated layers (portraits & white boxes) are cleared here so zero old background bleeds through
+    const inClearedLayerBox = (nx, ny) => {
       if (!isBackPanel) {
-        if (nx >= 0.055 && nx <= 0.212 && ny >= 0.025 && ny <= 0.165) return true;
-        if (nx >= 0.064 && nx <= 0.384 && ny >= 0.262 && ny <= 0.908) return true;
-        if (nx >= 0.445 && nx <= 0.728 && ny >= 0.742 && ny <= 0.935) return true;
-        if (nx >= 0.818 && nx <= 0.922 && ny >= 0.732 && ny <= 0.925) return true;
+        // Main portrait (left), FAN box, Mini portrait (bottom-right)
+        if (nx >= 0.064 && nx <= 0.386 && ny >= 0.262 && ny <= 0.912) return true;
+        if (nx >= 0.446 && nx <= 0.728 && ny >= 0.744 && ny <= 0.935) return true;
+        if (nx >= 0.818 && nx <= 0.924 && ny >= 0.730 && ny <= 0.926) return true;
       } else {
+        // QR white box (right half), FIN white box (bottom-left), SN white box (bottom-right)
         if (nx >= 0.444 && nx <= 0.970 && ny >= 0.040 && ny <= 0.880) return true;
         if (nx >= 0.050 && nx <= 0.352 && ny >= 0.810 && ny <= 0.888) return true;
         if (nx >= 0.760 && nx <= 0.968 && ny >= 0.898 && ny <= 0.965) return true;
@@ -1309,17 +1314,24 @@ async function extractExistingCard(cardFile) {
       const ny = y / ph;
       for (let x = 0; x < pw; x++) {
         const nx = x / pw;
-        if (inProtectedBox(nx, ny)) continue;
         const idx = (y * pw + x) * 4;
+
+        if (inClearedLayerBox(nx, ny)) {
+          d[idx + 3] = 0;
+          continue;
+        }
+
+        // Preserve Ethiopian flag (top-left on front)
+        if (!isBackPanel && nx >= 0.060 && nx <= 0.208 && ny >= 0.030 && ny <= 0.160) {
+          continue;
+        }
+
         const r = d[idx], g = d[idx + 1], b = d[idx + 2];
         const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
-        const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
         const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
 
         const isBlueEmblem = !isBackPanel && nx >= 0.71 && nx <= 0.81 && ny >= 0.025 && ny <= 0.165 && b > r + 15 && lum < 200;
         const isGoldWordmark = !isBackPanel && nx >= 0.745 && nx <= 0.965 && ny >= 0.585 && ny <= 0.730 && (r - b) > 18 && lum < 210;
-
         if (isBlueEmblem || isGoldWordmark) continue;
 
         if (isDarkBg) {
@@ -1330,16 +1342,21 @@ async function extractExistingCard(cardFile) {
             d[idx + 3] = 0;
           }
         } else {
-          const isDarkInk = lum < 138;
+          // Light / mint / white card: preserve crisp dark text ink and olive field labels; strip ALL guilloché background pixels
+          const isDarkInk = lum < 126;
+          const isOliveLabel = (r - b) > 14 && (g - b) > 16 && lum < 168 && distBg > 36;
           if (isDarkInk) {
-            if (lum > 105) {
-              d[idx + 3] = Math.max(0, Math.min(255, Math.round((138 - lum) * 7.8)));
+            if (lum > 96) {
+              d[idx + 3] = Math.max(0, Math.min(255, Math.round((126 - lum) * 8.5)));
             }
             continue;
           }
-          if (lum >= 138 && (distBg < 85 || sat < 0.38)) {
-            d[idx + 3] = 0;
+          if (isOliveLabel) {
+            d[idx + 3] = Math.max(0, Math.min(255, Math.round((168 - lum) * 6.5)));
+            continue;
           }
+          // Every other background / guilloché pixel becomes 100% transparent
+          d[idx + 3] = 0;
         }
       }
     }
@@ -1350,12 +1367,18 @@ async function extractExistingCard(cardFile) {
   ov("Removing old template background…", 55);
   const swapFrontUrl = stripCardBackground(frontCv, false);
   const swapBackUrl = stripCardBackground(backCv, true);
+  const swapFanBoxUrl = fanBoxCrop.toDataURL("image/png");
+  const swapFinBoxUrl = finBoxCrop.toDataURL("image/png");
+  const swapSnBoxUrl = snBoxCrop.toDataURL("image/png");
 
   const f = {
     nationality: "Ethiopian",
     _isDirectSwap: true,
     _swapFrontUrl: swapFrontUrl,
-    _swapBackUrl: swapBackUrl
+    _swapBackUrl: swapBackUrl,
+    _swapFanBoxUrl: swapFanBoxUrl,
+    _swapFinBoxUrl: swapFinBoxUrl,
+    _swapSnBoxUrl: swapSnBoxUrl
   };
 
   try {
@@ -1373,13 +1396,17 @@ async function extractExistingCard(cardFile) {
     ]);
     const fanM = (rFan.data.text || "").replace(/[^\d]/g, "").match(/\d{16}/);
     if (fanM) f.fan_number = fanM[0];
-    const enLine = (rName.data.text || "").split(/\r?\n/).map(s => s.trim()).find(s => /^[A-Za-z][A-Za-z\s\'-]{3,}$/.test(s));
+    const enLine = (rName.data.text || "").split(/?
+/).map(s => s.trim()).find(s => /^[A-Za-z][A-Za-z\s'-]{3,}$/.test(s));
     if (enLine) f.full_name_en = enLine;
   } catch (_) {}
 
   window._swapLayerCache = {
     frontUrl: swapFrontUrl,
     backUrl: swapBackUrl,
+    fanBoxUrl: swapFanBoxUrl,
+    finBoxUrl: swapFinBoxUrl,
+    snBoxUrl: swapSnBoxUrl,
     fan_number: f.fan_number || "",
     full_name_en: f.full_name_en || ""
   };
@@ -1999,11 +2026,13 @@ function keyOutWhiteBg(img, keepWhite) {
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
     const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
     // Pure white / near-white backdrop
-    if (lum > 208 && sat < 42) return true;
-    // Studio grey / light-blue / beige neutral backdrop matching border sample
-    if (distBg < 54 && lum > 118 && sat < 52) return true;
-    // Uniform neutral light-grey studio wall
-    if (lum > 148 && sat < 24 && distBg < 68) return true;
+    if (lum > 204 && sat < 48) return true;
+    // Studio grey / light-blue / mint / beige backdrop matching border sample
+    if (distBg < 64 && lum > 112 && sat < 64) return true;
+    // Uniform neutral light-grey or pale pastel studio wall
+    if (lum > 144 && sat < 34 && distBg < 76) return true;
+    // Residual greenish/mint guilloche tint around portrait edges
+    if (g > r + 4 && g >= b && lum > 135 && sat < 68) return true;
     return false;
   };
 
@@ -2315,8 +2344,17 @@ async function render(rawF, bw) {
 
   const swapFrontSrc = (rawF && rawF._swapFrontUrl) || (f && f._swapFrontUrl) || "";
   const swapBackSrc = (rawF && rawF._swapBackUrl) || (f && f._swapBackUrl) || "";
+  const swapFanBoxSrc = (rawF && rawF._swapFanBoxUrl) || (f && f._swapFanBoxUrl) || "";
+  const swapFinBoxSrc = (rawF && rawF._swapFinBoxUrl) || (f && f._swapFinBoxUrl) || "";
+  const swapSnBoxSrc = (rawF && rawF._swapSnBoxUrl) || (f && f._swapSnBoxUrl) || "";
   if ((rawF && rawF._isDirectSwap && swapFrontSrc && swapBackSrc)) {
-    const [fgFrontIm, fgBackIm] = await Promise.all([loadDataImg(swapFrontSrc), loadDataImg(swapBackSrc)]);
+    const [fgFrontIm, fgBackIm, fanBoxIm, finBoxIm, snBoxIm] = await Promise.all([
+      loadDataImg(swapFrontSrc),
+      loadDataImg(swapBackSrc),
+      loadDataImg(swapFanBoxSrc),
+      loadDataImg(swapFinBoxSrc),
+      loadDataImg(swapSnBoxSrc)
+    ]);
     if (fgFrontIm && fgBackIm) {
       cf.save();
       setCtxFilter(cf, getTplFilter());
@@ -2337,17 +2375,51 @@ async function render(rawF, bw) {
         cf.restore();
       }
 
+      // 1. Background-free text, labels, flag & wordmark layer
       cf.drawImage(fgFrontIm, 0, 0, CW, CH);
-      if (profileBw) {
-        drawPortrait(cf, portraitImg, sx(68), sy(168), sx(312), sy(396), true, keepWhite);
-        drawPortrait(cf, portraitImg, sx(824), sy(460), sx(94), sy(114), true, keepWhite);
+
+      // 2. Background-keyed Main Portrait & Mini Portrait (both Color and B&W modes)
+      drawPortrait(cf, portraitImg, sx(68), sy(168), sx(312), sy(396), profileBw, keepWhite);
+      drawPortrait(cf, portraitImg, sx(824), sy(460), sx(94), sy(114), profileBw, keepWhite);
+
+      // 3. Exact FAN white rounded box + crisp FAN number & barcode
+      roundRectPath(cf, sx(450), sy(468), sx(274), sy(112), 12);
+      cf.fillStyle = "#ffffff";
+      cf.fill();
+      if (fanBoxIm) {
+        cf.drawImage(fanBoxIm, sx(456), sy(472), sx(262), sy(104));
       }
 
+      // Back card: new template background + background-free text + exact QR, FIN & SN white boxes
       cb.save();
       setCtxFilter(cb, getTplFilter());
       drawGuillocheBg(cb, true);
       cb.restore();
       cb.drawImage(fgBackIm, 0, 0, CW, CH);
+
+      // Exact QR Code White Box
+      roundRectPath(cb, sx(448), sy(28), sx(518), sy(518), 12);
+      cb.fillStyle = "#ffffff";
+      cb.fill();
+      if (qrImg) {
+        cb.drawImage(qrImg, sx(460), sy(40), sx(494), sy(494));
+      }
+
+      // Exact FIN White Box (perfectly aligned at x=55, y=510, w=292, h=40 with zero old background border)
+      roundRectPath(cb, sx(55), sy(510), sx(292), sy(40), 7);
+      cb.fillStyle = "#ffffff";
+      cb.fill();
+      if (finBoxIm) {
+        cb.drawImage(finBoxIm, sx(60), sy(513), sx(282), sy(34));
+      }
+
+      // Exact Serial Number (SN) White Box
+      roundRectPath(cb, sx(764), sy(564), sx(200), sy(36), 7);
+      cb.fillStyle = "#ffffff";
+      cb.fill();
+      if (snBoxIm) {
+        cb.drawImage(snBoxIm, sx(770), sy(567), sx(188), sy(30));
+      }
 
       _frontCanvas = fc;
       _backCanvas = bc;
@@ -2361,7 +2433,15 @@ async function render(rawF, bw) {
         ctx.drawImage(fc, 0, 0);
         ctx.drawImage(bc, CW + GAP, 0);
       }
-      window._lastRenderData = { ...f, _isDirectSwap: true, _swapFrontUrl: swapFrontSrc, _swapBackUrl: swapBackSrc };
+      window._lastRenderData = {
+        ...f,
+        _isDirectSwap: true,
+        _swapFrontUrl: swapFrontSrc,
+        _swapBackUrl: swapBackSrc,
+        _swapFanBoxUrl: swapFanBoxSrc,
+        _swapFinBoxUrl: swapFinBoxSrc,
+        _swapSnBoxUrl: swapSnBoxSrc
+      };
       return;
     }
   }
@@ -2640,7 +2720,10 @@ window.captureFullRenderSnapshot = function(fieldsOverride = null, bwOverride = 
     qrUrl: qUrl,
     _isDirectSwap: isSwap,
     _swapFrontUrl: isSwap ? ((fieldsOverride && fieldsOverride._swapFrontUrl) || (window._lastRenderData && window._lastRenderData._swapFrontUrl) || "") : "",
-    _swapBackUrl: isSwap ? ((fieldsOverride && fieldsOverride._swapBackUrl) || (window._lastRenderData && window._lastRenderData._swapBackUrl) || "") : ""
+    _swapBackUrl: isSwap ? ((fieldsOverride && fieldsOverride._swapBackUrl) || (window._lastRenderData && window._lastRenderData._swapBackUrl) || "") : "",
+    _swapFanBoxUrl: isSwap ? ((fieldsOverride && fieldsOverride._swapFanBoxUrl) || (window._lastRenderData && window._lastRenderData._swapFanBoxUrl) || "") : "",
+    _swapFinBoxUrl: isSwap ? ((fieldsOverride && fieldsOverride._swapFinBoxUrl) || (window._lastRenderData && window._lastRenderData._swapFinBoxUrl) || "") : "",
+    _swapSnBoxUrl: isSwap ? ((fieldsOverride && fieldsOverride._swapSnBoxUrl) || (window._lastRenderData && window._lastRenderData._swapSnBoxUrl) || "") : ""
   };
 };
 
@@ -2666,7 +2749,10 @@ window.renderSnapshotToDataUrl = async function(snap, targetTpl = null) {
       ...snap.fields,
       _isDirectSwap: Boolean(snap._isDirectSwap),
       _swapFrontUrl: snap._swapFrontUrl || "",
-      _swapBackUrl: snap._swapBackUrl || ""
+      _swapBackUrl: snap._swapBackUrl || "",
+      _swapFanBoxUrl: snap._swapFanBoxUrl || "",
+      _swapFinBoxUrl: snap._swapFinBoxUrl || "",
+      _swapSnBoxUrl: snap._swapSnBoxUrl || ""
     };
     await render(payload, Boolean(snap.bw));
     const outCv = $("#out");
