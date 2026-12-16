@@ -587,14 +587,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "201",
+    version: "202",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v201", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v202", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1199,7 +1199,7 @@ async function extractScreenshots(list) {
 /* ---------- Direct Convert & Render (No Review Screen) ---------- */
 
 async function extractExistingCard(cardFile) {
-  ov("Extracting exact card data layer…", 22);
+  ov("Reading existing ID card…", 18);
   const srcUrl = await new Promise((res, rej) => {
     const r = new FileReader();
     r.onload = () => res(r.result);
@@ -1218,7 +1218,7 @@ async function extractExistingCard(cardFile) {
   const fullCtx = fullCv.getContext("2d");
   fullCtx.drawImage(srcImg, 0, 0, W, H);
 
-  // Detect the white center gutter between Front card and Back card
+  // Split Front & Back panels cleanly across center gutter
   let frontW = Math.floor(W / 2);
   let backX0 = frontW;
   let backW = W - backX0;
@@ -1258,183 +1258,127 @@ async function extractExistingCard(cardFile) {
   backCv.height = H;
   backCv.getContext("2d").drawImage(fullCv, backX0, 0, backW, H, 0, 0, backW, H);
 
-  // Crop clean portraits (main & mini) and crisp white-box inserts (FAN, QR, FIN, SN) so each can be placed at exact template coordinates
+  // Crop crisp Portrait & QR code for direct placement onto the selected new template
   portraitImg = cropCanvas(frontCv, 0.068, 0.269, 0.312, 0.635);
   qrImg = cropCanvas(backCv, 0.456, 0.058, 0.502, 0.805);
-  const fanBoxCrop = cropCanvas(frontCv, 0.454, 0.754, 0.266, 0.172);
-  const rawFinCrop = cropCanvas(backCv, 0.058, 0.820, 0.286, 0.058);
-  const finBoxCrop = (() => {
-    const fc2 = document.createElement("canvas");
-    fc2.width = rawFinCrop.width;
-    fc2.height = rawFinCrop.height;
-    const fx2 = fc2.getContext("2d");
-    fx2.drawImage(rawFinCrop, 0, 0);
-    const id2 = fx2.getImageData(0, 0, fc2.width, fc2.height);
-    const d2 = id2.data;
-    for (let i = 0; i < d2.length; i += 4) {
-      const lum = 0.299 * d2[i] + 0.587 * d2[i + 1] + 0.114 * d2[i + 2];
-      if (lum > 185) {
-        d2[i + 3] = 0;
-      } else if (lum > 135) {
-        d2[i + 3] = Math.max(0, Math.min(255, Math.round((185 - lum) * 5.0)));
-      }
-    }
-    fx2.putImageData(id2, 0, 0);
-    return fc2;
-  })();
-  const snBoxCrop = cropCanvas(backCv, 0.768, 0.906, 0.192, 0.052);
 
-  // Strip old template background cleanly from all text/label/emblem zones (supports light/mint, white, and dark-mode cards)
-  const stripCardBackground = (panelCv, isBackPanel) => {
-    const pw = panelCv.width, ph = panelCv.height;
-    const out = document.createElement("canvas");
-    out.width = pw;
-    out.height = ph;
-    const ox = out.getContext("2d");
-    ox.drawImage(panelCv, 0, 0);
-    const imgData = ox.getImageData(0, 0, pw, ph);
-    const d = imgData.data;
-
-    // Sample clean header margin to detect background RGB and whether source card is dark-mode or light/white
-    const sX0 = Math.floor(pw * (isBackPanel ? 0.34 : 0.24));
-    const sX1 = Math.floor(pw * (isBackPanel ? 0.43 : 0.34));
-    const sY0 = Math.floor(ph * 0.02);
-    const sY1 = Math.floor(ph * 0.14);
-    let rSum = 0, gSum = 0, bSum = 0, cnt = 0;
-    for (let y = sY0; y < sY1; y += 2) {
-      for (let x = sX0; x < sX1; x += 2) {
-        const idx = (y * pw + x) * 4;
-        rSum += d[idx]; gSum += d[idx + 1]; bSum += d[idx + 2]; cnt++;
-      }
-    }
-    const bgR = cnt ? rSum / cnt : 225;
-    const bgG = cnt ? gSum / cnt : 242;
-    const bgB = cnt ? bSum / cnt : 232;
-    const bgLum = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
-    const isDarkBg = bgLum < 115;
-
-    // Regions rendered cleanly by dedicated layers (portraits & white boxes) are cleared here so zero old background bleeds through
-    const inClearedLayerBox = (nx, ny) => {
-      if (!isBackPanel) {
-        // Main portrait (left), FAN box, Mini portrait (bottom-right)
-        if (nx >= 0.064 && nx <= 0.386 && ny >= 0.262 && ny <= 0.912) return true;
-        if (nx >= 0.446 && nx <= 0.728 && ny >= 0.744 && ny <= 0.935) return true;
-        if (nx >= 0.818 && nx <= 0.924 && ny >= 0.730 && ny <= 0.926) return true;
-      } else {
-        // QR white box (right half), FIN white box (bottom-left), SN white box (bottom-right)
-        if (nx >= 0.444 && nx <= 0.970 && ny >= 0.040 && ny <= 0.880) return true;
-        if (nx >= 0.050 && nx <= 0.352 && ny >= 0.810 && ny <= 0.888) return true;
-        if (nx >= 0.760 && nx <= 0.968 && ny >= 0.898 && ny <= 0.965) return true;
-      }
-      return false;
-    };
-
-    for (let y = 0; y < ph; y++) {
-      const ny = y / ph;
-      for (let x = 0; x < pw; x++) {
-        const nx = x / pw;
-        const idx = (y * pw + x) * 4;
-
-        if (inClearedLayerBox(nx, ny)) {
-          d[idx + 3] = 0;
-          continue;
-        }
-
-        // Preserve Ethiopian flag (top-left on front)
-        if (!isBackPanel && nx >= 0.060 && nx <= 0.208 && ny >= 0.030 && ny <= 0.160) {
-          continue;
-        }
-
-        const r = d[idx], g = d[idx + 1], b = d[idx + 2];
-        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
-
-        const isBlueEmblem = !isBackPanel && nx >= 0.71 && nx <= 0.81 && ny >= 0.025 && ny <= 0.165 && b > r + 15 && lum < 200;
-        const isGoldWordmark = !isBackPanel && nx >= 0.745 && nx <= 0.965 && ny >= 0.585 && ny <= 0.730 && (r - b) > 18 && lum < 210;
-        if (isBlueEmblem || isGoldWordmark) continue;
-
-        if (isDarkBg) {
-          if (lum > 145 && distBg > 55) {
-            const inkAlpha = Math.max(0, Math.min(255, Math.round((lum - 140) * 3.0)));
-            d[idx] = 20; d[idx + 1] = 28; d[idx + 2] = 36; d[idx + 3] = inkAlpha;
-          } else {
-            d[idx + 3] = 0;
-          }
-        } else {
-          // Light / mint / white card: keep full crispness on dark ink, olive labels & fine text strokes while stripping background
-          const isDarkInk = lum < 132;
-          const isOliveLabel = (r - b) > 8 && (g - b) > 8 && lum < 178 && distBg > 24;
-          if (isDarkInk) {
-            if (lum > 106) {
-              d[idx + 3] = Math.max(80, Math.min(255, Math.round((136 - lum) * 9.5)));
-            } else {
-              d[idx + 3] = 255;
-            }
-            continue;
-          }
-          if (isOliveLabel) {
-            // Darken and intensify olive/sage labels so they stay crisp, bold & high-contrast on any template
-            d[idx] = Math.max(0, Math.round(r * 0.72));
-            d[idx + 1] = Math.max(0, Math.round(g * 0.70));
-            d[idx + 2] = Math.max(0, Math.round(b * 0.55));
-            d[idx + 3] = Math.max(190, Math.min(255, Math.round((192 - lum) * 12.0)));
-            continue;
-          }
-          // Every other background / guilloché pixel becomes 100% transparent
-          d[idx + 3] = 0;
-        }
-      }
-    }
-    ox.putImageData(imgData, 0, 0);
-    return out.toDataURL("image/png");
-  };
-
-  ov("Removing old template background…", 55);
-  const swapFrontUrl = stripCardBackground(frontCv, false);
-  const swapBackUrl = stripCardBackground(backCv, true);
-  const swapFanBoxUrl = fanBoxCrop.toDataURL("image/png");
-  const swapFinBoxUrl = finBoxCrop.toDataURL("image/png");
-  const swapSnBoxUrl = snBoxCrop.toDataURL("image/png");
-
-  const f = {
-    nationality: "Ethiopian",
-    _isDirectSwap: true,
-    _swapFrontUrl: swapFrontUrl,
-    _swapBackUrl: swapBackUrl,
-    _swapFanBoxUrl: swapFanBoxUrl,
-    _swapFinBoxUrl: swapFinBoxUrl,
-    _swapSnBoxUrl: swapSnBoxUrl
-  };
-
+  const f = { nationality: "Ethiopian" };
   try {
     const qCtx = qrImg.getContext("2d");
     const qScan = jsQR(qCtx.getImageData(0, 0, qrImg.width, qrImg.height).data, qrImg.width, qrImg.height, { inversionAttempts: "attemptBoth" });
     if (qScan && qScan.data) f.qr_data = qScan.data;
   } catch (_) {}
 
-  // Quick non-blocking OCR solely to label History FCN / Name metadata (does NOT alter the crisp image overlay)
+  ov("Extracting exact card fields onto new template…", 52);
+  const prepFieldCrop = (src, scale = 3.6) => {
+    const c = document.createElement("canvas");
+    c.width = Math.round(src.width * scale) + 28;
+    c.height = Math.round(src.height * scale) + 28;
+    const x = c.getContext("2d");
+    x.fillStyle = "#ffffff";
+    x.fillRect(0, 0, c.width, c.height);
+    x.drawImage(src, 14, 14, Math.round(src.width * scale), Math.round(src.height * scale));
+    const id = x.getImageData(0, 0, c.width, c.height);
+    const d = id.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      const vPix = lum < 142 ? 0 : 255;
+      d[i] = d[i + 1] = d[i + 2] = vPix;
+    }
+    x.putImageData(id, 0, 0);
+    return c;
+  };
+
+  const cleanLine = (txt) => cleanFieldVal(String(txt || "").replace(/^[=•·|]+/, "").trim());
+  const pickFirstAm = (t) => (t || "").split(/\r?\n/).map(cleanLine).find(s => /[\u1200-\u137F]{2,}/.test(s)) || "";
+  const pickFirstEn = (t) => (t || "").split(/\r?\n/).map(cleanLine).find(s => /[A-Za-z]{2,}/.test(s) && !/[\u1200-\u137F]/.test(s)) || "";
+
   try {
     if (!engWorker) engWorker = await Tesseract.createWorker("eng");
-    const [rFan, rName] = await Promise.all([
-      engWorker.recognize(cropCanvas(frontCv, 0.450, 0.742, 0.275, 0.072)),
-      engWorker.recognize(cropCanvas(frontCv, 0.390, 0.322, 0.530, 0.068))
+    if (!amhWorker) amhWorker = await Tesseract.createWorker("amh+eng");
+
+    const [
+      rAmName, rEnName, rDobExp, rSex, rFan, rIss,
+      rPhone, rRegAm, rRegEn, rZonAm, rZonEn, rWorAm, rWorEn, rFin, rSn
+    ] = await Promise.all([
+      amhWorker.recognize(prepFieldCrop(cropCanvas(frontCv, 0.390, 0.285, 0.540, 0.062))),
+      engWorker.recognize(prepFieldCrop(cropCanvas(frontCv, 0.390, 0.338, 0.540, 0.062))),
+      engWorker.recognize(prepFieldCrop(cropCanvas(frontCv, 0.390, 0.440, 0.460, 0.275))),
+      amhWorker.recognize(prepFieldCrop(cropCanvas(frontCv, 0.390, 0.555, 0.340, 0.068))),
+      engWorker.recognize(prepFieldCrop(cropCanvas(frontCv, 0.452, 0.752, 0.270, 0.064), 4.0)),
+      engWorker.recognize(prepFieldCrop(cropCanvas(frontCv, 0.012, 0.040, 0.050, 0.920, -90), 3.4)),
+      engWorker.recognize(prepFieldCrop(cropCanvas(backCv, 0.050, 0.130, 0.390, 0.078), 3.8)),
+      amhWorker.recognize(prepFieldCrop(cropCanvas(backCv, 0.050, 0.445, 0.385, 0.062), 3.8)),
+      engWorker.recognize(prepFieldCrop(cropCanvas(backCv, 0.050, 0.502, 0.385, 0.062), 3.8)),
+      amhWorker.recognize(prepFieldCrop(cropCanvas(backCv, 0.050, 0.568, 0.410, 0.064), 3.8)),
+      engWorker.recognize(prepFieldCrop(cropCanvas(backCv, 0.050, 0.628, 0.410, 0.064), 3.8)),
+      amhWorker.recognize(prepFieldCrop(cropCanvas(backCv, 0.050, 0.695, 0.385, 0.062), 3.8)),
+      engWorker.recognize(prepFieldCrop(cropCanvas(backCv, 0.050, 0.755, 0.385, 0.062), 3.8)),
+      engWorker.recognize(prepFieldCrop(cropCanvas(backCv, 0.110, 0.812, 0.245, 0.072), 3.8)),
+      engWorker.recognize(prepFieldCrop(cropCanvas(backCv, 0.765, 0.898, 0.202, 0.068), 3.8))
     ]);
+
+    const amName = pickFirstAm(rAmName.data.text);
+    const enName = pickFirstEn(rEnName.data.text);
+    if (amName) f.full_name_am = amName;
+    if (enName) f.full_name_en = enName;
+
+    const frontDates = (rDobExp.data.text || "").replace(/\s+/g, " ");
+    const dobM = frontDates.match(/(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{4})\s*[|I1l/]\s*(\d{4}[\/.\-][A-Za-z]{3}[\/.\-]\d{1,2})/);
+    if (dobM) {
+      f.date_of_birth_eth = dobM[1].replace(/[.-]/g, "/");
+      f.date_of_birth = fmtGC(dobM[2]);
+    }
+    const expM = frontDates.match(/(\d{4}[\/.\-]\d{2}[\/.\-]\d{2})\s*[|I1l/]\s*(\d{4}[\/.\-][A-Za-z]{3}[\/.\-]\d{1,2})/);
+    if (expM) {
+      f.expiry_date_eth = expM[1].replace(/[.-]/g, "/");
+      f.expiry_date = fmtGC(expM[2]);
+    }
+
+    const sexTxt = (rSex.data.text || "") + " " + frontDates;
+    if (/ሴት|female/i.test(sexTxt)) { f.sex = "Female"; f.sex_am = "ሴት"; }
+    else if (/ወንድ|male/i.test(sexTxt)) { f.sex = "Male"; f.sex_am = "ወንድ"; }
+
+    const issTxt = (rIss.data.text || "").replace(/\s+/g, " ");
+    const issEc = issTxt.match(/\b(20\d{2}[\/.\-]\d{2}[\/.\-]\d{2})\b/);
+    const issGc = issTxt.match(/\b(20\d{2}[\/.\-][A-Za-z]{3}[\/.\-]\d{2})\b/);
+    if (issEc) f.date_of_issue_eth = issEc[1].replace(/[.-]/g, "/");
+    if (issGc) f.date_of_issue = fmtGC(issGc[1]);
+
     const fanM = (rFan.data.text || "").replace(/[^\d]/g, "").match(/\d{16}/);
     if (fanM) f.fan_number = fanM[0];
-    const enLine = (rName.data.text || "").split(/\r?\n/).map(s => s.trim()).find(s => /^[A-Za-z][A-Za-z\s'-]{3,}$/.test(s));
-    if (enLine) f.full_name_en = enLine;
-  } catch (_) {}
 
-  window._swapLayerCache = {
-    frontUrl: swapFrontUrl,
-    backUrl: swapBackUrl,
-    fanBoxUrl: swapFanBoxUrl,
-    finBoxUrl: swapFinBoxUrl,
-    snBoxUrl: swapSnBoxUrl,
-    fan_number: f.fan_number || "",
-    full_name_en: f.full_name_en || ""
-  };
-  return f;
+    const phM = (rPhone.data.text || "").replace(/[^\d+]/g, " ").match(/\b(0[79]\d{8}|\+251[79]\d{8})\b/);
+    if (phM) f.phone_number = phM[1];
+
+    const regAm = pickFirstAm(rRegAm.data.text);
+    const regEn = pickFirstEn(rRegEn.data.text);
+    const zonAm = pickFirstAm(rZonAm.data.text);
+    const zonEn = pickFirstEn(rZonEn.data.text);
+    const worAm = pickFirstAm(rWorAm.data.text);
+    const worEn = pickFirstEn(rWorEn.data.text);
+
+    if (regAm) f.region_am = regAm;
+    if (regEn) f.region = regEn;
+    if (zonAm) f.zone_am = zonAm;
+    if (zonEn) f.zone = zonEn;
+    if (worAm) f.woreda_am = worAm;
+    if (worEn) f.woreda = worEn;
+
+    const finM = (rFin.data.text || "").replace(/[^\d]/g, "").match(/\d{12}/);
+    if (finM) f.id_number = `${finM[0].slice(0,4)} ${finM[0].slice(4,8)} ${finM[0].slice(8,12)}`;
+
+    const snM = (rSn.data.text || "").replace(/[^\d]/g, "").match(/\d{7,9}/);
+    if (snM) f.serial_number = snM[0];
+  } catch (err) {
+    console.warn("Card OCR extraction fallback:", err);
+  }
+
+  if (!f.serial_number) {
+    f.serial_number = makeSN((f.fan_number || "") + (f.id_number || "") || String(Date.now()));
+  }
+  const normalized = mapExactFaydaFields(f, window._lastMappedFaydaFields || {});
+  return normalized;
 }
 
 async function run() {
@@ -2368,108 +2312,6 @@ async function render(rawF, bw) {
   bc.width = CW;
   bc.height = CH;
   const cb = bc.getContext("2d");
-
-  const swapFrontSrc = (rawF && rawF._swapFrontUrl) || (f && f._swapFrontUrl) || "";
-  const swapBackSrc = (rawF && rawF._swapBackUrl) || (f && f._swapBackUrl) || "";
-  const swapFanBoxSrc = (rawF && rawF._swapFanBoxUrl) || (f && f._swapFanBoxUrl) || "";
-  const swapFinBoxSrc = (rawF && rawF._swapFinBoxUrl) || (f && f._swapFinBoxUrl) || "";
-  const swapSnBoxSrc = (rawF && rawF._swapSnBoxUrl) || (f && f._swapSnBoxUrl) || "";
-  if ((rawF && rawF._isDirectSwap && swapFrontSrc && swapBackSrc)) {
-    const [fgFrontIm, fgBackIm, fanBoxIm, finBoxIm, snBoxIm] = await Promise.all([
-      loadDataImg(swapFrontSrc),
-      loadDataImg(swapBackSrc),
-      loadDataImg(swapFanBoxSrc),
-      loadDataImg(swapFinBoxSrc),
-      loadDataImg(swapSnBoxSrc)
-    ]);
-    if (fgFrontIm && fgBackIm) {
-      cf.save();
-      setCtxFilter(cf, getTplFilter());
-      drawGuillocheBg(cf, false);
-      cf.restore();
-
-      if (window.TPL && window.TPL.halo) {
-        cf.save();
-        const hx = sx(224), hy = sy(345), hr = sx(210);
-        const hg = cf.createRadialGradient(hx, hy, sx(30), hx, hy, hr);
-        hg.addColorStop(0, "rgba(255,255,255,0.96)");
-        hg.addColorStop(0.58, "rgba(255,255,255,0.82)");
-        hg.addColorStop(1, "rgba(255,255,255,0)");
-        cf.fillStyle = hg;
-        cf.beginPath();
-        cf.arc(hx, hy, hr, 0, Math.PI * 2);
-        cf.fill();
-        cf.restore();
-      }
-
-      // 1. Background-free text, labels, flag & wordmark layer
-      cf.drawImage(fgFrontIm, 0, 0, CW, CH);
-
-      // 2. Background-keyed Main Portrait & Mini Portrait (both Color and B&W modes)
-      drawPortrait(cf, portraitImg, sx(68), sy(168), sx(312), sy(396), profileBw, keepWhite);
-      drawPortrait(cf, portraitImg, sx(824), sy(460), sx(94), sy(114), profileBw, keepWhite);
-
-      // 3. Exact FAN white rounded box + crisp FAN number & barcode
-      roundRectPath(cf, sx(450), sy(468), sx(274), sy(112), 12);
-      cf.fillStyle = "#ffffff";
-      cf.fill();
-      if (fanBoxIm) {
-        cf.drawImage(fanBoxIm, sx(456), sy(472), sx(262), sy(104));
-      }
-
-      // Back card: new template background + background-free text (shifted +8px down for clean top margin above Phone Number) + transparent FIN
-      cb.save();
-      setCtxFilter(cb, getTplFilter());
-      drawGuillocheBg(cb, true);
-      cb.restore();
-      cb.drawImage(fgBackIm, 0, sy(8), CW, CH);
-
-      // Exact QR Code White Box
-      roundRectPath(cb, sx(448), sy(28), sx(518), sy(518), 12);
-      cb.fillStyle = "#ffffff";
-      cb.fill();
-      if (qrImg) {
-        cb.drawImage(qrImg, sx(460), sy(40), sx(494), sy(494));
-      }
-
-      // Transparent FIN text & divider placed directly on the template (no unwanted white box)
-      if (finBoxIm) {
-        cb.drawImage(finBoxIm, sx(56), sy(512), sx(286), sy(36));
-      }
-
-      // Exact Serial Number (SN) White Box
-      roundRectPath(cb, sx(764), sy(564), sx(200), sy(36), 7);
-      cb.fillStyle = "#ffffff";
-      cb.fill();
-      if (snBoxIm) {
-        cb.drawImage(snBoxIm, sx(770), sy(567), sx(188), sy(30));
-      }
-
-      _frontCanvas = fc;
-      _backCanvas = bc;
-      const cv = $("#out");
-      if (cv) {
-        cv.width = CW * 2 + GAP;
-        cv.height = CH;
-        const ctx = cv.getContext("2d");
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, cv.width, cv.height);
-        ctx.drawImage(fc, 0, 0);
-        ctx.drawImage(bc, CW + GAP, 0);
-      }
-      window._lastRenderData = {
-        ...f,
-        _isDirectSwap: true,
-        _swapFrontUrl: swapFrontSrc,
-        _swapBackUrl: swapBackSrc,
-        _swapFanBoxUrl: swapFanBoxSrc,
-        _swapFinBoxUrl: swapFinBoxSrc,
-        _swapSnBoxUrl: swapSnBoxSrc
-      };
-      return;
-    }
-  }
-
 
   cb.save();
   setCtxFilter(cb, getTplFilter());
