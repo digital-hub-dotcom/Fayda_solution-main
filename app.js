@@ -1204,7 +1204,7 @@ function drawGuillocheBg(c, isBack) {
 /* Subtle Ethiopian national emblem star security watermark with radiating rays */
 function drawFrontRightStar(c) {
   c.save();
-  const cx = sx(772), cy = sy(332), r = sx(136);
+  const cx = sx(812), cy = sy(346), r = sx(138);
   c.translate(cx, cy);
 
   /* Soft luminous backing glow */
@@ -1694,7 +1694,7 @@ async function render(f, bw) {
   drawPortrait(cf, portraitImg, sx(824), sy(460), sx(94), sy(114), bw, keepWhite);
 
   /* Metallic gold "ፋይዳ" wordmark */
-  drawFaydaWordmark(cf, sx(722), sy(364), sx(210), sy(82), profileBw);
+  drawFaydaWordmark(cf, sx(758), sy(372), sx(198), sy(78), profileBw);
 
   /* Front Details Column (x = 398) — Labels + Values */
   txf("ሙሉ ስም | Full Name", 398, 152, 18.5, lc, "700", "left", 520);
