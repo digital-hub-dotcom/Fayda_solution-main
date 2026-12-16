@@ -172,7 +172,6 @@ let U = Lg("user"),
           await render(window._lastRenderData, Boolean(window._bwProfile));
         }
         await rerenderAllHistoryToCurrentTemplate();
-        notify("Template applied to current & history cards: " + window.TPL.name, "ok");
       };
     }
   }
@@ -215,7 +214,6 @@ let U = Lg("user"),
           await render(window._lastRenderData, Boolean(window._bwProfile));
         }
         await rerenderAllHistoryToCurrentTemplate();
-        notify("Template applied to current & history cards: " + window.TPL.name, "ok");
       };
     }
     const box = Q("#tpl-picker");
@@ -229,7 +227,7 @@ let U = Lg("user"),
         setTpl();
         drawTplPicker();
         tpls();
-        notify("Template set: " + window.TPL.name, "ok");
+        if (typeof rerenderAllHistoryToCurrentTemplate === "function") { await rerenderAllHistoryToCurrentTemplate(); }
       };
     }
     const openBtn = Q("#open-tpl-modal");
@@ -1011,7 +1009,7 @@ let U = Lg("user"),
   }
 
   if (hasApp) {
-    Object.assign(TABS.two, { h: "2 Screenshot Basic ID", d: "Upload Profile, Front, and Back screenshots", s: ["Profile", "Front", "Back"] });
+    Object.assign(TABS.two, { h: "3 Screenshot Basic ID", d: "Upload Profile, Front, and Back screenshots", s: ["Profile", "Front", "Back"] });
     TABS.fan = { h: "Convert using FAN", d: "Request an OTP using your 16-digit FAN", s: [] };
     TABS.qr = { h: "FAN + QR Screenshot", d: "Enter the FAN and upload the QR screenshot", s: ["QR Screenshot"] };
 
@@ -1298,7 +1296,7 @@ let U = Lg("user"),
           saveH();
         }
       }
-      notify(window._bwProfile ? "Profile switched to B&W" : "Profile switched to Color", "ok");
+      
     };
   }
 
@@ -1573,7 +1571,7 @@ let U = Lg("user"),
     setTpl();
     drawTplPicker();
     tpls();
-    notify("Template updated: " + window.TPL.name, "ok");
+    if (typeof rerenderAllHistoryToCurrentTemplate === "function") { rerenderAllHistoryToCurrentTemplate(); }
   };
 
   /* FAN → OTP → PDF */

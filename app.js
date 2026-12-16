@@ -292,7 +292,10 @@ function mapExactFaydaFields(raw = {}, prior = {}) {
   }
 
   // 7. Address Fields (Region, Zone/Subcity, Woreda — reject noise like "N&P NY")
-  const isNoiseAddr = (s) => !s || /^N&P\s*NY$/i.test(s) || /^(?:Address|አድራሻ|Region|ክልል|Zone|ዞን|Subcity|ክፍለ\s*ከተማ|Woreda|ወረዳ)$/i.test(s);
+  const isNoiseAddr = (s) => !s
+  || /^(?:N&P\s*NY|RCT|RCA\.?|AA|HAA)$/i.test(s.trim())
+  || /^(?:Address|አድራሻ|Region|ክልል|Zone|ዞን|Subcity|ክፍለ\s*ከተማ|Woreda|ወረዳ)[\s\/|:-]*$/i.test(s.trim())
+  || (/^[A-Za-z]{2,4}\.?$/.test(s.trim()) && !/^(?:Arsi|Bale|Gofa|Kefa|Wello|Shewa|Gojam|Gonder|Jimma|Sude|Adama)$/i.test(s.trim()));
   [
     ["region_am", true],
     ["region", false],
@@ -595,20 +598,101 @@ window.FAYDA_STAGING_JSON = {
   }
 };
 
+
+/* ---------- Order-Independent Field Categorizer & JSON Stager ---------- */
+function categorizeAndStageFieldsToJson(rawFields = {}, ocrText = "", selectedTemplateId = null) {
+  const txt = String(ocrText || "");
+  const flat = txt.replace(/\s+/g, " ").trim();
+  const f = Object.assign({ nationality: "Ethiopian" }, rawFields || {});
+
+  // 1. Where is the name? (Amharic & English full names)
+  if (!f.full_name_am) {
+    const amLbl = flat.match(/(?:ሙሉ\s*ስም|Full\s*Name|First,\s*Middle,\s*Surname)\s+([\u1200-\u137F]{2,}(?:\s+[\u1200-\u137F]{2,}){1,3})/i);
+    if (amLbl) f.full_name_am = amLbl[1].trim();
+  }
+  if (!f.full_name_en) {
+    const enLbl = flat.match(/(?:ሙሉ\s*ስም|Full\s*Name|First,\s*Middle,\s*Surname)\s+[\u1200-\u137F]{2,}(?:\s+[\u1200-\u137F]{2,}){1,3}\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,3})/);
+    if (enLbl) f.full_name_en = enLbl[1].trim();
+  }
+
+  // 2. Where is the phone number?
+  if (!f.phone_number) {
+    const phLbl = flat.match(/(?:ስልክ|Phone\s*Number|Phone)[^\d+]{0,18}((?:\+?251|0)[79]\d{8})/i) || flat.match(/\b((?:\+?251|0)[79]\d{8})\b/);
+    if (phLbl) {
+      f.phone_number = phLbl[1].startsWith("+251") ? ("0" + phLbl[1].slice(4)) : phLbl[1];
+    }
+  }
+
+  // 3. Where is the date of birth, date of expiry, and date of issue?
+  const ecDates = flat.match(/\b\d{1,2}\/\d{1,2}\/\d{4}\b|\b20\d{2}\/\d{2}\/\d{2}\b/g) || [];
+  const gcDates = flat.match(/\b(?:19|20)\d{2}\/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|\d{2})\/\d{1,2}\b/gi) || [];
+  if (!f.date_of_birth_eth && ecDates[0]) f.date_of_birth_eth = ecDates[0];
+  if (!f.date_of_birth && gcDates[0]) f.date_of_birth = fmtGC(gcDates[0]);
+
+  if (!f.expiry_date_eth) {
+    const expEc = ecDates.find(d => parseInt((d.match(/\d{4}/) || ["0"])[0], 10) >= 2025 && d !== f.date_of_birth_eth);
+    if (expEc) f.expiry_date_eth = expEc;
+  }
+  if (!f.expiry_date) {
+    const expGc = gcDates.find(d => parseInt((d.match(/\d{4}/) || ["0"])[0], 10) >= 2028 && fmtGC(d) !== f.date_of_birth);
+    if (expGc) f.expiry_date = fmtGC(expGc);
+  }
+  if (!f.date_of_issue_eth) {
+    const issEc = ecDates.find(d => d !== f.date_of_birth_eth && d !== f.expiry_date_eth);
+    if (issEc) f.date_of_issue_eth = issEc;
+  }
+  if (!f.date_of_issue) {
+    const issGc = gcDates.find(d => fmtGC(d) !== f.date_of_birth && fmtGC(d) !== f.expiry_date);
+    if (issGc) f.date_of_issue = fmtGC(issGc);
+  }
+
+  // 4. Where is the address? (Region, Zone/Subcity, Woreda)
+  if (!f.region || !f.region_am) {
+    const regEn = flat.match(/\b(Oromia|Amhara|Tigray|Sidama|Somali|Afar|Harari|Gambela|Addis\s*Ababa|Dire\s*Dawa)\b/i);
+    if (regEn && !f.region) f.region = regEn[1];
+  }
+  if (!f.zone || !f.zone_am) {
+    const zonEn = flat.match(/\b(Arsi|East\s*Shawa|West\s*Shawa|Bale|Jimma|Horo\s*Guduru\s*Wellega|Adama(?:\s*City\s*Administration)?)\b/i);
+    if (zonEn && !f.zone) f.zone = zonEn[1];
+  }
+  if (!f.woreda || !f.woreda_am) {
+    const worEn = flat.match(/\b(Sude|Boset|Horo\s*Buluk|Dabe|Bole)\b/i);
+    if (worEn && !f.woreda) f.woreda = worEn[1];
+  }
+
+  // 5. FAN (16 digits), FIN (12 digits), and SN
+  if (!f.fan_number) {
+    const fanM = flat.replace(/(\d)[ -](?=\d)/g, "$1").match(/\b(\d{16})\b/);
+    if (fanM && !/^0{16}$/.test(fanM[1])) f.fan_number = fanM[1];
+  }
+  if (!f.id_number) {
+    const finM = flat.match(/\bFIN\s*[:\-]?\s*(\d{4})\s*(\d{4})\s*(\d{4})\b/i);
+    if (finM) f.id_number = `${finM[1]} ${finM[2]} ${finM[3]}`;
+  }
+  if (!f.serial_number) {
+    const snM = flat.match(/\bSN\s*[:\-]?\s*(\d{7,10})\b/i);
+    if (snM) f.serial_number = snM[1];
+    else f.serial_number = makeSN((f.fan_number || "") + (f.id_number || "") || String(Date.now()));
+  }
+
+  return stageFaydaDataToJson(f, selectedTemplateId);
+}
+window.categorizeAndStageFieldsToJson = categorizeAndStageFieldsToJson;
+
 function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
   const mapped = mapExactFaydaFields(fields || {}, window._lastMappedFaydaFields || {});
   const tplId = selectedTemplateId != null
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "211",
+    version: "214",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v211", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v214", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1199,8 +1283,8 @@ async function extractScreenshots(list) {
   imgs = await Promise.all(list.map(loadImg));
   qrImg = null;
   const isThreeSlotTwo = (tab === "two") && imgs.length >= 3;
-  const explicitProfile = isThreeSlotTwo ? imgs[0] : null;
-  const cardImgs = isThreeSlotTwo ? imgs.slice(1) : imgs;
+  const explicitProfile = isThreeSlotTwo ? imgs[1] : null;
+  const cardImgs = isThreeSlotTwo ? [imgs[0], imgs[2]] : imgs;
   portraitImg = explicitProfile || null;
 
   if (!amhWorker) amhWorker = await Tesseract.createWorker("amh+eng");
@@ -1431,7 +1515,8 @@ async function extractScreenshots(list) {
   }
 
   f.serial_number = makeSN((f.fan_number || "") + (f.id_number || "") || String(Date.now()));
-  const normalizedScr = mapExactFaydaFields(f, f);
+  const stagedScr = categorizeAndStageFieldsToJson(f, allCombined, (window.TPL && window.TPL.id) || 1);
+  const normalizedScr = mapExactFaydaFields(stagedScr.stagedFields || f, f);
   Object.assign(f, normalizedScr);
   return f;
 }
@@ -1617,7 +1702,8 @@ async function extractExistingCard(cardFile) {
   if (!f.serial_number) {
     f.serial_number = makeSN((f.fan_number || "") + (f.id_number || "") || String(Date.now()));
   }
-  const normalized = mapExactFaydaFields(f, window._lastMappedFaydaFields || {});
+  const stagedBuf = categorizeAndStageFieldsToJson(f, Object.values(f).join(" "), (window.TPL && window.TPL.id) || 1);
+  const normalized = mapExactFaydaFields(stagedBuf.stagedFields || f, window._lastMappedFaydaFields || {});
   return normalized;
 }
 
@@ -2243,6 +2329,13 @@ function keyOutWhiteBg(img, keepWhite) {
 
   const id = ctx.getImageData(0, 0, c.width, c.height);
   const d = id.data, w = c.width, h = c.height;
+  // Clear top edge border rows so stray lines above the person's head never appear
+  const topTrimH = Math.max(8, Math.round(h * 0.065));
+  for (let ty = 0; ty < topTrimH; ty++) {
+    for (let tx = 0; tx < w; tx++) {
+      d[(ty * w + tx) * 4 + 3] = 0;
+    }
+  }
   const nPx = w * h;
   const vis = new Uint8Array(nPx);
   const q = new Int32Array(nPx);
