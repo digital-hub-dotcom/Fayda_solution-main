@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "217",
+    version: "218",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v217", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v218", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -834,6 +834,85 @@ function cropCanvas(src, rx, ry, rw, rh, rotDeg = 0) {
 
 
 /* ---------- Unified PDF-Style Reader for Screenshots & All Templates ---------- */
+
+/* ---------- Wrap Image / Template Into a PDF Byte Stream for extractFastPDF ---------- */
+async function wrapImageAsPdfFile(inputSource, fileName = "card_input.pdf") {
+  const img = (inputSource && typeof inputSource.arrayBuffer === "function")
+    ? await loadImg(inputSource)
+    : (typeof inputSource === "string" ? await loadDataImg(inputSource) : inputSource);
+  if (!img) throw new Error("Could not load image to wrap as PDF");
+
+  const iw = img.naturalWidth || img.width || 1000;
+  const ih = img.naturalHeight || img.height || 624;
+  const cv = document.createElement("canvas");
+  cv.width = iw;
+  cv.height = ih;
+  const ctx = cv.getContext("2d");
+  applyHighQualitySmoothing(ctx);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, iw, ih);
+  ctx.drawImage(img, 0, 0, iw, ih);
+
+  const jpgDataUrl = cv.toDataURL("image/jpeg", 0.96);
+  const b64 = jpgDataUrl.split(",")[1] || "";
+  const binStr = atob(b64);
+  const jpgBytes = new Uint8Array(binStr.length);
+  for (let i = 0; i < binStr.length; i++) jpgBytes[i] = binStr.charCodeAt(i);
+
+  const pageW = 595, pageH = 842;
+  const drawW = Math.min(pageW - 40, Math.round((iw / ih) * 260));
+  const drawH = Math.round(drawW * (ih / iw));
+  const posX = Math.round((pageW - drawW) / 2);
+  const posY = Math.round(pageH - drawH - 80);
+
+  const enc = new TextEncoder();
+  const contentStream = `q ${drawW} 0 0 ${drawH} ${posX} ${posY} cm /Im1 Do Q
+`;
+  const parts = [];
+  const offsets = [0];
+  let curLen = 0;
+
+  const pushStr = (s) => {
+    const b = enc.encode(s);
+    parts.push(b);
+    curLen += b.length;
+  };
+  const pushBytes = (b) => {
+    parts.push(b);
+    curLen += b.length;
+  };
+
+  pushStr("%PDF-1.4\n");
+  offsets.push(curLen);
+  pushStr("1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n");
+  offsets.push(curLen);
+  pushStr("2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n");
+  offsets.push(curLen);
+  pushStr(`3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /XObject << /Im1 4 0 R >> >> /Contents 5 0 R >> endobj\n`);
+  offsets.push(curLen);
+  pushStr(`4 0 obj << /Type /XObject /Subtype /Image /Width ${iw} /Height ${ih} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpgBytes.length} >> stream\n`);
+  pushBytes(jpgBytes);
+  pushStr("\nendstream endobj\n");
+  offsets.push(curLen);
+  pushStr(`5 0 obj << /Length ${contentStream.length} >> stream\n${contentStream}endstream endobj\n`);
+
+  const xrefStart = curLen;
+  pushStr(`xref\n0 6\n0000000000 65535 f \n`);
+  for (let i = 1; i <= 5; i++) {
+    pushStr(String(offsets[i]).padStart(10, "0") + " 00000 n \n");
+  }
+  pushStr(`trailer << /Size 6 /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`);
+
+  const totalBytes = new Uint8Array(curLen);
+  let off = 0;
+  for (const p of parts) {
+    totalBytes.set(p, off);
+    off += p.length;
+  }
+  return new File([totalBytes], fileName, { type: "application/pdf" });
+}
+window.wrapImageAsPdfFile = wrapImageAsPdfFile;
+
 async function extractDigitalCardDocument(sourceInput, hintRole = "card") {
   const isFileObj = sourceInput && typeof sourceInput.arrayBuffer === "function";
   const bytes = isFileObj ? await sourceInput.arrayBuffer() : null;
@@ -1279,436 +1358,43 @@ function findQR(img) {
 }
 
 async function extractScreenshots(list) {
-  ov("Analyzing uploaded screenshots…", 18);
-  imgs = await Promise.all(list.map(loadImg));
-  qrImg = null;
-  const isThreeSlotTwo = (tab === "two") && imgs.length >= 3;
-  const explicitProfile = isThreeSlotTwo ? imgs[1] : null;
-  const cardImgs = isThreeSlotTwo ? [imgs[0], imgs[2]] : imgs;
-  portraitImg = explicitProfile || null;
+  ov("Converting screenshots to PDF & extracting…", 20);
+  const filesArr = Array.isArray(list) ? list.filter(Boolean) : [];
+  if (!filesArr.length) throw new Error("No screenshots selected");
 
-  if (!amhWorker) amhWorker = await Tesseract.createWorker("amh+eng");
-  if (!engWorker) engWorker = await Tesseract.createWorker("eng");
+  const isThreeSlotTwo = (tab === "two") && filesArr.length >= 3;
+  const profileFile = isThreeSlotTwo ? filesArr[1] : null;
+  const primaryCardFile = isThreeSlotTwo ? filesArr[0] : filesArr[0];
+  const secondaryCardFile = isThreeSlotTwo ? filesArr[2] : (filesArr[1] || null);
 
-  const makeTrimmedCanvas = (im, trimSideRatio = 0.10) => {
-    const iw = im.naturalWidth || im.width;
-    const ih = im.naturalHeight || im.height;
-    const isTall = ih > iw * 1.15;
-    const padX = isTall ? Math.round(iw * trimSideRatio) : 0;
-    const sw = Math.max(20, iw - padX * 2);
-    const cv = document.createElement("canvas");
-    cv.width = sw;
-    cv.height = ih;
-    cv.getContext("2d").drawImage(im, padX, 0, sw, ih, 0, 0, sw, ih);
-    return { cv, iw, ih, isTall, padX, sw };
-  };
-
-  const makeHighContrastCrop = (srcCv, rx, ry, rw, rh, scale = 3.0) => {
-    const x0 = Math.max(0, Math.min(srcCv.width - 1, Math.round(srcCv.width * rx)));
-    const y0 = Math.max(0, Math.min(srcCv.height - 1, Math.round(srcCv.height * ry)));
-    const w0 = Math.max(4, Math.min(srcCv.width - x0, Math.round(srcCv.width * rw)));
-    const h0 = Math.max(4, Math.min(srcCv.height - y0, Math.round(srcCv.height * rh)));
-    const c = document.createElement("canvas");
-    c.width = Math.round(w0 * scale) + 24;
-    c.height = Math.round(h0 * scale) + 24;
-    const ctx = c.getContext("2d");
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, c.width, c.height);
-    ctx.drawImage(srcCv, x0, y0, w0, h0, 12, 12, Math.round(w0 * scale), Math.round(h0 * scale));
-    const id = ctx.getImageData(0, 0, c.width, c.height);
-    const d = id.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-      const vPix = lum < 145 ? 0 : 255;
-      d[i] = d[i + 1] = d[i + 2] = vPix;
-    }
-    ctx.putImageData(id, 0, 0);
-    return c;
-  };
-
-  const imgInfos = [];
-  let combinedAmhText = "";
-  let combinedEngText = "";
-  let qrPayload = "";
-
-  for (let i = 0; i < cardImgs.length; i++) {
-    const im = cardImgs[i];
-    ov(`Scanning screenshot ${i + 1}/${imgs.length}…`, 22 + Math.round((i / imgs.length) * 32));
-    const { cv, iw, ih, isTall } = makeTrimmedCanvas(im, 0.10);
-
-    // Full original canvas for QR detection
-    const rawCv = document.createElement("canvas");
-    rawCv.width = iw;
-    rawCv.height = ih;
-    rawCv.getContext("2d").drawImage(im, 0, 0, iw, ih);
-
-    const q = findQR(im);
-    if (q && !qrImg) {
-      qrImg = q.crop;
-      if (q.text) qrPayload = q.text;
-    }
-
-    const [amhRes, engRes] = await Promise.all([
-      amhWorker.recognize(makeHighContrastCrop(cv, 0.02, 0.08, 0.96, 0.88, 2.2)),
-      engWorker.recognize(makeHighContrastCrop(cv, 0.02, 0.08, 0.96, 0.88, 2.2))
-    ]);
-
-    const amhTxt = (amhRes && amhRes.data && amhRes.data.text) ? amhRes.data.text : "";
-    const engTxt = (engRes && engRes.data && engRes.data.text) ? engRes.data.text : "";
-    combinedAmhText += "\n" + amhTxt;
-    combinedEngText += "\n" + engTxt;
-
-    const merged = amhTxt + "\n" + engTxt;
-    let frontScore = 0, backScore = 0;
-    if (q) backScore += 6;
-    if (/FIN|Phone|ስልክ|Nationality|ዜግነት|Address|አድራሻ|Self Declared/i.test(merged)) backScore += 4;
-    if (/Full Name|ሙሉ ስም|Date of Birth|የትውልድ ቀን|Date of Expiry|Date of Issue|FAN|FAYDA DIGITAL COPY/i.test(merged)) frontScore += 4;
-
-    imgInfos.push({ idx: i, im, iw, ih, cv, rawCv, isTall, amhTxt, engTxt, merged, hasQr: Boolean(q), frontScore, backScore });
+  if (profileFile) {
+    portraitImg = await loadImg(profileFile);
   }
 
-  // Identify Front and Back screenshots regardless of selection order
-  const sortedFront = [...imgInfos].sort((a, b) => (b.frontScore - b.backScore) - (a.frontScore - a.backScore));
-  const sortedBack = [...imgInfos].sort((a, b) => (b.backScore - b.frontScore) - (a.backScore - a.frontScore));
-  const frontInfo = sortedFront[0] || imgInfos[0];
-  const backInfo = (sortedBack[0] && sortedBack[0].idx !== frontInfo.idx)
-    ? sortedBack[0]
-    : (imgInfos.find(x => x.idx !== frontInfo.idx) || frontInfo);
+  const pdfPrimary = await wrapImageAsPdfFile(primaryCardFile, "screenshot_primary.pdf");
+  const f = await extractFastPDF(pdfPrimary);
 
-  // Use dedicated Profile image if provided, otherwise crop portrait from Front image
-  if (!portraitImg && frontInfo && frontInfo.cv) {
-    const fc = frontInfo.cv;
-    portraitImg = frontInfo.isTall
-      ? cropCanvas(fc, 0.24, 0.145, 0.52, 0.355)
-      : cropCanvas(fc, 0.064, 0.262, 0.320, 0.646);
-  }
-
-  // Crop QR from Back image if not already captured
-  if (!qrImg && backInfo && backInfo.rawCv) {
-    const bc = backInfo.rawCv;
-    qrImg = backInfo.isTall
-      ? cropCanvas(bc, 0.080, 0.115, 0.840, 0.450)
-      : cropCanvas(bc, 0.456, 0.058, 0.502, 0.805);
-  }
-
-  ov("Comparing & contrasting extracted fields…", 68);
-  const f = { nationality: "Ethiopian" };
-  if (qrPayload) f.qr_data = qrPayload;
-
-  const amhLines = combinedAmhText
-    .split(/\r?\n/)
-    .map(s => cleanFieldVal(String(s || "").replace(/^[=•·|:_-]+/, "").trim()))
-    .filter(Boolean);
-
-  const engLines = combinedEngText
-    .split(/\r?\n/)
-    .map(s => cleanFieldVal(String(s || "").replace(/^[=•·|:_-]+/, "").trim()))
-    .filter(Boolean);
-
-  const allCombined = combinedAmhText + "\n" + combinedEngText;
-
-  // 1. FAN (16 digits) — compare candidates across both OCR passes & QR
-  const fanMatches = [...allCombined.replace(/(\d)[ -](?=\d)/g, "$1").matchAll(/\b(\d{16})\b/g)].map(m => m[1]);
-  if (fanMatches.length) {
-    const counts = Object.create(null);
-    for (const c of fanMatches) counts[c] = (counts[c] || 0) + 1;
-    const topFan = Object.entries(counts || {}).sort((a, b) => b[1] - a[1]);
-    if (topFan.length && topFan[0]) f.fan_number = topFan[0][0];
-  }
-
-  // 2. FIN (12 digits)
-  const finMatch = allCombined.match(/FIN[^\d]{0,14}(\d{4}[\s-]\d{4}[\s-]\d{4}|\d{12})/i);
-  if (finMatch) {
-    const d12 = finMatch[1].replace(/\D/g, "");
-    if (d12.length === 12) f.id_number = `${d12.slice(0,4)} ${d12.slice(4,8)} ${d12.slice(8,12)}`;
-  }
-
-  // 3. Phone number
-  const phoneMatch = allCombined.match(/(?:\+?251|0)[79]\d{8}/);
-  if (phoneMatch) f.phone_number = phoneMatch[0];
-
-  // 4. Amharic Full Name — contrast lines & strip stray watermark/label tokens
-  const cleanAmName = (raw) => {
-    const ethWords = (String(raw || "").match(/[\u1200-\u137F]{2,}/g) || [])
-      .filter(w => !/^(?:የኢትዮጵያ|ዲጂታል|መታወቂያ|ካርድ|ብሔራዊ|ሙሉ|ስም|የትውልድ|ቀን|ጾታ|ሴት|ወንድ|ዜግነት|አድራሻ|ስልክ|ክልል|ዞን|ወረዳ|ኢትዮጵያዊ|ማሳሰቢያ|ለእርስዎ|አገልገሎት|ኦሮሚያ|አማራ|ትግራይ|ደቡብ|ሲዳማ|ሶማሌ|ቤንሻንጉል|ጋምቤላ|ሀረሪ|አፋር|አዲስ|ድሬ|ነጋ|ሎጎ|አዳማ|ከተማ|አስተዳደር)$/i.test(w));
-    if (ethWords.length >= 2 && ethWords.length <= 4) return ethWords.join(" ");
-    return "";
-  };
-  for (const ln of amhLines) {
-    const cand = cleanAmName(ln);
-    if (cand) { f.full_name_am = cand; break; }
-  }
-
-  // 5. English Full Name — contrast against known UI labels & reject noisy 1-2 char fragments
-  const isBlockedEn = (s) =>
-    /Ethiopian Digital ID Card|Fayda Digital Copy|Full Name|Date of Birth|Date of Expiry|Date of Issue|Phone Number|Nationality|Self Declared|Address|Male|Female|Ethiopian|Oromia|Amhara|Tigray|Somali|Sidama|Afar|Harari|Gambela|Addis Ababa|Dire Dawa|Adama City Administration|Lugo|Dire Naga|National ID|Digital ID/i.test(s);
-
-  const enNameCands = engLines
-    .map(s => s.replace(/[^A-Za-z\s'-]/g, " ").replace(/\s+/g, " ").trim())
-    .filter(s => {
-      const words = s.split(" ").filter(w => w.length >= 2);
-      return words.length >= 2 && words.length <= 4 && !isBlockedEn(s) && /^[A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,3}$/.test(s);
+  if (secondaryCardFile) {
+    const pdfSecondary = await wrapImageAsPdfFile(secondaryCardFile, "screenshot_secondary.pdf");
+    const f2 = await extractFastPDF(pdfSecondary);
+    ["phone_number", "nationality", "region", "region_am", "zone", "zone_am", "woreda", "woreda_am", "id_number", "serial_number", "qr_data"].forEach(k => {
+      if (f2 && f2[k] && !f[k]) f[k] = f2[k];
     });
-  if (enNameCands.length) {
-    f.full_name_en = enNameCands[0];
-  } else {
-    const looseEn = engLines
-      .map(s => s.replace(/[^A-Za-z\s'-]/g, " ").replace(/\s+/g, " ").trim())
-      .filter(s => {
-        const words = s.split(" ").filter(w => w.length >= 2);
-        return words.length >= 2 && words.length <= 4 && !isBlockedEn(s);
-      });
-    if (looseEn.length) f.full_name_en = looseEn[0];
-  }
-
-  // 6. Dates (DOB, Expiry, Issue)
-  const flatAll = allCombined.replace(/\s+/g, " ");
-  const dobPair = flatAll.match(/(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4})\s*[|I1l/\s]+\s*(\d{4}[\/.-][A-Za-z]{3}[\/.-]\d{1,2})/);
-  if (dobPair) {
-    f.date_of_birth_eth = dobPair[1].replace(/[.-]/g, "/");
-    f.date_of_birth = fmtGC(dobPair[2]);
-  } else {
-    const ecD = flatAll.match(/\b(\d{1,2}[\/.-]\d{1,2}[\/.-](?:19\d{2}|20\d{2}))\b/);
-    const gcD = flatAll.match(/\b((?:19\d{2}|20\d{2})[\/.-](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[\/.-]\d{1,2})\b/i);
-    if (ecD) f.date_of_birth_eth = ecD[1].replace(/[.-]/g, "/");
-    if (gcD) f.date_of_birth = fmtGC(gcD[1]);
-  }
-
-  const ymdPairs = [...flatAll.matchAll(/(\d{4}[\/.-]\d{2}[\/.-]\d{2})\s*[|I1l/\s]+\s*(\d{4}[\/.-][A-Za-z]{3}[\/.-]\d{1,2})/g)]
-    .map(m => ({ ec: m[1].replace(/[.-]/g, "/"), gc: fmtGC(m[2]), yr: parseInt(m[1], 10) || 0 }))
-    .sort((a, b) => a.yr - b.yr);
-  if (ymdPairs.length >= 2) {
-    f.date_of_issue_eth = ymdPairs[0].ec;
-    f.date_of_issue = ymdPairs[0].gc;
-    f.expiry_date_eth = ymdPairs[ymdPairs.length - 1].ec;
-    f.expiry_date = ymdPairs[ymdPairs.length - 1].gc;
-  } else if (ymdPairs.length === 1) {
-    f.expiry_date_eth = ymdPairs[0].ec;
-    f.expiry_date = ymdPairs[0].gc;
-  }
-
-  // 7. Sex
-  if (/ሴት|\bfemale\b/i.test(flatAll)) { f.sex = "Female"; f.sex_am = "ሴት"; }
-  else { f.sex = "Male"; f.sex_am = "ወንድ"; }
-
-  // 8. Address (Region, Zone/Subcity, Woreda in Amharic & English)
-  const addrIdx = amhLines.findIndex(s => /አድራሻ|Address/i.test(s));
-  const afterAddrAmh = (addrIdx >= 0 ? amhLines.slice(addrIdx + 1) : amhLines)
-    .filter(s => /[\u1200-\u137F]{2,}/.test(s) && !/ስልክ|Phone|ዜግነት|Nationality|Self Declared|ኢትዮጵያዊ|Ethiopian|FIN|ፋይዳ|ልዩ|ቁጥር/i.test(s));
-  if (afterAddrAmh[0]) f.region_am = afterAddrAmh[0];
-  if (afterAddrAmh[1]) f.zone_am = afterAddrAmh[1];
-  if (afterAddrAmh[2]) f.woreda_am = afterAddrAmh[2];
-
-  const addrEnIdx = engLines.findIndex(s => /Address/i.test(s));
-  const afterAddrEng = (addrEnIdx >= 0 ? engLines.slice(addrEnIdx + 1) : engLines)
-    .filter(s => /[A-Za-z]{2,}/.test(s) && !/[\u1200-\u137F]/.test(s) && !/Phone|Nationality|Self Declared|Ethiopian|FIN/i.test(s));
-  if (afterAddrEng[0]) f.region = afterAddrEng[0];
-  if (afterAddrEng[1]) f.zone = afterAddrEng[1];
-  if (afterAddrEng[2]) f.woreda = afterAddrEng[2];
-
-  // Cross-check QR payload if any field was missed
-  if (qrPayload) {
-    const qFan = qrPayload.replace(/\D+/g, " ").match(/\b(\d{16})\b/);
-    if (!f.fan_number && qFan) f.fan_number = qFan[1];
-    const qPh = qrPayload.match(/(?:\+?251|0)[79]\d{8}/);
-    if (!f.phone_number && qPh) f.phone_number = qPh[0];
-  }
-
-  f.serial_number = makeSN((f.fan_number || "") + (f.id_number || "") || String(Date.now()));
-  const stagedScr = categorizeAndStageFieldsToJson(f, allCombined, (window.TPL && window.TPL.id) || 1);
-  const normalizedScr = mapExactFaydaFields(stagedScr.stagedFields || f, f);
-  Object.assign(f, normalizedScr);
-  return f;
-}
-
-/* ---------- Direct Convert & Render (No Review Screen) ---------- */
-
-async function extractExistingCard(cardFile) {
-  ov("Reading existing ID card…", 18);
-  const srcUrl = await new Promise((res, rej) => {
-    const r = new FileReader();
-    r.onload = () => res(r.result);
-    r.onerror = rej;
-    r.readAsDataURL(cardFile);
-  });
-  const srcImg = await loadDataImg(srcUrl);
-  if (!srcImg) throw new Error("Could not read uploaded ID card image");
-
-  const W = srcImg.naturalWidth || srcImg.width;
-  const H = srcImg.naturalHeight || srcImg.height;
-
-  const boundedCard = autoCropCardBoundaryByEdge(srcImg) || srcImg;
-  const bW = boundedCard.naturalWidth || boundedCard.width || W;
-  const bH = boundedCard.naturalHeight || boundedCard.height || H;
-  const fullCv = document.createElement("canvas");
-  fullCv.width = bW;
-  fullCv.height = bH;
-  const fullCtx = fullCv.getContext("2d");
-  applyHighQualitySmoothing(fullCtx);
-  fullCtx.drawImage(boundedCard, 0, 0, bW, bH);
-
-  // Split Front & Back panels cleanly across center gutter
-  let frontW = Math.floor(bW / 2);
-  let backX0 = frontW;
-  let backW = bW - backX0;
-  if (bW > bH * 1.4) {
-    const midStart = Math.floor(W * 0.42);
-    const midEnd = Math.floor(W * 0.58);
-    const strip = fullCtx.getImageData(midStart, Math.floor(H * 0.15), midEnd - midStart, Math.floor(H * 0.70)).data;
-    const sw = midEnd - midStart;
-    const sh = Math.floor(H * 0.70);
-    const whiteCols = [];
-    for (let cx = 0; cx < sw; cx++) {
-      let sum = 0;
-      for (let cy = 0; cy < sh; cy += 2) {
-        const p = (cy * sw + cx) * 4;
-        sum += (strip[p] + strip[p + 1] + strip[p + 2]) / 3;
-      }
-      if (sum / Math.ceil(sh / 2) > 246) whiteCols.push(midStart + cx);
-    }
-    if (whiteCols.length >= 4) {
-      frontW = whiteCols[0];
-      backX0 = whiteCols[whiteCols.length - 1] + 1;
-      backW = Math.max(10, bW - backX0);
-    }
-  } else {
-    frontW = W;
-    backX0 = 0;
-    backW = W;
-  }
-
-  const frontCv = document.createElement("canvas");
-  frontCv.width = frontW;
-  frontCv.height = bH;
-  frontCv.getContext("2d").drawImage(fullCv, 0, 0, frontW, bH, 0, 0, frontW, bH);
-
-  const backCv = document.createElement("canvas");
-  backCv.width = backW;
-  backCv.height = bH;
-  backCv.getContext("2d").drawImage(fullCv, backX0, 0, backW, bH, 0, 0, backW, bH);
-
-  // Crop crisp Portrait & QR code for direct placement onto the selected new template
-  portraitImg = cropCanvas(frontCv, 0.068, 0.269, 0.312, 0.635);
-  qrImg = cropCanvas(backCv, 0.456, 0.058, 0.502, 0.805);
-
-  const f = { nationality: "Ethiopian" };
-  try {
-    const qCtx = qrImg.getContext("2d");
-    const qScan = jsQR(qCtx.getImageData(0, 0, qrImg.width, qrImg.height).data, qrImg.width, qrImg.height, { inversionAttempts: "attemptBoth" });
-    if (qScan && qScan.data) f.qr_data = qScan.data;
-  } catch (_) {}
-
-  ov("Extracting exact card fields onto new template…", 52);
-  const prepFieldCrop = (src, scale = 3.6) => {
-    const c = document.createElement("canvas");
-    c.width = Math.round(src.width * scale) + 28;
-    c.height = Math.round(src.height * scale) + 28;
-    const x = c.getContext("2d");
-    x.fillStyle = "#ffffff";
-    x.fillRect(0, 0, c.width, c.height);
-    x.drawImage(src, 14, 14, Math.round(src.width * scale), Math.round(src.height * scale));
-    const id = x.getImageData(0, 0, c.width, c.height);
-    const d = id.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-      const vPix = lum < 142 ? 0 : 255;
-      d[i] = d[i + 1] = d[i + 2] = vPix;
-    }
-    x.putImageData(id, 0, 0);
-    return c;
-  };
-
-  const cleanLine = (txt) => cleanFieldVal(String(txt || "").replace(/^[=•·|]+/, "").trim());
-  const pickFirstAm = (t) => (t || "").split(/\r?\n/).map(cleanLine).find(s => /[\u1200-\u137F]{2,}/.test(s)) || "";
-  const pickFirstEn = (t) => (t || "").split(/\r?\n/).map(cleanLine).find(s => /[A-Za-z]{2,}/.test(s) && !/[\u1200-\u137F]/.test(s)) || "";
-
-  try {
-    if (!engWorker) engWorker = await Tesseract.createWorker("eng");
-    if (!amhWorker) amhWorker = await Tesseract.createWorker("amh+eng");
-
-    const [
-      rAmName, rEnName, rDobExp, rSex, rFan, rIss,
-      rPhone, rRegAm, rRegEn, rZonAm, rZonEn, rWorAm, rWorEn, rFin, rSn
-    ] = await Promise.all([
-      amhWorker.recognize(prepFieldCrop(cropCanvas(frontCv, 0.390, 0.285, 0.540, 0.062))),
-      engWorker.recognize(prepFieldCrop(cropCanvas(frontCv, 0.390, 0.338, 0.540, 0.062))),
-      engWorker.recognize(prepFieldCrop(cropCanvas(frontCv, 0.390, 0.440, 0.460, 0.275))),
-      amhWorker.recognize(prepFieldCrop(cropCanvas(frontCv, 0.390, 0.555, 0.340, 0.068))),
-      engWorker.recognize(prepFieldCrop(cropCanvas(frontCv, 0.452, 0.752, 0.270, 0.064), 4.0)),
-      engWorker.recognize(prepFieldCrop(cropCanvas(frontCv, 0.012, 0.040, 0.050, 0.920, -90), 3.4)),
-      engWorker.recognize(prepFieldCrop(cropCanvas(backCv, 0.050, 0.130, 0.390, 0.078), 3.8)),
-      amhWorker.recognize(prepFieldCrop(cropCanvas(backCv, 0.050, 0.445, 0.385, 0.062), 3.8)),
-      engWorker.recognize(prepFieldCrop(cropCanvas(backCv, 0.050, 0.502, 0.385, 0.062), 3.8)),
-      amhWorker.recognize(prepFieldCrop(cropCanvas(backCv, 0.050, 0.568, 0.410, 0.064), 3.8)),
-      engWorker.recognize(prepFieldCrop(cropCanvas(backCv, 0.050, 0.628, 0.410, 0.064), 3.8)),
-      amhWorker.recognize(prepFieldCrop(cropCanvas(backCv, 0.050, 0.695, 0.385, 0.062), 3.8)),
-      engWorker.recognize(prepFieldCrop(cropCanvas(backCv, 0.050, 0.755, 0.385, 0.062), 3.8)),
-      engWorker.recognize(prepFieldCrop(cropCanvas(backCv, 0.110, 0.812, 0.245, 0.072), 3.8)),
-      engWorker.recognize(prepFieldCrop(cropCanvas(backCv, 0.765, 0.898, 0.202, 0.068), 3.8))
-    ]);
-
-    const amName = pickFirstAm(rAmName.data.text);
-    const enName = pickFirstEn(rEnName.data.text);
-    if (amName) f.full_name_am = amName;
-    if (enName) f.full_name_en = enName;
-
-    const frontDates = (rDobExp.data.text || "").replace(/\s+/g, " ");
-    const dobM = frontDates.match(/(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{4})\s*[|I1l/]\s*(\d{4}[\/.\-][A-Za-z]{3}[\/.\-]\d{1,2})/);
-    if (dobM) {
-      f.date_of_birth_eth = dobM[1].replace(/[.-]/g, "/");
-      f.date_of_birth = fmtGC(dobM[2]);
-    }
-    const expM = frontDates.match(/(\d{4}[\/.\-]\d{2}[\/.\-]\d{2})\s*[|I1l/]\s*(\d{4}[\/.\-][A-Za-z]{3}[\/.\-]\d{1,2})/);
-    if (expM) {
-      f.expiry_date_eth = expM[1].replace(/[.-]/g, "/");
-      f.expiry_date = fmtGC(expM[2]);
-    }
-
-    const sexTxt = (rSex.data.text || "") + " " + frontDates;
-    if (/ሴት|female/i.test(sexTxt)) { f.sex = "Female"; f.sex_am = "ሴት"; }
-    else if (/ወንድ|male/i.test(sexTxt)) { f.sex = "Male"; f.sex_am = "ወንድ"; }
-
-    const issTxt = (rIss.data.text || "").replace(/\s+/g, " ");
-    const issEc = issTxt.match(/\b(20\d{2}[\/.\-]\d{2}[\/.\-]\d{2})\b/);
-    const issGc = issTxt.match(/\b(20\d{2}[\/.\-][A-Za-z]{3}[\/.\-]\d{2})\b/);
-    if (issEc) f.date_of_issue_eth = issEc[1].replace(/[.-]/g, "/");
-    if (issGc) f.date_of_issue = fmtGC(issGc[1]);
-
-    const fanM = (rFan.data.text || "").replace(/[^\d]/g, "").match(/\d{16}/);
-    if (fanM) f.fan_number = fanM[0];
-
-    const phM = (rPhone.data.text || "").replace(/[^\d+]/g, " ").match(/\b(0[79]\d{8}|\+251[79]\d{8})\b/);
-    if (phM) f.phone_number = phM[1];
-
-    const regAm = pickFirstAm(rRegAm.data.text);
-    const regEn = pickFirstEn(rRegEn.data.text);
-    const zonAm = (rZonAm.data.text || "").split(/\r?\n/).map(s => cleanFieldVal(s.replace(/^[=•·|]+/, "").trim())).filter(s => /[\u1200-\u137F]{2,}/.test(s)).join(" - ") || pickFirstAm(rZonAm.data.text);
-    const zonEn = (rZonEn.data.text || "").split(/\r?\n/).map(s => cleanFieldVal(s.replace(/^[=•·|]+/, "").trim())).filter(s => /[A-Za-z]{2,}/.test(s) && !/[\u1200-\u137F]/.test(s)).join(" - ") || pickFirstEn(rZonEn.data.text);
-    const worAm = pickFirstAm(rWorAm.data.text);
-    const worEn = pickFirstEn(rWorEn.data.text);
-
-    if (regAm) f.region_am = regAm;
-    if (regEn) f.region = regEn;
-    if (zonAm) f.zone_am = zonAm;
-    if (zonEn) f.zone = zonEn;
-    if (worAm) f.woreda_am = worAm;
-    if (worEn) f.woreda = worEn;
-
-    const finM = (rFin.data.text || "").replace(/[^\d]/g, "").match(/\d{12}/);
-    if (finM) f.id_number = `${finM[0].slice(0,4)} ${finM[0].slice(4,8)} ${finM[0].slice(8,12)}`;
-
-    const snM = (rSn.data.text || "").replace(/[^\d]/g, "").match(/\d{7,9}/);
-    if (snM) f.serial_number = snM[0];
-  } catch (err) {
-    console.warn("Card OCR extraction fallback:", err);
   }
 
   if (!f.serial_number) {
     f.serial_number = makeSN((f.fan_number || "") + (f.id_number || "") || String(Date.now()));
   }
-  const stagedBuf = categorizeAndStageFieldsToJson(f, Object.values(f).join(" "), (window.TPL && window.TPL.id) || 1);
-  const normalized = mapExactFaydaFields(stagedBuf.stagedFields || f, window._lastMappedFaydaFields || {});
-  return normalized;
+  const normalizedScr = mapExactFaydaFields(f, f);
+  Object.assign(f, normalizedScr);
+  return f;
+}
+
+async function extractExistingCard(cardFile) {
+  ov("Converting template image to PDF & extracting…", 22);
+  const asPdf = await wrapImageAsPdfFile(cardFile, (cardFile && cardFile.name ? cardFile.name.replace(/\.[^.]+$/, "") : "template_card") + ".pdf");
+  const extracted = await extractFastPDF(asPdf);
+  return mapExactFaydaFields(extracted, {});
 }
 
 async function run() {
