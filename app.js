@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "215",
+    version: "217",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v215", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v217", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1537,17 +1537,21 @@ async function extractExistingCard(cardFile) {
   const W = srcImg.naturalWidth || srcImg.width;
   const H = srcImg.naturalHeight || srcImg.height;
 
+  const boundedCard = autoCropCardBoundaryByEdge(srcImg) || srcImg;
+  const bW = boundedCard.naturalWidth || boundedCard.width || W;
+  const bH = boundedCard.naturalHeight || boundedCard.height || H;
   const fullCv = document.createElement("canvas");
-  fullCv.width = W;
-  fullCv.height = H;
+  fullCv.width = bW;
+  fullCv.height = bH;
   const fullCtx = fullCv.getContext("2d");
-  fullCtx.drawImage(srcImg, 0, 0, W, H);
+  applyHighQualitySmoothing(fullCtx);
+  fullCtx.drawImage(boundedCard, 0, 0, bW, bH);
 
   // Split Front & Back panels cleanly across center gutter
-  let frontW = Math.floor(W / 2);
+  let frontW = Math.floor(bW / 2);
   let backX0 = frontW;
-  let backW = W - backX0;
-  if (W > H * 1.4) {
+  let backW = bW - backX0;
+  if (bW > bH * 1.4) {
     const midStart = Math.floor(W * 0.42);
     const midEnd = Math.floor(W * 0.58);
     const strip = fullCtx.getImageData(midStart, Math.floor(H * 0.15), midEnd - midStart, Math.floor(H * 0.70)).data;
@@ -1565,7 +1569,7 @@ async function extractExistingCard(cardFile) {
     if (whiteCols.length >= 4) {
       frontW = whiteCols[0];
       backX0 = whiteCols[whiteCols.length - 1] + 1;
-      backW = Math.max(10, W - backX0);
+      backW = Math.max(10, bW - backX0);
     }
   } else {
     frontW = W;
@@ -1575,13 +1579,13 @@ async function extractExistingCard(cardFile) {
 
   const frontCv = document.createElement("canvas");
   frontCv.width = frontW;
-  frontCv.height = H;
-  frontCv.getContext("2d").drawImage(fullCv, 0, 0, frontW, H, 0, 0, frontW, H);
+  frontCv.height = bH;
+  frontCv.getContext("2d").drawImage(fullCv, 0, 0, frontW, bH, 0, 0, frontW, bH);
 
   const backCv = document.createElement("canvas");
   backCv.width = backW;
-  backCv.height = H;
-  backCv.getContext("2d").drawImage(fullCv, backX0, 0, backW, H, 0, 0, backW, H);
+  backCv.height = bH;
+  backCv.getContext("2d").drawImage(fullCv, backX0, 0, backW, bH, 0, 0, backW, bH);
 
   // Crop crisp Portrait & QR code for direct placement onto the selected new template
   portraitImg = cropCanvas(frontCv, 0.068, 0.269, 0.312, 0.635);
@@ -2505,6 +2509,142 @@ function applyHighQualitySmoothing(ctx) {
   } catch (_) {}
 }
 
+
+/* ---------- Fixed-Boundary Auto-Cropper for Screenshots & Templates ---------- */
+function autoCropCardBoundaryByEdge(imgOrCanvas) {
+  if (!imgOrCanvas) return null;
+  const iw = imgOrCanvas.naturalWidth || imgOrCanvas.width;
+  const ih = imgOrCanvas.naturalHeight || imgOrCanvas.height;
+  if (!iw || !ih) return null;
+
+  const base = document.createElement("canvas");
+  base.width = iw;
+  base.height = ih;
+  const bCtx = base.getContext("2d");
+  applyHighQualitySmoothing(bCtx);
+  bCtx.drawImage(imgOrCanvas, 0, 0, iw, ih);
+
+  try {
+    const step = Math.max(1, Math.floor(Math.min(iw, ih) / 400));
+    const data = bCtx.getImageData(0, 0, iw, ih).data;
+
+    // Sample outer corner reference color (white/light/dark border)
+    const cornerIdx = (2 * iw + 2) * 4;
+    const cR = data[cornerIdx], cG = data[cornerIdx + 1], cB = data[cornerIdx + 2];
+
+    const isBorderPixel = (x, y) => {
+      const p = (y * iw + x) * 4;
+      const r = data[p], g = data[p + 1], b = data[p + 2];
+      const distCorner = Math.hypot(r - cR, g - cG, b - cB);
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      return distCorner < 28 || lum > 246 || lum < 12;
+    };
+
+    let top = 0, bottom = ih - 1, left = 0, right = iw - 1;
+    for (let y = 0; y < ih; y += step) {
+      let nonBorder = 0, total = 0;
+      for (let x = Math.floor(iw * 0.08); x < Math.floor(iw * 0.92); x += step * 2) {
+        total++;
+        if (!isBorderPixel(x, y)) nonBorder++;
+      }
+      if (total > 0 && nonBorder / total > 0.18) { top = Math.max(0, y - step); break; }
+    }
+    for (let y = ih - 1; y >= top; y -= step) {
+      let nonBorder = 0, total = 0;
+      for (let x = Math.floor(iw * 0.08); x < Math.floor(iw * 0.92); x += step * 2) {
+        total++;
+        if (!isBorderPixel(x, y)) nonBorder++;
+      }
+      if (total > 0 && nonBorder / total > 0.18) { bottom = Math.min(ih - 1, y + step); break; }
+    }
+    for (let x = 0; x < iw; x += step) {
+      let nonBorder = 0, total = 0;
+      for (let y = top; y <= bottom; y += step * 2) {
+        total++;
+        if (!isBorderPixel(x, y)) nonBorder++;
+      }
+      if (total > 0 && nonBorder / total > 0.18) { left = Math.max(0, x - step); break; }
+    }
+    for (let x = iw - 1; x >= left; x -= step) {
+      let nonBorder = 0, total = 0;
+      for (let y = top; y <= bottom; y += step * 2) {
+        total++;
+        if (!isBorderPixel(x, y)) nonBorder++;
+      }
+      if (total > 0 && nonBorder / total > 0.18) { right = Math.min(iw - 1, x + step); break; }
+    }
+
+    const cw = right - left + 1;
+    const ch = bottom - top + 1;
+    if (cw > iw * 0.35 && ch > ih * 0.35 && (cw < iw * 0.98 || ch < ih * 0.98)) {
+      const out = document.createElement("canvas");
+      out.width = cw;
+      out.height = ch;
+      const oCtx = out.getContext("2d");
+      applyHighQualitySmoothing(oCtx);
+      oCtx.drawImage(base, left, top, cw, ch, 0, 0, cw, ch);
+      return out;
+    }
+  } catch (_) {}
+  return base;
+}
+window.autoCropCardBoundaryByEdge = autoCropCardBoundaryByEdge;
+
+/* ---------- Person-Only Subject Isolation & High-Visibility Boost ---------- */
+function isolatePersonSubjectOnly(portraitCanvas) {
+  if (!portraitCanvas || !portraitCanvas.width || !portraitCanvas.height) return portraitCanvas;
+  try {
+    const w = portraitCanvas.width, h = portraitCanvas.height;
+    const cv = document.createElement("canvas");
+    cv.width = w;
+    cv.height = h;
+    const ctx = cv.getContext("2d");
+    applyHighQualitySmoothing(ctx);
+    ctx.drawImage(portraitCanvas, 0, 0, w, h);
+
+    const img = ctx.getImageData(0, 0, w, h);
+    const d = img.data;
+
+    // Sample top-corner background color & protect person subject (skin tones, hair/hijab, clothing)
+    const bgR = d[0], bgG = d[1], bgB = d[2];
+    const topTrim = Math.max(8, Math.round(h * 0.06));
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = (y * w + x) * 4;
+        if (y < topTrim || y >= h - 2 || x < 2 || x >= w - 2) {
+          d[p + 3] = 0;
+          continue;
+        }
+        const r = d[p], g = d[p + 1], b = d[p + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
+        const isSubject =
+          (r > 65 && r > g + 8 && r > b + 14) || // warm skin tones
+          (r > g + 28 && r > b + 28) ||          // red/maroon clothing
+          (b > r + 28 && b > g + 16) ||          // blue clothing
+          (lum < 175 && distBg > 24);            // dark hair / hijab / contrast subject
+
+        if (!isSubject && lum > 195 && distBg < 42) {
+          d[p + 3] = 0;
+        } else if (isSubject && d[p + 3] > 0) {
+          // Boost subject clarity & visibility slightly without over-saturating
+          const boost = 1.08;
+          const mid = 128;
+          d[p] = Math.max(0, Math.min(255, Math.round((r - mid) * boost + mid)));
+          d[p + 1] = Math.max(0, Math.min(255, Math.round((g - mid) * boost + mid)));
+          d[p + 2] = Math.max(0, Math.min(255, Math.round((b - mid) * boost + mid)));
+          d[p + 3] = 255;
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return cv;
+  } catch (_) {}
+  return portraitCanvas;
+}
+window.isolatePersonSubjectOnly = isolatePersonSubjectOnly;
+
 function enhanceHdCanvasClarity(canvas) {
   if (!canvas || !canvas.width || !canvas.height) return canvas;
   try {
@@ -2556,7 +2696,7 @@ async function render(rawF, bw) {
   const keepWhite = !!(window.TPL && window.TPL.white);
   const lc = OLIVE;
 
-  const F = (sz, w = "600") => `${w} ${Math.round(sz * (CW / 1000))}px "Noto Sans Ethiopic","Plus Jakarta Sans",sans-serif`;
+  const F = (sz, w = "800") => `${w === "600" ? "800" : w} ${Math.round((sz * 1.12) * (CW / 1000))}px "Noto Sans Ethiopic","Plus Jakarta Sans",sans-serif`;
   const v = k => cleanFieldVal(f && f[k] != null ? String(f[k]).trim() : "");
 
   /* ================= FRONT CARD ================= */
