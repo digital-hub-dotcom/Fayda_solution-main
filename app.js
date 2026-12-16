@@ -587,14 +587,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "199",
+    version: "200",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v199", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v200", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1342,17 +1342,20 @@ async function extractExistingCard(cardFile) {
             d[idx + 3] = 0;
           }
         } else {
-          // Light / mint / white card: preserve crisp dark text ink and olive field labels; strip ALL guilloché background pixels
-          const isDarkInk = lum < 126;
-          const isOliveLabel = (r - b) > 14 && (g - b) > 16 && lum < 168 && distBg > 36;
+          // Light / mint / white card: keep full crispness on dark ink, olive labels & fine text strokes while stripping background
+          const isDarkInk = lum < 132;
+          const isOliveLabel = (r - b) > 8 && (g - b) > 8 && lum < 178 && distBg > 24;
           if (isDarkInk) {
-            if (lum > 96) {
-              d[idx + 3] = Math.max(0, Math.min(255, Math.round((126 - lum) * 8.5)));
+            if (lum > 106) {
+              d[idx + 3] = Math.max(80, Math.min(255, Math.round((136 - lum) * 9.5)));
+            } else {
+              d[idx + 3] = 255;
             }
             continue;
           }
           if (isOliveLabel) {
-            d[idx + 3] = Math.max(0, Math.min(255, Math.round((168 - lum) * 6.5)));
+            // Keep olive/sage labels bold and readable (min alpha 175 for dark/mid olive strokes)
+            d[idx + 3] = Math.max(0, Math.min(255, Math.round((184 - lum) * 10.5)));
             continue;
           }
           // Every other background / guilloché pixel becomes 100% transparent
@@ -2011,8 +2014,11 @@ function keyOutWhiteBg(img, keepWhite) {
   const bgR = mid[0], bgG = mid[1], bgB = mid[2];
 
   const isSkinTone = (r, g, b) => {
-    // Protect warm Ethiopian skin tones (high R relative to G and B)
-    return (r > 75 && r > g + 10 && r > b + 18 && (r - b) > 22 && g >= b - 4);
+    // Protect warm Ethiopian skin tones and rich clothing/shirt colors (e.g., red/maroon/navy/brown)
+    if (r > 75 && r > g + 10 && r > b + 18 && (r - b) > 22 && g >= b - 4) return true;
+    if (r > g + 35 && r > b + 35) return true;
+    if (b > r + 35 && b > g + 20) return true;
+    return false;
   };
 
   const isBgPixel = idx => {
