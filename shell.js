@@ -157,7 +157,7 @@ let U = Lg("user"),
     `);
     const listEl = Q("#tpl-modal-list");
     if (listEl) {
-      listEl.onclick = ev => {
+      listEl.onclick = async ev => {
         const btn = ev.target.closest("[data-pick-tpl]");
         if (!btn) return;
         TID = +btn.dataset.pickTpl;
