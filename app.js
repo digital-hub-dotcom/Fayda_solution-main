@@ -1061,6 +1061,17 @@ function roundRectPath(c, x, y, w, h, r) {
 
 /* Procedural Mint-Teal Guilloche Security Background */
 function drawGuillocheBg(c, isBack) {
+  if (window.TPL && window.TPL.isOriginal12) {
+    const origIm = isBack ? window._origBackBgImg : window._origFrontBgImg;
+    if (origIm && origIm.complete && origIm.naturalWidth > 0) {
+      c.save();
+      c.fillStyle = "#ffffff";
+      c.fillRect(0, 0, CW, CH);
+      c.drawImage(origIm, 0, 0, CW, CH);
+      c.restore();
+      return;
+    }
+  }
   const pal = (window.TPL && Array.isArray(window.TPL.bg) && window.TPL.bg.length === 4)
     ? window.TPL.bg
     : ["#cdece1", "#e3f5ec", "#e6f3d8", "#cae8df"];
@@ -1597,6 +1608,24 @@ async function render(f, bw) {
   } else {
     window._customTplImg = null;
     window._customTplImgSrc = "";
+  }
+  if (window.TPL && window.TPL.frontBgImage) {
+    if (!window._origFrontBgImg || window._origFrontBgSrc !== window.TPL.frontBgImage) {
+      window._origFrontBgSrc = window.TPL.frontBgImage;
+      window._origFrontBgImg = await loadDataImg(window.TPL.frontBgImage);
+    }
+  } else {
+    window._origFrontBgImg = null;
+    window._origFrontBgSrc = "";
+  }
+  if (window.TPL && window.TPL.backBgImage) {
+    if (!window._origBackBgImg || window._origBackBgSrc !== window.TPL.backBgImage) {
+      window._origBackBgSrc = window.TPL.backBgImage;
+      window._origBackBgImg = await loadDataImg(window.TPL.backBgImage);
+    }
+  } else {
+    window._origBackBgImg = null;
+    window._origBackBgSrc = "";
   }
 
   const [imgFlag] = await Promise.all([
