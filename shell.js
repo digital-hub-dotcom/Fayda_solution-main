@@ -1,6 +1,11 @@
 /* App shell: top header nav, profile menu, theme, Telegram tools, credits, history, pricing, templates, FAN/OTP PDF page. Set CFG.api to your backend URL. */
 (function () {
   const _savedCfg = (() => { try { return JSON.parse(localStorage.getItem("app_cfg") || "null"); } catch { return null; } })() || {};
+  const DEFAULT_PAY = [
+    ["Telebirr — Ermias Firew (Primary)", "Ermias Firew Mulugeta", "0902682361", "Pay using Telebirr mobile money"],
+    ["Telebirr — Ermias Firew (Secondary)", "Ermias Firew Mulugeta", "0920889688", "Pay using Telebirr mobile money"]
+  ];
+  window.DEFAULT_PAY = DEFAULT_PAY;
   const CFG = { api: _savedCfg.api || "https://uspcpkohblqmijsdhokg.supabase.co/functions/v1/api", key: "sb_publishable_0hLzaZ8jfjcEuuWQO_lNPg_7tfKa9JY", free: Number(_savedCfg.free ?? 30), rate: Number(_savedCfg.rate ?? 10), autoApprove: Boolean(_savedCfg.autoApprove) };
 
   const Q = s => document.querySelector(s);
@@ -25,12 +30,7 @@
   const Sv = (k, v) => {
     try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {}
   };
-const DEFAULT_PAY = [
-    ["Telebirr — Ermias Firew (Primary)", "Ermias Firew Mulugeta", "0902682361", "Pay using Telebirr mobile money"],
-    ["Telebirr — Ermias Firew (Secondary)", "Ermias Firew Mulugeta", "0920889688", "Pay using Telebirr mobile money"]
-  ];
-
-      let U = Lg("user"),
+let U = Lg("user"),
       B = Lg("bal") || { left: CFG.free, used: 0, total: CFG.free },
       H = Lg("hist") || [],
       _rawHistPurged = false,
