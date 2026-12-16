@@ -38,30 +38,34 @@
   function getAllTemplates() {
   const hiddenList = Lg("hidden_templates");
   const hiddenSet = new Set(Array.isArray(hiddenList) ? hiddenList.map(Number) : []);
-  const baseTpls = TPLS.filter(t => !hiddenSet.has(Number(t.id)));
-    const extra = Lg("custom_templates");
-    if (!Array.isArray(extra) || !extra.length) return TPLS;
-    const seen = new Set(TPLS.map(x => x.id));
-    const merged = [...TPLS];
-    for (const item of extra) {
-      if (item && item.id && !seen.has(item.id) && item.name && item.thumb) {
-        seen.add(item.id);
-        merged.push({
-          id: item.id,
-          name: String(item.name),
-          tag: String(item.tag || "Custom uploaded template"),
-          filter: String(item.filter || "contrast(1.03) saturate(1.08)"),
-          halo: Number(item.halo ? 1 : 0),
-          bg: Array.isArray(item.bg) && item.bg.length === 4 ? item.bg : ["#cdece1", "#e3f5ec", "#e6f3d8", "#cae8df"],
-          finStyle: "space",
-          fanStyle: "space",
-          thumb: String(item.thumb),
-          bgImage: item.bgImage ? String(item.bgImage) : String(item.thumb)
-        });
-      }
+  const overrides = Lg("template_overrides") || {};
+  const baseTpls = TPLS.filter(t => !hiddenSet.has(Number(t.id))).map(t => {
+    const ov = overrides[t.id];
+    return ov ? { ...t, ...ov, id: t.id } : t;
+  });
+  const extra = Lg("custom_templates");
+  if (!Array.isArray(extra) || !extra.length) return baseTpls.length ? baseTpls : TPLS;
+  const seen = new Set(baseTpls.map(x => Number(x.id)));
+  const merged = [...baseTpls];
+  for (const item of extra) {
+    if (item && item.id && !seen.has(Number(item.id)) && item.name && item.thumb) {
+      seen.add(Number(item.id));
+      merged.push({
+        id: Number(item.id),
+        name: String(item.name),
+        tag: String(item.tag || "Custom uploaded template"),
+        filter: String(item.filter || "contrast(1.03) saturate(1.08)"),
+        halo: Number(item.halo ? 1 : 0),
+        bg: Array.isArray(item.bg) && item.bg.length === 4 ? item.bg : ["#cdece1", "#e3f5ec", "#e6f3d8", "#cae8df"],
+        finStyle: "space",
+        fanStyle: "space",
+        thumb: String(item.thumb),
+        bgImage: item.bgImage ? String(item.bgImage) : String(item.thumb)
+      });
     }
-    return merged;
   }
+  return merged.length ? merged : TPLS;
+}
   const DEFAULT_PLANS = [
     ["Beginner", 100, 3, ["3 ID Conversions", "Priority processing", "33.33 ETB / ID"]],
     ["Basic", 500, 16, ["16 ID Conversions", "Priority processing", "31.25 ETB / ID"]],
@@ -105,6 +109,7 @@
       halo: t.halo,
       white: 0,
       bg: t.bg,
+      bgImage: t.bgImage || "",
       finStyle: t.finStyle,
       fanStyle: t.fanStyle
     };

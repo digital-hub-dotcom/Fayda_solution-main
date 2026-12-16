@@ -69,6 +69,9 @@
 
   function applyConfig(c) {
     if (c.plans) set("custom_plans", c.plans);
+    if (Array.isArray(c.custom_templates)) set("custom_templates", c.custom_templates);
+    if (Array.isArray(c.hidden_templates)) set("hidden_templates", c.hidden_templates);
+    if (c.template_overrides && typeof c.template_overrides === "object") set("template_overrides", c.template_overrides);
     if (c.pay_accounts) set("custom_pay", c.pay_accounts.filter(row => !(Array.isArray(row) && /ebirr/i.test(String(row[0] || "")))));
     if (c.rate !== undefined || c.min_deposit !== undefined) {
       const cfg = get("app_cfg") || {};

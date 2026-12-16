@@ -1,3 +1,12 @@
+const NOISE_RE = /(?:disclaimer|ማሳሰቢያ|for your personal use|ለእርስዎ አገልገሎት|personal data fields|background-check|proclamation|id\.et\/cardprint|id\.gov\.et|@freefaydapdfbot)/i;
+function cleanFieldVal(val) {
+  if (!val) return "";
+  let s = String(val).replace(/\s+/g, " ").trim();
+  s = s.replace(/(?:disclaimer|ማሳሰቢያ)[:\s|]*.*$/i, "").trim();
+  if (NOISE_RE.test(s) && s.length > 40) return "";
+  return s;
+}
+
 /* FAYDA ID Fast Converter — Direct PDF extraction + exact color_normal_card layout & procedural guilloche background. */
 const $ = s => document.querySelector(s);
 
@@ -1184,14 +1193,6 @@ async function render(f, bw) {
   window._lastRenderData = { ...f };
   const keepWhite = !!(window.TPL && window.TPL.white);
   const lc = OLIVE;
-const NOISE_RE = /(?:disclaimer|ማሳሰቢያ|for your personal use|ለእርስዎ አገልገሎት|personal data fields|background-check|proclamation|id\.et\/cardprint|id\.gov\.et|@freefaydapdfbot)/i;
-function cleanFieldVal(val) {
-  if (!val) return "";
-  let s = String(val).replace(/\s+/g, " ").trim();
-  s = s.replace(/(?:disclaimer|ማሳሰቢያ)[:\s|]*.*$/i, "").trim();
-  if (NOISE_RE.test(s) && s.length > 40) return "";
-  return s;
-}
 
   const F = (sz, w = "600") => `${w} ${Math.round(sz * (CW / 1000))}px "Noto Sans Ethiopic","Plus Jakarta Sans",sans-serif`;
   const v = k => cleanFieldVal(f && f[k] != null ? String(f[k]).trim() : "");
