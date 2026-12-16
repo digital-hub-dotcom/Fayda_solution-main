@@ -970,7 +970,7 @@
   }
 
   function renderFallbackSlots() {
-    const t = FALLBACK_TABS[localTab] || FALLBACK_TABS.three;
+    const t = FALLBACK_TABS[localTab] || FALLBACK_TABS.two;
     localFiles = new Array(t.s.length).fill(null);
     Q("#th").textContent = t.h;
     Q("#td").textContent = t.d;

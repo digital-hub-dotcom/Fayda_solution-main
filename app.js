@@ -13,7 +13,6 @@ const $ = s => document.querySelector(s);
 const TABS = {
   pdf: { h: "Upload Fayda PDF", d: "Instant direct conversion from official Fayda PDF to printable ID template.", s: ["Fayda PDF file"], pdf: 1 },
   bulk: { h: "Bulk PDF Converter", d: "Select multiple Fayda PDF files at once and convert them into ID cards and history automatically.", s: ["Bulk Fayda PDFs (Multiple)"], pdf: 1, bulk: 1 },
-  three: { h: "3 Screenshots", d: "Upload Front, Back, and Profile screenshots.", s: ["Front", "Back", "Profile"] },
   two: { h: "2 Screenshot Basic ID", d: "Upload Front and Back screenshots.", s: ["Front", "Back"] },
   swap: { h: "Template Background Swapper (Free)", d: "Upload an existing ID card image and swap only its background template for free (0 ETB).", s: ["Existing ID Card Image"], freeSwap: 1 }
 };
@@ -466,27 +465,193 @@ function findQR(img) {
 }
 
 async function extractScreenshots(list) {
-  ov("Processing images…", 20);
+  ov("Analyzing uploaded images…", 18);
   imgs = await Promise.all(list.map(loadImg));
-  portraitImg = imgs[imgs.length - 1] || null;
   qrImg = null;
+  portraitImg = null;
+
   if (!amhWorker) amhWorker = await Tesseract.createWorker("amh+eng");
-  let text = "", qr = "";
+  if (!engWorker) engWorker = await Tesseract.createWorker("eng");
+
+  const imgInfos = [];
+  let combinedRawText = "";
+  let qrPayload = "";
+
   for (let i = 0; i < imgs.length; i++) {
-    ov(`Processing ${i + 1}/${imgs.length}…`, 25 + Math.round((i / imgs.length) * 55));
-    const q = findQR(imgs[i]);
-    if (q && !qrImg) { qrImg = q.crop; qr = q.text; }
-    text += "\n" + (await amhWorker.recognize(imgs[i])).data.text;
+    const im = imgs[i];
+    ov(`Scanning image ${i + 1}/${imgs.length}…`, 22 + Math.round((i / imgs.length) * 36));
+    const iw = im.naturalWidth || im.width;
+    const ih = im.naturalHeight || im.height;
+    const cv = document.createElement("canvas");
+    cv.width = iw;
+    cv.height = ih;
+    cv.getContext("2d").drawImage(im, 0, 0, iw, ih);
+
+    const q = findQR(im);
+    if (q && !qrImg) {
+      qrImg = q.crop;
+      if (q.text) qrPayload = q.text;
+    }
+
+    const ocrRes = await amhWorker.recognize(cv);
+    const txt = (ocrRes && ocrRes.data && ocrRes.data.text) ? ocrRes.data.text : "";
+    combinedRawText += "\n" + txt;
+
+    // Score Front vs Back signals regardless of upload order
+    let frontScore = 0, backScore = 0;
+    if (q) backScore += 5;
+    if (/FIN|Phone|ስልክ|Nationality|ዜግነት|Address|አድራሻ|Self Declared/i.test(txt)) backScore += 3;
+    if (/Full Name|ሙሉ ስም|Date of Birth|የትውልድ ቀን|Date of Expiry|Date of Issue|FAN/i.test(txt)) frontScore += 3;
+    if (ih > iw * 1.15) {
+      // Portrait-oriented screenshot: Front has name/DOB/FAN in lower half; Back has large QR in upper/mid half
+      if (/ሙሉ|Full Name|Date of Birth|FAN/i.test(txt)) frontScore += 2;
+      if (q) backScore += 2;
+    }
+
+    imgInfos.push({ idx: i, im, iw, ih, cv, txt, hasQr: Boolean(q), frontScore, backScore });
   }
-  const f = { nationality: "Ethiopia" };
-  const fan = (text.replace(/(\d)[ -](?=\d)/g, "$1").match(/\b\d{16}\b/) || [""])[0];
-  if (fan) f.fan_number = fan;
-  const ph = text.match(/\b(0[79]\d{8}|\+251[79]\d{8})\b/);
-  if (ph) f.phone_number = ph[1];
-  if (/ወንድ|\bmale\b/i.test(text) && !/\bfemale\b/i.test(text)) { f.sex = "Male"; f.sex_am = "ወንድ"; }
-  else if (/ሴት|female/i.test(text)) { f.sex = "Female"; f.sex_am = "ሴት"; }
-  if (qr) f.qr_data = qr;
-  f.serial_number = makeSN(fan || String(Date.now()));
+
+  // Pick Front image and Back image independent of selection order
+  const sortedFront = [...imgInfos].sort((a, b) => (b.frontScore - b.backScore) - (a.frontScore - a.backScore));
+  const sortedBack = [...imgInfos].sort((a, b) => (b.backScore - b.frontScore) - (a.backScore - a.frontScore));
+  const frontInfo = sortedFront[0] || imgInfos[0];
+  const backInfo = (sortedBack[0] && sortedBack[0].idx !== frontInfo.idx)
+    ? sortedBack[0]
+    : (imgInfos.find(x => x.idx !== frontInfo.idx) || frontInfo);
+
+  // Crop portrait from Front image (supports both Fayda Digital Copy portrait layout & card layout)
+  if (frontInfo && frontInfo.cv) {
+    const fc = frontInfo.cv;
+    const isTall = fc.height > fc.width * 1.15;
+    if (isTall) {
+      portraitImg = cropCanvas(fc, 0.275, 0.145, 0.440, 0.365);
+    } else {
+      portraitImg = cropCanvas(fc, 0.064, 0.262, 0.320, 0.646);
+    }
+  }
+
+  // Crop QR from Back image if not already found
+  if (!qrImg && backInfo && backInfo.cv) {
+    const bc = backInfo.cv;
+    const isTall = bc.height > bc.width * 1.15;
+    qrImg = isTall
+      ? cropCanvas(bc, 0.080, 0.115, 0.840, 0.450)
+      : cropCanvas(bc, 0.456, 0.058, 0.502, 0.805);
+  }
+
+  ov("Comparing & verifying extracted fields…", 68);
+  const f = { nationality: "Ethiopian" };
+  if (qrPayload) f.qr_data = qrPayload;
+
+  // Helper to normalize & contrast candidate lines across all scanned texts
+  const lines = combinedRawText
+    .split(/\r?\n/)
+    .map(s => cleanFieldVal(String(s || "").replace(/^[=•·|:_-]+/, "").trim()))
+    .filter(Boolean);
+
+  const compactDigits = combinedRawText.replace(/\D+/g, " ");
+  const fanCandidates = [...combinedRawText.replace(/(\d)[ -](?=\d)/g, "$1").matchAll(/\b(\d{16})\b/g)].map(m => m[1]);
+  if (fanCandidates.length) {
+    // Contrast/pick most frequent 16-digit FAN candidate
+    const counts = Object.create(null);
+    for (const c of fanCandidates) counts[c] = (counts[c] || 0) + 1;
+    f.fan_number = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
+  } else {
+    const fallback16 = compactDigits.replace(/\s+/g, "").match(/\d{16}/);
+    if (fallback16) f.fan_number = fallback16[0];
+  }
+
+  // FIN (12 digits)
+  const finMatch = combinedRawText.match(/FIN[^\d]{0,12}(\d{4}[\s-]\d{4}[\s-]\d{4}|\d{12})/i);
+  if (finMatch) {
+    const d12 = finMatch[1].replace(/\D/g, "");
+    if (d12.length === 12) f.id_number = `${d12.slice(0,4)} ${d12.slice(4,8)} ${d12.slice(8,12)}`;
+  } else {
+    const any12 = [...combinedRawText.matchAll(/\b(\d{4})[\s-](\d{4})[\s-](\d{4})\b/g)]
+      .map(m => `${m[1]} ${m[2]} ${m[3]}`)
+      .find(v12 => !f.fan_number || !f.fan_number.startsWith(v12.replace(/\s/g, "")));
+    if (any12) f.id_number = any12;
+  }
+
+  // Phone number (09... / 07... / +251...)
+  const phoneMatches = [...combinedRawText.matchAll(/(?:\+?251|0)[79]\d{8}/g)].map(m => m[0]);
+  if (phoneMatches.length) {
+    f.phone_number = phoneMatches[0];
+  }
+
+  // Names (Amharic & English) — exclude labels & address/header phrases
+  const amNameCandidates = lines.filter(s =>
+    /[\u1200-\u137F]{2,}(?:\s+[\u1200-\u137F]{2,}){1,3}/.test(s) &&
+    !/የኢትዮጵያ|ዲጂታል|መታወቂያ|ካርድ|ብሔራዊ|ሙሉ|ስም|ትውልድ|ቀን|ጾታ|ሴት|ወንድ|ዜግነት|አድራሻ|ስልክ|ክልል|ዞን|ወረዳ|ኢትዮጵያዊ|ማሳሰቢያ|ለእርስዎ|አገልገሎት|ኦሮሚያ|አማራ|ትግራይ|ደቡብ|ሲዳማ|ሶማሌ|ቤንሻንጉል|ጋምቤላ|ሀረሪ|አፋር|አዲስ|ድሬ/.test(s)
+  );
+  if (amNameCandidates.length) f.full_name_am = amNameCandidates[0];
+
+  const enNameCandidates = lines.filter(s =>
+    /^[A-Za-z][A-Za-z.'-]*(?:\s+[A-Za-z][A-Za-z.'-]*){1,3}$/.test(s) &&
+    !/^(?:Ethiopian Digital ID Card|Fayda Digital Copy|Full Name|Date of Birth|Date of Expiry|Date of Issue|Phone Number|Nationality|Self Declared|Address|Male|Female|Ethiopian|Oromia|Amhara|Tigray|Somali|Sidama|Afar|Harari|Gambela|Addis Ababa|Dire Dawa)$/i.test(s)
+  );
+  if (enNameCandidates.length) f.full_name_en = enNameCandidates[0];
+
+  // Dates: DOB, Expiry, Issue — contrast EC (DD/MM/YYYY or YYYY/MM/DD) vs GC (YYYY/Mon/DD)
+  const allTextFlat = lines.join("  |  ");
+  const dobPair = allTextFlat.match(/(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4})\s*[|I1l/\s]+\s*(\d{4}[\/.-][A-Za-z]{3}[\/.-]\d{1,2})/);
+  if (dobPair) {
+    f.date_of_birth_eth = dobPair[1].replace(/[.-]/g, "/");
+    f.date_of_birth = fmtGC(dobPair[2]);
+  } else {
+    const ecD = allTextFlat.match(/\b(\d{1,2}[\/.-]\d{1,2}[\/.-](?:19\d{2}|20\d{2}))\b/);
+    const gcD = allTextFlat.match(/\b((?:19\d{2}|20\d{2})[\/.-](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[\/.-]\d{1,2})\b/i);
+    if (ecD) f.date_of_birth_eth = ecD[1].replace(/[.-]/g, "/");
+    if (gcD) f.date_of_birth = fmtGC(gcD[1]);
+  }
+
+  const datePairs = [...allTextFlat.matchAll(/(\d{4}[\/.-]\d{2}[\/.-]\d{2})\s*[|I1l/\s]+\s*(\d{4}[\/.-][A-Za-z]{3}[\/.-]\d{1,2})/g)];
+  if (datePairs.length >= 1) {
+    // Later year is Expiry; earlier year is Issue when 2 pairs exist
+    const sortedPairs = datePairs.map(m => ({ ec: m[1].replace(/[.-]/g, "/"), gc: fmtGC(m[2]), yr: parseInt(m[1], 10) || 0 })).sort((a, b) => a.yr - b.yr);
+    if (sortedPairs.length >= 2) {
+      f.date_of_issue_eth = sortedPairs[0].ec;
+      f.date_of_issue = sortedPairs[0].gc;
+      f.expiry_date_eth = sortedPairs[sortedPairs.length - 1].ec;
+      f.expiry_date = sortedPairs[sortedPairs.length - 1].gc;
+    } else {
+      f.expiry_date_eth = sortedPairs[0].ec;
+      f.expiry_date = sortedPairs[0].gc;
+    }
+  }
+
+  // Sex
+  if (/ሴት|\bfemale\b/i.test(allTextFlat)) { f.sex = "Female"; f.sex_am = "ሴት"; }
+  else if (/ወንድ|\bmale\b/i.test(allTextFlat)) { f.sex = "Male"; f.sex_am = "ወንድ"; }
+
+  // Address lines (Region, Zone, Woreda) — pair Amharic & English lines cleanly after Address header
+  const addrHeaderIdx = lines.findIndex(s => /አድራሻ|Address/i.test(s));
+  const afterAddr = addrHeaderIdx >= 0 ? lines.slice(addrHeaderIdx + 1) : lines;
+  const addrAm = afterAddr.filter(s =>
+    /[\u1200-\u137F]{2,}/.test(s) &&
+    !/ስልክ|Phone|ዜግነት|Nationality|Self Declared|ኢትዮጵያዊ|Ethiopian|FIN|ፋይዳ|ልዩ|ቁጥር/i.test(s)
+  );
+  const addrEn = afterAddr.filter(s =>
+    /[A-Za-z]{2,}/.test(s) &&
+    !/[\u1200-\u137F]/.test(s) &&
+    !/Phone|Nationality|Self Declared|Ethiopian|FIN/i.test(s)
+  );
+  if (addrAm[0]) f.region_am = addrAm[0];
+  if (addrAm[1]) f.zone_am = addrAm[1];
+  if (addrAm[2]) f.woreda_am = addrAm[2];
+  if (addrEn[0]) f.region = addrEn[0];
+  if (addrEn[1]) f.zone = addrEn[1];
+  if (addrEn[2]) f.woreda = addrEn[2];
+
+  // Cross-check QR payload if any key fields were still missing
+  if (qrPayload) {
+    const qFan = qrPayload.replace(/\D+/g, " ").match(/\b(\d{16})\b/);
+    if (!f.fan_number && qFan) f.fan_number = qFan[1];
+    const qPh = qrPayload.match(/(?:\+?251|0)[79]\d{8}/);
+    if (!f.phone_number && qPh) f.phone_number = qPh[0];
+  }
+
+  f.serial_number = makeSN((f.fan_number || "") + (f.id_number || "") || String(Date.now()));
   return f;
 }
 
@@ -552,7 +717,7 @@ async function extractExistingCard(cardFile) {
   backCv.height = H;
   backCv.getContext("2d").drawImage(fullCv, backX0, 0, backW, H, 0, 0, backW, H);
 
-  // Crop crisp Portrait from Front card & QR Code from Back card (exact 1000x624 proportions)
+  // Crop crisp Portrait from Front card & QR Code from Back card
   portraitImg = cropCanvas(frontCv, 0.064, 0.262, 0.320, 0.646);
   qrImg = cropCanvas(backCv, 0.456, 0.058, 0.502, 0.805);
 
@@ -564,96 +729,107 @@ async function extractExistingCard(cardFile) {
   } catch (_) {}
 
   ov("Extracting card details…", 48);
-  const prepZone = (src, scale = 3) => {
+  const prepZone = (src, scale = 3.5, binarize = true) => {
     const c = document.createElement("canvas");
-    c.width = Math.round(src.width * scale) + 28;
-    c.height = Math.round(src.height * scale) + 28;
+    c.width = Math.round(src.width * scale) + 32;
+    c.height = Math.round(src.height * scale) + 32;
     const x = c.getContext("2d");
     x.fillStyle = "#ffffff";
     x.fillRect(0, 0, c.width, c.height);
-    x.filter = "grayscale(1) contrast(1.65)";
-    x.drawImage(src, 14, 14, Math.round(src.width * scale), Math.round(src.height * scale));
+    x.drawImage(src, 16, 16, Math.round(src.width * scale), Math.round(src.height * scale));
+    if (binarize) {
+      const id = x.getImageData(0, 0, c.width, c.height);
+      const d = id.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        const vPix = l < 138 ? 0 : 255;
+        d[i] = d[i + 1] = d[i + 2] = vPix;
+      }
+      x.putImageData(id, 0, 0);
+    }
     return c;
   };
+
+  const cleanLine = (txt) => cleanFieldVal(String(txt || "").replace(/^[=•·|]+/, "").trim());
 
   try {
     if (!engWorker) engWorker = await Tesseract.createWorker("eng");
     if (!amhWorker) amhWorker = await Tesseract.createWorker("amh+eng");
 
-    const [rFrontAmh, rBackAmh, rIss, rFan, rFin, rSn] = await Promise.all([
-      amhWorker.recognize(prepZone(cropCanvas(frontCv, 0.388, 0.215, 0.540, 0.515), 2.6)),
-      amhWorker.recognize(prepZone(cropCanvas(backCv, 0.045, 0.045, 0.405, 0.690), 2.6)),
-      engWorker.recognize(prepZone(cropCanvas(frontCv, 0.012, 0.040, 0.048, 0.920, -90), 3.0)),
-      engWorker.recognize(prepZone(cropCanvas(frontCv, 0.448, 0.742, 0.280, 0.072), 3.2)),
-      engWorker.recognize(prepZone(cropCanvas(backCv, 0.108, 0.805, 0.255, 0.085), 3.2)),
-      engWorker.recognize(prepZone(cropCanvas(backCv, 0.800, 0.892, 0.172, 0.075), 3.2))
+    const [
+      rAmName, rEnName, rDobExp, rSex, rFan, rIss,
+      rPhone, rRegAm, rRegEn, rZonAm, rZonEn, rWorAm, rWorEn, rFin, rSn
+    ] = await Promise.all([
+      amhWorker.recognize(prepZone(cropCanvas(frontCv, 0.390, 0.268, 0.530, 0.068), 3.6)),
+      engWorker.recognize(prepZone(cropCanvas(frontCv, 0.390, 0.322, 0.530, 0.068), 3.6)),
+      engWorker.recognize(prepZone(cropCanvas(frontCv, 0.390, 0.430, 0.440, 0.285), 3.5)),
+      amhWorker.recognize(prepZone(cropCanvas(frontCv, 0.390, 0.545, 0.320, 0.075), 3.6)),
+      engWorker.recognize(prepZone(cropCanvas(frontCv, 0.450, 0.742, 0.275, 0.072), 4.0)),
+      engWorker.recognize(prepZone(cropCanvas(frontCv, 0.012, 0.040, 0.048, 0.920, -90), 3.2)),
+      engWorker.recognize(prepZone(cropCanvas(backCv, 0.045, 0.125, 0.400, 0.085), 3.8)),
+      amhWorker.recognize(prepZone(cropCanvas(backCv, 0.045, 0.435, 0.380, 0.068), 3.8)),
+      engWorker.recognize(prepZone(cropCanvas(backCv, 0.045, 0.495, 0.380, 0.065), 3.8)),
+      amhWorker.recognize(prepZone(cropCanvas(backCv, 0.045, 0.562, 0.405, 0.070), 3.8)),
+      engWorker.recognize(prepZone(cropCanvas(backCv, 0.045, 0.625, 0.405, 0.070), 3.8)),
+      amhWorker.recognize(prepZone(cropCanvas(backCv, 0.045, 0.692, 0.380, 0.068), 3.8)),
+      engWorker.recognize(prepZone(cropCanvas(backCv, 0.045, 0.752, 0.380, 0.068), 3.8)),
+      engWorker.recognize(prepZone(cropCanvas(backCv, 0.108, 0.805, 0.255, 0.085), 3.8)),
+      engWorker.recognize(prepZone(cropCanvas(backCv, 0.800, 0.892, 0.172, 0.075), 3.6))
     ]);
 
-    const frontLines = (rFrontAmh.data.text || "").split(/\r?\n/).map(s => cleanFieldVal(s)).filter(Boolean);
-    const backLines = (rBackAmh.data.text || "").split(/\r?\n/).map(s => cleanFieldVal(s)).filter(Boolean);
+    const pickFirstAm = (t) => (t || "").split(/\r?\n/).map(cleanLine).find(s => /[\u1200-\u137F]{2,}/.test(s)) || "";
+    const pickFirstEn = (t) => (t || "").split(/\r?\n/).map(cleanLine).find(s => /[A-Za-z]{2,}/.test(s) && !/[\u1200-\u137F]/.test(s)) || "";
 
-    // Parse Front Names (Amharic + English)
-    const amNames = frontLines.filter(s => /[\u1200-\u137F]{2,}/.test(s) && !/ሙሉ|ስም|ትውልድ|ቀን|ጾታ|ሴት|ወንድ|የሚያበቃበት/.test(s));
-    const enNames = frontLines.filter(s => /^[A-Za-z][A-Za-z\s.'-]{3,}$/.test(s) && !/Full Name|Date of Birth|Sex|Male|Female|Date of Expiry/i.test(s));
-    if (amNames[0]) f.full_name_am = amNames[0];
-    if (enNames[0]) f.full_name_en = enNames[0];
+    const amName = pickFirstAm(rAmName.data.text);
+    const enName = pickFirstEn(rEnName.data.text);
+    if (amName) f.full_name_am = amName;
+    if (enName) f.full_name_en = enName;
 
-    // Parse Dates (DOB & Expiry) from Front text
-    const frontAll = frontLines.join(" ");
-    const dobM = frontAll.match(/(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4})\s*[|I1l]\s*(\d{4}[\/.-][A-Za-z]{3}[\/.-]\d{1,2})/);
+    const frontDates = (rDobExp.data.text || "").replace(/\s+/g, " ");
+    const dobM = frontDates.match(/(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4})\s*[|I1l]\s*(\d{4}[\/.-][A-Za-z]{3}[\/.-]\d{1,2})/);
     if (dobM) {
       f.date_of_birth_eth = dobM[1].replace(/[.-]/g, "/");
       f.date_of_birth = fmtGC(dobM[2]);
-    } else {
-      const d1 = frontAll.match(/\b(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4})\b/);
-      const d2 = frontAll.match(/\b(\d{4}[\/.-][A-Za-z]{3}[\/.-]\d{1,2})\b/);
-      if (d1) f.date_of_birth_eth = d1[1].replace(/[.-]/g, "/");
-      if (d2) f.date_of_birth = fmtGC(d2[1]);
     }
-
-    const expM = frontAll.match(/(\d{4}[\/.-]\d{2}[\/.-]\d{2})\s*[|I1l]\s*(\d{4}[\/.-][A-Za-z]{3}[\/.-]\d{1,2})/);
+    const expM = frontDates.match(/(\d{4}[\/.-]\d{2}[\/.-]\d{2})\s*[|I1l]\s*(\d{4}[\/.-][A-Za-z]{3}[\/.-]\d{1,2})/);
     if (expM) {
       f.expiry_date_eth = expM[1].replace(/[.-]/g, "/");
       f.expiry_date = fmtGC(expM[2]);
     }
 
-    // Sex
-    if (/ሴት|female/i.test(frontAll)) { f.sex = "Female"; f.sex_am = "ሴት"; }
-    else if (/ወንድ|male/i.test(frontAll)) { f.sex = "Male"; f.sex_am = "ወንድ"; }
+    const sexTxt = (rSex.data.text || "") + " " + frontDates;
+    if (/ሴት|female/i.test(sexTxt)) { f.sex = "Female"; f.sex_am = "ሴት"; }
+    else if (/ወንድ|male/i.test(sexTxt)) { f.sex = "Male"; f.sex_am = "ወንድ"; }
 
-    // Vertical Date of Issue
     const issTxt = (rIss.data.text || "").replace(/\s+/g, " ");
     const issEc = issTxt.match(/\b(20\d{2}[\/.-]\d{2}[\/.-]\d{2})\b/);
     const issGc = issTxt.match(/\b(20\d{2}[\/.-][A-Za-z]{3}[\/.-]\d{2})\b/);
     if (issEc) f.date_of_issue_eth = issEc[1].replace(/[.-]/g, "/");
     if (issGc) f.date_of_issue = fmtGC(issGc[1]);
 
-    // FAN (16 digits)
     const fanM = (rFan.data.text || "").replace(/[^\d]/g, "").match(/\d{16}/);
     if (fanM) f.fan_number = fanM[0];
 
-    // Back Left Column: Phone, Nationality, Region, Zone, Woreda
-    const backAll = backLines.join("\n");
-    const phM = backAll.match(/\b(0[79]\d{8}|\+251[79]\d{8})\b/);
+    const phM = (rPhone.data.text || "").replace(/[^\d+]/g, " ").match(/\b(0[79]\d{8}|\+251[79]\d{8})\b/);
     if (phM) f.phone_number = phM[1];
 
-    const addrIdx = backLines.findIndex(s => /አድራሻ|Address/i.test(s));
-    const addrPool = (addrIdx >= 0 ? backLines.slice(addrIdx + 1) : backLines)
-      .filter(s => !/ስልክ|Phone|ዜግነት|Nationality|Self Declared|ኢትዮጵያዊ|Ethiopian|^0[79]\d{8}$/i.test(s));
-    const amAddr = addrPool.filter(s => /[\u1200-\u137F]{2,}/.test(s));
-    const enAddr = addrPool.filter(s => /[A-Za-z]{2,}/.test(s) && !/[\u1200-\u137F]/.test(s));
-    if (amAddr[0]) f.region_am = amAddr[0];
-    if (amAddr[1]) f.zone_am = amAddr[1];
-    if (amAddr[2]) f.woreda_am = amAddr[2];
-    if (enAddr[0]) f.region = enAddr[0];
-    if (enAddr[1]) f.zone = enAddr[1];
-    if (enAddr[2]) f.woreda = enAddr[2];
+    const regAm = pickFirstAm(rRegAm.data.text);
+    const regEn = pickFirstEn(rRegEn.data.text);
+    const zonAm = pickFirstAm(rZonAm.data.text);
+    const zonEn = pickFirstEn(rZonEn.data.text);
+    const worAm = pickFirstAm(rWorAm.data.text);
+    const worEn = pickFirstEn(rWorEn.data.text);
 
-    // FIN (12 digits)
+    if (regAm) f.region_am = regAm;
+    if (regEn) f.region = regEn;
+    if (zonAm) f.zone_am = zonAm;
+    if (zonEn) f.zone = zonEn;
+    if (worAm) f.woreda_am = worAm;
+    if (worEn) f.woreda = worEn;
+
     const finM = (rFin.data.text || "").replace(/[^\d]/g, "").match(/\d{12}/);
     if (finM) f.id_number = `${finM[0].slice(0,4)} ${finM[0].slice(4,8)} ${finM[0].slice(8,12)}`;
 
-    // Serial Number (8 digits)
     const snM = (rSn.data.text || "").replace(/[^\d]/g, "").match(/\d{7,9}/);
     if (snM) f.serial_number = snM[0];
   } catch (err) {
