@@ -492,7 +492,8 @@ async function extractScreenshots(list) {
 
 /* ---------- Direct Convert & Render (No Review Screen) ---------- */
 
-async function swapCardBackgroundOnly(cardFile) {
+async function extractExistingCard(cardFile) {
+  ov("Reading existing ID card…", 18);
   const srcUrl = await new Promise((res, rej) => {
     const r = new FileReader();
     r.onload = () => res(r.result);
@@ -502,120 +503,182 @@ async function swapCardBackgroundOnly(cardFile) {
   const srcImg = await loadDataImg(srcUrl);
   if (!srcImg) throw new Error("Could not read uploaded ID card image");
 
-  const w = srcImg.naturalWidth || srcImg.width;
-  const h = srcImg.naturalHeight || srcImg.height;
+  const W = srcImg.naturalWidth || srcImg.width;
+  const H = srcImg.naturalHeight || srcImg.height;
 
-  if (window.TPL && window.TPL.bgImage) {
-    if (!window._customTplImg || window._customTplImgSrc !== window.TPL.bgImage) {
-      window._customTplImgSrc = window.TPL.bgImage;
-      window._customTplImg = await loadDataImg(window.TPL.bgImage);
+  const fullCv = document.createElement("canvas");
+  fullCv.width = W;
+  fullCv.height = H;
+  const fullCtx = fullCv.getContext("2d");
+  fullCtx.drawImage(srcImg, 0, 0, W, H);
+
+  // Detect the white center gap between Front card and Back card
+  let frontW = Math.floor(W / 2);
+  let backX0 = frontW;
+  let backW = W - backX0;
+  if (W > H * 1.4) {
+    const midStart = Math.floor(W * 0.42);
+    const midEnd = Math.floor(W * 0.58);
+    const strip = fullCtx.getImageData(midStart, Math.floor(H * 0.15), midEnd - midStart, Math.floor(H * 0.70)).data;
+    const sw = midEnd - midStart;
+    const sh = Math.floor(H * 0.70);
+    const whiteCols = [];
+    for (let cx = 0; cx < sw; cx++) {
+      let sum = 0;
+      for (let cy = 0; cy < sh; cy += 2) {
+        const p = (cy * sw + cx) * 4;
+        sum += (strip[p] + strip[p + 1] + strip[p + 2]) / 3;
+      }
+      if (sum / Math.ceil(sh / 2) > 246) whiteCols.push(midStart + cx);
+    }
+    if (whiteCols.length >= 4) {
+      frontW = whiteCols[0];
+      backX0 = whiteCols[whiteCols.length - 1] + 1;
+      backW = Math.max(10, W - backX0);
     }
   } else {
-    window._customTplImg = null;
-    window._customTplImgSrc = "";
+    frontW = W;
+    backX0 = 0;
+    backW = W;
   }
 
-  const fc = document.createElement("canvas");
-  fc.width = CW; fc.height = CH;
-  const cf = fc.getContext("2d");
-  cf.save();
-  setCtxFilter(cf, getTplFilter());
-  drawGuillocheBg(cf, false);
-  cf.restore();
+  const frontCv = document.createElement("canvas");
+  frontCv.width = frontW;
+  frontCv.height = H;
+  frontCv.getContext("2d").drawImage(fullCv, 0, 0, frontW, H, 0, 0, frontW, H);
 
-  const bc = document.createElement("canvas");
-  bc.width = CW; bc.height = CH;
-  const cb = bc.getContext("2d");
-  cb.save();
-  setCtxFilter(cb, getTplFilter());
-  drawGuillocheBg(cb, true);
-  cb.restore();
+  const backCv = document.createElement("canvas");
+  backCv.width = backW;
+  backCv.height = H;
+  backCv.getContext("2d").drawImage(fullCv, backX0, 0, backW, H, 0, 0, backW, H);
 
-  const outCv = $("#out");
-  outCv.width = CW * 2 + GAP;
-  outCv.height = CH;
-  const ctx = outCv.getContext("2d");
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, outCv.width, outCv.height);
-  ctx.drawImage(fc, 0, 0);
-  ctx.drawImage(bc, CW + GAP, 0);
+  // Crop crisp Portrait from Front card & QR Code from Back card (exact 1000x624 proportions)
+  portraitImg = cropCanvas(frontCv, 0.064, 0.262, 0.320, 0.646);
+  qrImg = cropCanvas(backCv, 0.456, 0.058, 0.502, 0.805);
 
-  const fg = document.createElement("canvas");
-  fg.width = outCv.width;
-  fg.height = outCv.height;
-  const fgCtx = fg.getContext("2d");
-  const halfW = Math.floor(w / 2);
-  if (halfW > 10 && w > h) {
-    fgCtx.drawImage(srcImg, 0, 0, halfW, h, 0, 0, CW, CH);
-    fgCtx.drawImage(srcImg, halfW, 0, w - halfW, h, CW + GAP, 0, CW, CH);
-  } else {
-    fgCtx.drawImage(srcImg, 0, 0, w, h, 0, 0, CW, CH);
-    fgCtx.drawImage(srcImg, 0, 0, w, h, CW + GAP, 0, CW, CH);
-  }
+  const f = { nationality: "Ethiopian" };
+  try {
+    const qCtx = qrImg.getContext("2d");
+    const qScan = jsQR(qCtx.getImageData(0, 0, qrImg.width, qrImg.height).data, qrImg.width, qrImg.height, { inversionAttempts: "attemptBoth" });
+    if (qScan && qScan.data) f.qr_data = qScan.data;
+  } catch (_) {}
 
-  const imgData = fgCtx.getImageData(0, 0, fg.width, fg.height);
-  const d = imgData.data;
-  const W = fg.width, H = fg.height;
-
-  const protectedBoxes = [
-    [0.015, 0.250, 0.175, 0.885],
-    [0.395, 0.710, 0.455, 0.925],
-    [0.210, 0.800, 0.365, 0.925],
-    [0.720, 0.050, 0.985, 0.855],
-    [0.025, 0.035, 0.100, 0.165]
-  ].map(([x1, y1, x2, y2]) => [x1 * W, y1 * H, x2 * W, y2 * H]);
-
-  const isProt = (x, y) => {
-    for (let i = 0; i < protectedBoxes.length; i++) {
-      const b = protectedBoxes[i];
-      if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]) return true;
-    }
-    return false;
+  ov("Extracting card details…", 48);
+  const prepZone = (src, scale = 3) => {
+    const c = document.createElement("canvas");
+    c.width = Math.round(src.width * scale) + 28;
+    c.height = Math.round(src.height * scale) + 28;
+    const x = c.getContext("2d");
+    x.fillStyle = "#ffffff";
+    x.fillRect(0, 0, c.width, c.height);
+    x.filter = "grayscale(1) contrast(1.65)";
+    x.drawImage(src, 14, 14, Math.round(src.width * scale), Math.round(src.height * scale));
+    return c;
   };
 
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      if (isProt(x, y)) continue;
-      const idx = (y * W + x) * 4;
-      const lum = 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
-      d[idx + 3] = lum > 142 ? 0 : Math.min(255, Math.round((142 - lum) * 3.5));
+  try {
+    if (!engWorker) engWorker = await Tesseract.createWorker("eng");
+    if (!amhWorker) amhWorker = await Tesseract.createWorker("amh+eng");
+
+    const [rFrontAmh, rBackAmh, rIss, rFan, rFin, rSn] = await Promise.all([
+      amhWorker.recognize(prepZone(cropCanvas(frontCv, 0.388, 0.215, 0.540, 0.515), 2.6)),
+      amhWorker.recognize(prepZone(cropCanvas(backCv, 0.045, 0.045, 0.405, 0.690), 2.6)),
+      engWorker.recognize(prepZone(cropCanvas(frontCv, 0.012, 0.040, 0.048, 0.920, -90), 3.0)),
+      engWorker.recognize(prepZone(cropCanvas(frontCv, 0.448, 0.742, 0.280, 0.072), 3.2)),
+      engWorker.recognize(prepZone(cropCanvas(backCv, 0.108, 0.805, 0.255, 0.085), 3.2)),
+      engWorker.recognize(prepZone(cropCanvas(backCv, 0.800, 0.892, 0.172, 0.075), 3.2))
+    ]);
+
+    const frontLines = (rFrontAmh.data.text || "").split(/\r?\n/).map(s => cleanFieldVal(s)).filter(Boolean);
+    const backLines = (rBackAmh.data.text || "").split(/\r?\n/).map(s => cleanFieldVal(s)).filter(Boolean);
+
+    // Parse Front Names (Amharic + English)
+    const amNames = frontLines.filter(s => /[\u1200-\u137F]{2,}/.test(s) && !/ሙሉ|ስም|ትውልድ|ቀን|ጾታ|ሴት|ወንድ|የሚያበቃበት/.test(s));
+    const enNames = frontLines.filter(s => /^[A-Za-z][A-Za-z\s.'-]{3,}$/.test(s) && !/Full Name|Date of Birth|Sex|Male|Female|Date of Expiry/i.test(s));
+    if (amNames[0]) f.full_name_am = amNames[0];
+    if (enNames[0]) f.full_name_en = enNames[0];
+
+    // Parse Dates (DOB & Expiry) from Front text
+    const frontAll = frontLines.join(" ");
+    const dobM = frontAll.match(/(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4})\s*[|I1l]\s*(\d{4}[\/.-][A-Za-z]{3}[\/.-]\d{1,2})/);
+    if (dobM) {
+      f.date_of_birth_eth = dobM[1].replace(/[.-]/g, "/");
+      f.date_of_birth = fmtGC(dobM[2]);
+    } else {
+      const d1 = frontAll.match(/\b(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4})\b/);
+      const d2 = frontAll.match(/\b(\d{4}[\/.-][A-Za-z]{3}[\/.-]\d{1,2})\b/);
+      if (d1) f.date_of_birth_eth = d1[1].replace(/[.-]/g, "/");
+      if (d2) f.date_of_birth = fmtGC(d2[1]);
     }
+
+    const expM = frontAll.match(/(\d{4}[\/.-]\d{2}[\/.-]\d{2})\s*[|I1l]\s*(\d{4}[\/.-][A-Za-z]{3}[\/.-]\d{1,2})/);
+    if (expM) {
+      f.expiry_date_eth = expM[1].replace(/[.-]/g, "/");
+      f.expiry_date = fmtGC(expM[2]);
+    }
+
+    // Sex
+    if (/ሴት|female/i.test(frontAll)) { f.sex = "Female"; f.sex_am = "ሴት"; }
+    else if (/ወንድ|male/i.test(frontAll)) { f.sex = "Male"; f.sex_am = "ወንድ"; }
+
+    // Vertical Date of Issue
+    const issTxt = (rIss.data.text || "").replace(/\s+/g, " ");
+    const issEc = issTxt.match(/\b(20\d{2}[\/.-]\d{2}[\/.-]\d{2})\b/);
+    const issGc = issTxt.match(/\b(20\d{2}[\/.-][A-Za-z]{3}[\/.-]\d{2})\b/);
+    if (issEc) f.date_of_issue_eth = issEc[1].replace(/[.-]/g, "/");
+    if (issGc) f.date_of_issue = fmtGC(issGc[1]);
+
+    // FAN (16 digits)
+    const fanM = (rFan.data.text || "").replace(/[^\d]/g, "").match(/\d{16}/);
+    if (fanM) f.fan_number = fanM[0];
+
+    // Back Left Column: Phone, Nationality, Region, Zone, Woreda
+    const backAll = backLines.join("\n");
+    const phM = backAll.match(/\b(0[79]\d{8}|\+251[79]\d{8})\b/);
+    if (phM) f.phone_number = phM[1];
+
+    const addrIdx = backLines.findIndex(s => /አድራሻ|Address/i.test(s));
+    const addrPool = (addrIdx >= 0 ? backLines.slice(addrIdx + 1) : backLines)
+      .filter(s => !/ስልክ|Phone|ዜግነት|Nationality|Self Declared|ኢትዮጵያዊ|Ethiopian|^0[79]\d{8}$/i.test(s));
+    const amAddr = addrPool.filter(s => /[\u1200-\u137F]{2,}/.test(s));
+    const enAddr = addrPool.filter(s => /[A-Za-z]{2,}/.test(s) && !/[\u1200-\u137F]/.test(s));
+    if (amAddr[0]) f.region_am = amAddr[0];
+    if (amAddr[1]) f.zone_am = amAddr[1];
+    if (amAddr[2]) f.woreda_am = amAddr[2];
+    if (enAddr[0]) f.region = enAddr[0];
+    if (enAddr[1]) f.zone = enAddr[1];
+    if (enAddr[2]) f.woreda = enAddr[2];
+
+    // FIN (12 digits)
+    const finM = (rFin.data.text || "").replace(/[^\d]/g, "").match(/\d{12}/);
+    if (finM) f.id_number = `${finM[0].slice(0,4)} ${finM[0].slice(4,8)} ${finM[0].slice(8,12)}`;
+
+    // Serial Number (8 digits)
+    const snM = (rSn.data.text || "").replace(/[^\d]/g, "").match(/\d{7,9}/);
+    if (snM) f.serial_number = snM[0];
+  } catch (err) {
+    console.warn("Card OCR fallback:", err);
   }
 
-  fgCtx.putImageData(imgData, 0, 0);
-  ctx.drawImage(fg, 0, 0);
-  _frontCanvas = fc;
-  _backCanvas = bc;
+  if (!f.serial_number) f.serial_number = makeSN((f.fan_number || "") + (f.id_number || "") || String(Date.now()));
+  return f;
 }
 
 async function run() {
   const list = files.filter(Boolean);
   if (!list.length) return false;
-  if (tab === "swap") {
-    try {
-      ov("Swapping template background (Free)…", 50);
-      await swapCardBackgroundOnly(list[0]);
-      ov("Done", 100);
-      hideOv();
-      $("#up").classList.add("hide");
-      $("#fs").classList.add("hide");
-      $("#rs").classList.remove("hide");
-      $("#rs").scrollIntoView({ behavior: "smooth" });
-      toast("Template background swapped (Free — 0 ETB) ✓", "ok");
-      return true;
-    } catch (e) {
-      hideOv();
-      toast("Swap failed: " + (e.message || e), "err");
-      return false;
-    }
-  }
   qrImg = null;
   portraitImg = null;
   try {
     ov("Processing…", 10);
-    const f = TABS[tab] && TABS[tab].pdf
-      ? await extractFastPDF(list[0])
-      : await extractScreenshots(list);
+    let f;
+    if (tab === "swap") {
+      f = await extractExistingCard(list[0]);
+    } else if (TABS[tab] && TABS[tab].pdf) {
+      f = await extractFastPDF(list[0]);
+    } else {
+      f = await extractScreenshots(list);
+    }
 
     const fanInput = $("#fan") && $("#fan").value.trim();
     if (fanInput) f.fan_number = fanInput;
@@ -631,7 +694,7 @@ async function run() {
     $("#fs").classList.add("hide");
     $("#rs").classList.remove("hide");
     $("#rs").scrollIntoView({ behavior: "smooth" });
-    toast("ID card generated ✓", "ok");
+    toast(tab === "swap" ? "Template converted cleanly (Free — 0 ETB) ✓" : "ID card generated ✓", "ok");
     return true;
   } catch (e) {
     console.error(e);

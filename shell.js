@@ -160,6 +160,9 @@
         drawTplPicker();
         tpls();
         closeModal();
+        if (typeof render === "function" && window._lastRenderData) {
+          render(window._lastRenderData, Boolean(window._bwProfile));
+        }
         notify("Template selected: " + window.TPL.name, "ok");
       };
     }
@@ -191,12 +194,15 @@
       selEl.innerHTML = getAllTemplates().map(t => `<option value="${t.id}">${t.id}. ${t.name}</option>`).join("");
       selEl.value = String(TID);
       lightDropdown(selEl);
-      selEl.onchange = e => {
+      selEl.onchange = async e => {
         TID = +e.target.value;
         Sv("tpl", TID);
         setTpl();
         drawTplPicker();
         tpls();
+        if (typeof render === "function" && window._lastRenderData) {
+          await render(window._lastRenderData, Boolean(window._bwProfile));
+        }
         notify("Template set: " + window.TPL.name, "ok");
       };
     }
