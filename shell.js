@@ -19,16 +19,17 @@
   }
 
   const Lg = k => {
-const DEFAULT_PAY = [
-    ["Telebirr — Ermias Firew (Primary)", "Ermias Firew Mulugeta", "0902682361", "Pay using Telebirr mobile money"],
-    ["Telebirr — Ermias Firew (Secondary)", "Ermias Firew Mulugeta", "0920889688", "Pay using Telebirr mobile money"]
-  ];
     try { return JSON.parse(localStorage.getItem(k) || "null"); }
     catch { return null; }
   };
   const Sv = (k, v) => {
     try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {}
   };
+const DEFAULT_PAY = [
+    ["Telebirr — Ermias Firew (Primary)", "Ermias Firew Mulugeta", "0902682361", "Pay using Telebirr mobile money"],
+    ["Telebirr — Ermias Firew (Secondary)", "Ermias Firew Mulugeta", "0920889688", "Pay using Telebirr mobile money"]
+  ];
+
       let U = Lg("user"),
       B = Lg("bal") || { left: CFG.free, used: 0, total: CFG.free },
       H = Lg("hist") || [],
