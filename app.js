@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "247",
+    version: "250",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v247", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v250", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1779,32 +1779,7 @@ function drawGuillocheBg(c, isBack) {
     c.fillStyle = "#ffffff";
     c.fillRect(0, 0, CW, CH);
     c.drawImage(masterIm, 0, 0, CW, CH);
-    if (!isBack) {
-      // Seamless feathered cleanup of the old partial emblem spot — no rectangular border/crop seam
-      const mx0 = Math.max(0, Math.floor(sx(720)));
-      const my0 = Math.max(0, Math.floor(sy(8)));
-      const mw = Math.min(CW - mx0, Math.ceil(sx(250)));
-      const mh = Math.min(CH - my0, Math.ceil(sy(108)));
-      if (mw > 8 && mh > 8) {
-        const tmpCv = document.createElement("canvas");
-        tmpCv.width = mw;
-        tmpCv.height = mh;
-        const tx = tmpCv.getContext("2d");
-        const srcY = Math.min(CH - mh - 4, Math.max(0, Math.floor(sy(132))));
-        tx.drawImage(c.canvas, mx0, srcY, mw, Math.min(mh, CH - srcY), 0, 0, mw, mh);
-        // Feather all 4 edges smoothly to transparent so zero seam or cropped box is visible
-        const mg = tx.createRadialGradient(mw * 0.5, mh * 0.5, Math.min(mw, mh) * 0.22, mw * 0.5, mh * 0.5, Math.max(mw, mh) * 0.54);
-        mg.addColorStop(0, "rgba(0,0,0,1)");
-        mg.addColorStop(0.75, "rgba(0,0,0,0.85)");
-        mg.addColorStop(1, "rgba(0,0,0,0)");
-        tx.globalCompositeOperation = "destination-in";
-        tx.fillStyle = mg;
-        tx.fillRect(0, 0, mw, mh);
-        c.save();
-        c.drawImage(tmpCv, mx0, my0);
-        c.restore();
-      }
-    }
+
 
     // Apply the selected template's color palette tint cleanly while keeping every original guilloché line, wave band & star intact
     const grad = c.createLinearGradient(0, 0, CW, CH);

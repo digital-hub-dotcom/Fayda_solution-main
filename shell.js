@@ -1229,7 +1229,30 @@ let U = Lg("user"),
     }
   }
 
-  async function rerenderAllHistoryToCurrentTemplate() {
+  
+  // Per-item History Template Picker: change the template for a specific saved History output on demand
+  window.changeHistoryItemTemplate = async function (hIdx, tplId) {
+    if (!Array.isArray(H) || !H[hIdx]) return;
+    const rec = H[hIdx];
+    if (!rec.snap || !rec.snap.fields) {
+      return notify("This older record has no saved snapshot — please re-convert to switch its template.", "warn");
+    }
+    const targetTpl = (window.ALL_TPLS || []).find(t => String(t.id) === String(tplId));
+    if (!targetTpl || typeof window.renderSnapshotToDataUrl !== "function") {
+      return notify("Selected template not available.", "err");
+    }
+    const nextUrl = await window.renderSnapshotToDataUrl(rec.snap, targetTpl);
+    if (nextUrl) {
+      rec.img = nextUrl;
+      rec.tplId = targetTpl.id;
+      rec.tplName = targetTpl.name || ("Template " + targetTpl.id);
+      if (typeof Sv === "function") Sv("hist", H);
+      if (typeof route === "function") route();
+      notify(`Updated output to ${rec.tplName} ✓`, "ok");
+    }
+  };
+
+async function rerenderAllHistoryToCurrentTemplate() {
     if (!Array.isArray(H) || !H.length || typeof window.renderSnapshotToDataUrl !== "function") return;
     let changed = false;
     for (let i = 0; i < H.length; i++) {
@@ -1241,27 +1264,8 @@ let U = Lg("user"),
           rec.img = nextUrl;
           changed = true;
         }
-      } else if (rec.img && typeof extractExistingCard === "function") {
-        // Fallback for older history items without a saved snapshot: strip background from stored card & composite onto new template
-        try {
-          const resp = await fetch(rec.img);
-          const blob = await resp.blob();
-          const fObj = new File([blob], (rec.file || "card") + ".jpg", { type: "image/jpeg" });
-          const extracted = await extractExistingCard(fObj);
-          const snapLegacy = {
-            fields: extracted,
-            bw: false,
-            _isDirectSwap: true,
-            _swapFrontUrl: extracted._swapFrontUrl,
-            _swapBackUrl: extracted._swapBackUrl
-          };
-          const nextUrl = await window.renderSnapshotToDataUrl(snapLegacy, window.TPL);
-          if (nextUrl) {
-            rec.img = nextUrl;
-            rec.snap = snapLegacy;
-            changed = true;
-          }
-        } catch (_) {}
+      } else {
+        // Keep older history records as-is with their previous template (no slow OCR or popup overlay on template switch)
       }
     }
     if (changed) {
