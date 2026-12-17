@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "252",
+    version: "253",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v252", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v253", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2187,17 +2187,15 @@ function keyOutWhiteBg(img, keepWhite) {
   const mid = samples.length ? samples[Math.floor(samples.length * 0.5)] : [225, 232, 228];
   const bgR = mid[0], bgG = mid[1], bgB = mid[2];
 
-  // Protect head, face, neck, collar, and shirt/shoulders so light-colored clothing is never erased
+  // Protect head, face, hair, ears, neck, collar, and shirt/shoulders
   const isProtectedSubject = (r, g, b, lum, x, y) => {
-    const nx = (x - w * 0.5) / (w * 0.34);
-    const ny = (y - h * 0.44) / (h * 0.36);
-    if (nx * nx + ny * ny <= 1.05) return true; // Head & face region
-    // Collar, shirt & shoulders in the lower portion of the portrait
-    if (y >= h * 0.55 && x >= w * 0.10 && x <= w * 0.90 && lum > 35) return true;
-    if (r > 55 && r > g + 4 && r > b + 8) return true; // Skin tones
-    if (lum < 120) return true; // Hair, eyebrows, dark details
+    const nx = (x - w * 0.5) / (w * 0.30);
+    const ny = (y - h * 0.43) / (h * 0.33);
+    if (nx * nx + ny * ny <= 0.96) return true; // Inner face & head core
+    if (y >= h * 0.56 && x >= w * 0.12 && x <= w * 0.88 && lum > 35 && lum < 238) return true; // Shirt & shoulders
+    if (lum < 112) return true; // Hair, eyebrows, dark details
     const sat = Math.max(r, g, b) - Math.min(r, g, b);
-    if (sat > 36 && lum < 220) return true; // Colored clothing / fabric texture
+    if (sat > 38 && lum < 215) return true; // Colored clothing / fabric
     return false;
   };
 
@@ -2210,14 +2208,14 @@ function keyOutWhiteBg(img, keepWhite) {
     if (isProtectedSubject(r, g, b, lum, x, y)) return false;
     const sat = Math.max(r, g, b) - Math.min(r, g, b);
     const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
-    if (distBg < 85 && lum > 155 && sat < 55) return true;
-    if (lum > 205 && sat < 35) return true;
+    // Remove white/light backdrop pixels cleanly without leaving white patches around the person
+    if (distBg < 105 && lum > 115 && sat < 75) return true;
+    if (lum > 185 && sat < 45) return true;
     return false;
   };
 
-  // Seed flood-fill from outer border bands
-  const sideBand = Math.max(6, Math.round(w * 0.08));
-  const topBand = Math.max(6, Math.round(h * 0.07));
+  const sideBand = Math.max(6, Math.round(w * 0.09));
+  const topBand = Math.max(6, Math.round(h * 0.08));
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       if (x < sideBand || x >= w - sideBand || y < topBand || y >= h - 2) {
@@ -2598,8 +2596,8 @@ async function render(rawF, bw) {
   cf.fillText(v("date_of_issue"), sx(426), 0);
   cf.restore();
 
-  /* Optional soft white radial halo behind main portrait */
-  if (window.TPL && window.TPL.halo) {
+  /* Clean Background by default for all templates; optional White Photo Halo when enabled */
+  if (Boolean(window._whitePhotoHalo)) {
     cf.save();
     const hx = sx(224), hy = sy(345), hr = sx(210);
     const hg = cf.createRadialGradient(hx, hy, sx(30), hx, hy, hr);
@@ -3038,3 +3036,23 @@ window.renderSnapshotToDataUrl = async function(snap, targetTpl = null) {
     window._bwProfile = prevBw;
   }
 };
+
+
+(function () {
+  if (window.__faydaHaloBtnBound) return;
+  window.__faydaHaloBtnBound = true;
+  document.addEventListener("click", async function (ev) {
+    const btn = ev.target && ev.target.closest ? ev.target.closest("#toggle-photo-halo") : null;
+    if (!btn) return;
+    ev.preventDefault();
+    window._whitePhotoHalo = !Boolean(window._whitePhotoHalo);
+    btn.textContent = window._whitePhotoHalo ? "✦ Bg: White Photo Halo" : "✦ Bg: Clean Background";
+    try {
+      const data = window._lastRenderData || (typeof get === "function" ? get() : {});
+      if (typeof render === "function") await render(data, Boolean(window._bwProfile));
+      if (typeof toast === "function") {
+        toast(window._whitePhotoHalo ? "White photo halo enabled ✓" : "Clean background enabled (default) ✓", "ok");
+      }
+    } catch (_) {}
+  });
+})();
