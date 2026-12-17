@@ -1,4 +1,4 @@
-const C = "fayda-v263";
+const C = "fayda-v264";
 const A = [
   "./",
   "index.html",
