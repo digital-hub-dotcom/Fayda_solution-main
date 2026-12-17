@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "260",
+    version: "261",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v260", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v261", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1421,17 +1421,22 @@ async function extractExistingCard(cardFile) {
     portraitImg = isolatePersonSubjectOnly(enhanceImageLuminosityForExtraction(rawPort) || rawPort);
   }
     // Template Interchange dedicated scannable QR cropper on back/full card
-  const swapQrCandidate = refineScannableQrCrop(
-    backCv,
-    refineScannableQrCrop(bounded, qrImg || cropCanvas(backCv, 0.456, 0.058, 0.502, 0.805))
-  );
-  if (swapQrCandidate && swapQrCandidate.canvas) {
-    qrImg = swapQrCandidate.canvas;
-  } else if (!qrImg) {
-    const isTallBack = backCv.height > backCv.width * 1.15;
-    qrImg = isTallBack
+  const rawSwapQrFallback = qrImg || (
+    backCv.height > backCv.width * 1.15
       ? cropCanvas(backCv, 0.080, 0.115, 0.840, 0.450)
-      : cropCanvas(backCv, 0.456, 0.058, 0.502, 0.805);
+      : cropCanvas(backCv, 0.456, 0.058, 0.502, 0.805)
+  );
+  let swapQrCandidate = refineScannableQrCrop(backCv, null);
+  if (!swapQrCandidate || !swapQrCandidate.canvas) {
+    swapQrCandidate = refineScannableQrCrop(bounded, null);
+  }
+  const resolvedSwapQr = (swapQrCandidate && swapQrCandidate.canvas)
+    ? (swapQrCandidate.canvas.canvas || swapQrCandidate.canvas)
+    : rawSwapQrFallback;
+  if (resolvedSwapQr && typeof resolvedSwapQr.width === "number" && resolvedSwapQr.width > 0) {
+    qrImg = resolvedSwapQr;
+  } else {
+    qrImg = rawSwapQrFallback;
   }
 
   const f = { nationality: "Ethiopian", nationality_am: "ኢትዮጵያዊ" };
