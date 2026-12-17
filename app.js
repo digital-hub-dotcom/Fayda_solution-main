@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "253",
+    version: "256",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v253", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v256", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2161,90 +2161,25 @@ function keyOutWhiteBg(img, keepWhite) {
 
   const id = ctx.getImageData(0, 0, c.width, c.height);
   const d = id.data, w = c.width, h = c.height;
-  const nPx = w * h;
-  const vis = new Uint8Array(nPx);
-  const q = new Int32Array(nPx);
-  let head = 0, tail = 0;
 
-  // Sample outer left, right, and top border pixels to capture backdrop color
-  const samples = [];
-  const sampleAt = (x, y) => {
-    if (x < 0 || x >= w || y < 0 || y >= h) return;
-    const p = (y * w + x) * 4;
-    if (d[p + 3] > 200) samples.push([d[p], d[p + 1], d[p + 2]]);
-  };
-  for (let x = 1; x < w - 1; x++) {
-    sampleAt(x, 2);
-    sampleAt(x, 4);
-  }
-  for (let y = 1; y < Math.floor(h * 0.65); y++) {
-    sampleAt(2, y);
-    sampleAt(5, y);
-    sampleAt(w - 3, y);
-    sampleAt(w - 6, y);
-  }
-  samples.sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2]));
-  const mid = samples.length ? samples[Math.floor(samples.length * 0.5)] : [225, 232, 228];
-  const bgR = mid[0], bgG = mid[1], bgB = mid[2];
-
-  // Protect head, face, hair, ears, neck, collar, and shirt/shoulders
-  const isProtectedSubject = (r, g, b, lum, x, y) => {
-    const nx = (x - w * 0.5) / (w * 0.30);
-    const ny = (y - h * 0.43) / (h * 0.33);
-    if (nx * nx + ny * ny <= 0.96) return true; // Inner face & head core
-    if (y >= h * 0.56 && x >= w * 0.12 && x <= w * 0.88 && lum > 35 && lum < 238) return true; // Shirt & shoulders
-    if (lum < 112) return true; // Hair, eyebrows, dark details
-    const sat = Math.max(r, g, b) - Math.min(r, g, b);
-    if (sat > 38 && lum < 215) return true; // Colored clothing / fabric
-    return false;
-  };
-
-  const isBorderBgPixel = (idx) => {
-    const p = idx * 4;
-    if (d[p + 3] < 16) return true;
-    const x = idx % w, y = (idx / w) | 0;
-    const r = d[p], g = d[p + 1], b = d[p + 2];
-    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    if (isProtectedSubject(r, g, b, lum, x, y)) return false;
-    const sat = Math.max(r, g, b) - Math.min(r, g, b);
-    const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
-    // Remove white/light backdrop pixels cleanly without leaving white patches around the person
-    if (distBg < 105 && lum > 115 && sat < 75) return true;
-    if (lum > 185 && sat < 45) return true;
-    return false;
-  };
-
-  const sideBand = Math.max(6, Math.round(w * 0.09));
-  const topBand = Math.max(6, Math.round(h * 0.08));
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      if (x < sideBand || x >= w - sideBand || y < topBand || y >= h - 2) {
-        const idx = y * w + x;
-        if (!vis[idx] && isBorderBgPixel(idx)) {
-          vis[idx] = 1;
-          q[tail++] = idx;
-        }
-      }
+  for (let i = 0; i < w * h; i++) {
+    const p = i * 4;
+    if (d[p + 3] < 12) {
+      d[p + 3] = 0;
+      continue;
     }
-  }
+    const r = d[p], g = d[p + 1], b = d[p + 2];
+    const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
+    const sat = maxC - minC;
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
 
-  while (head < tail) {
-    const idx = q[head++];
-    d[idx * 4 + 3] = 0;
-    const x = idx % w, y = (idx / w) | 0;
-    for (let dy = -1; dy <= 1; dy++) {
-      const ny = y + dy;
-      if (ny < 0 || ny >= h) continue;
-      for (let dx = -1; dx <= 1; dx++) {
-        if (dx === 0 && dy === 0) continue;
-        const nx = x + dx;
-        if (nx < 0 || nx >= w) continue;
-        const nIdx = ny * w + nx;
-        if (!vis[nIdx] && isBorderBgPixel(nIdx)) {
-          vis[nIdx] = 1;
-          q[tail++] = nIdx;
-        }
-      }
+    const isWarmSkin = (r > 52 && r < 210 && (r - g) >= 8 && (r - b) >= 14 && sat >= 18 && lum < 198);
+    const isColoredCloth = (sat >= 24 && lum < 228);
+    const isDarkHairOrDetail = (lum < 122 && (sat >= 6 || lum < 75));
+    const isSubject = isWarmSkin || isColoredCloth || isDarkHairOrDetail;
+
+    if ((!isSubject && lum > 155) || (lum > 198 && sat < 55)) {
+      d[p + 3] = 0;
     }
   }
 
@@ -2407,10 +2342,7 @@ function isolatePersonSubjectOnly(portraitCanvas) {
 
     const img = ctx.getImageData(0, 0, w, h);
     const d = img.data;
-
-    // Sample top-corner background color & protect person subject (skin tones, hair/hijab, clothing)
-    const bgR = d[0], bgG = d[1], bgB = d[2];
-    const topTrim = Math.max(8, Math.round(h * 0.06));
+    const topTrim = Math.max(4, Math.round(h * 0.04));
 
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
@@ -2420,19 +2352,22 @@ function isolatePersonSubjectOnly(portraitCanvas) {
           continue;
         }
         const r = d[p], g = d[p + 1], b = d[p + 2];
+        const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
+        const sat = maxC - minC;
         const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
-        const isSubject =
-          (r > 65 && r > g + 8 && r > b + 14) || // warm skin tones
-          (r > g + 28 && r > b + 28) ||          // red/maroon clothing
-          (b > r + 28 && b > g + 16) ||          // blue clothing
-          (lum < 175 && distBg > 24);            // dark hair / hijab / contrast subject
 
-        if (!isSubject && lum > 195 && distBg < 42) {
+        // Genuine subject pixels: true skin tones (not washed-out white/pale background), dark hair/brows/beard, or colored clothing
+        const isWarmSkin = (r > 52 && r < 210 && (r - g) >= 8 && (r - b) >= 14 && sat >= 18 && lum < 198);
+        const isColoredCloth = (sat >= 24 && lum < 228);
+        const isDarkHairOrDetail = (lum < 122 && (sat >= 6 || lum < 75));
+        const isSubject = isWarmSkin || isColoredCloth || isDarkHairOrDetail;
+
+        // Strip white, off-white, and bright/pale background pixels beside cheeks, ears, hair, and shoulders
+        const isBrightOrWhiteBg = (!isSubject && lum > 155) || (lum > 198 && sat < 55);
+        if (isBrightOrWhiteBg) {
           d[p + 3] = 0;
         } else if (isSubject && d[p + 3] > 0) {
-          // Boost subject clarity & visibility slightly without over-saturating
-          const boost = 1.08;
+          const boost = 1.06;
           const mid = 128;
           d[p] = Math.max(0, Math.min(255, Math.round((r - mid) * boost + mid)));
           d[p + 1] = Math.max(0, Math.min(255, Math.round((g - mid) * boost + mid)));
