@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "227",
+    version: "236",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v227", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v236", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1418,7 +1418,7 @@ async function extractExistingCard(cardFile) {
       : cropCanvas(backCv, 0.456, 0.058, 0.502, 0.805);
   }
 
-  const f = { nationality: "Ethiopian" };
+  const f = { nationality: "Ethiopian", nationality_am: "ኢትዮጵያዊ" };
   try {
     if (qrImg) {
       const qCtx = qrImg.getContext("2d");
@@ -1427,47 +1427,115 @@ async function extractExistingCard(cardFile) {
     }
   } catch (_) {}
 
+  const prepCrop = (src, scale = 3.0) => {
+    const c = document.createElement("canvas");
+    c.width = Math.max(40, Math.round(src.width * scale) + 24);
+    c.height = Math.max(40, Math.round(src.height * scale) + 24);
+    const x = c.getContext("2d");
+    x.fillStyle = "#ffffff";
+    x.fillRect(0, 0, c.width, c.height);
+    try { x.filter = "grayscale(1) contrast(1.85)"; } catch (_) {}
+    x.drawImage(src, 12, 12, Math.round(src.width * scale), Math.round(src.height * scale));
+    return c;
+  };
+
   try {
     if (!amhWorker) amhWorker = await Tesseract.createWorker("amh+eng");
     if (!engWorker) engWorker = await Tesseract.createWorker("eng");
-    const [rAmh, rEng] = await Promise.all([
-      amhWorker.recognize(bounded),
-      engWorker.recognize(bounded)
+
+    // Targeted crops on Front & Back cards so header/logo text never leaks into Full Name,
+    // rotated Issue Dates are read properly, FIN is read from the Back card only (never from FAN),
+    // and multi-line Amharic/English addresses are preserved intact!
+    const nameAmCrop = cropCanvas(frontCv, 0.38, 0.25, 0.56, 0.11);
+    const nameEnCrop = cropCanvas(frontCv, 0.38, 0.32, 0.56, 0.08);
+    const issCrop    = cropCanvas(frontCv, 0.00, 0.04, 0.08, 0.92, 90);
+    const dobCrop    = cropCanvas(frontCv, 0.38, 0.42, 0.48, 0.08);
+    const expCrop    = cropCanvas(frontCv, 0.38, 0.65, 0.48, 0.09);
+    const fanCrop    = cropCanvas(frontCv, 0.42, 0.74, 0.34, 0.09);
+    const sexCrop    = cropCanvas(frontCv, 0.38, 0.53, 0.30, 0.09);
+
+    const phCrop     = cropCanvas(backCv, 0.04, 0.10, 0.38, 0.10);
+    const addrCrop   = cropCanvas(backCv, 0.04, 0.36, 0.42, 0.38);
+    const finCrop    = cropCanvas(backCv, 0.04, 0.80, 0.34, 0.10);
+    const snCrop     = cropCanvas(backCv, 0.72, 0.88, 0.26, 0.10);
+
+    const [rNameAm, rNameEn, rIss, rDob, rExp, rFan, rSex, rPh, rAddr, rFin, rSn] = await Promise.all([
+      amhWorker.recognize(prepCrop(nameAmCrop, 2.8)),
+      engWorker.recognize(prepCrop(nameEnCrop, 2.8)),
+      engWorker.recognize(prepCrop(issCrop, 3.0)),
+      engWorker.recognize(prepCrop(dobCrop, 2.8)),
+      engWorker.recognize(prepCrop(expCrop, 2.8)),
+      engWorker.recognize(prepCrop(fanCrop, 3.0)),
+      amhWorker.recognize(prepCrop(sexCrop, 2.6)),
+      engWorker.recognize(prepCrop(phCrop, 3.0)),
+      amhWorker.recognize(prepCrop(addrCrop, 2.8)),
+      engWorker.recognize(prepCrop(finCrop, 3.2)),
+      engWorker.recognize(prepCrop(snCrop, 3.2))
     ]);
-    const fullTxt = [
-      (rAmh && rAmh.data && rAmh.data.text) || "",
-      (rEng && rEng.data && rEng.data.text) || ""
-    ].join("\n");
 
-    const lines = fullTxt.split(/\r?\n/).map(s => cleanFieldVal(s.trim())).filter(Boolean);
-    const amCandidates = lines.filter(s => /[\u1200-\u137F]{2,}/.test(s) && !/የኢትዮጵያ|ዲጂታል|መታወቂያ|ካርድ|ብሔራዊ|ስልክ|ዜግነት|አድራሻ|የትውልድ|የሚያበቃበት|ቀን|ወንድ|ሴት|ክልል|ወረዳ/.test(s));
-    const enCandidates = lines.filter(s => /^[A-Za-z][A-Za-z .'-]{2,}$/.test(s) && !/Ethiopian Digital ID Card|National ID|Full Name|Date of Birth|Date of Expiry|Date of Issue|Phone Number|Self Declared|Address|Male|Female|Oromia|Ethiopian/i.test(s));
+    const cleanAm = (txt) => (txt || "").split(/\r?\n/).map(s => cleanFieldVal(s.trim())).filter(s => /[\u1200-\u137F]{2,}/.test(s) && !/የኢትዮጵያ|ዲጂታል|መታወቂያ|ካርድ|ብሔራዊ|ሙሉ|ስም|አድራሻ|ስልክ|ዜግነት/.test(s));
+    const cleanEn = (txt) => (txt || "").split(/\r?\n/).map(s => cleanFieldVal(s.trim())).filter(s => /[A-Za-z]{2,}/.test(s) && !/Ethiopian Digital|National ID|Full Name|Date of|Phone|Address|Self Declared|Male|Female/i.test(s));
 
-    if (amCandidates[0]) f.full_name_am = amCandidates[0];
-    if (enCandidates[0]) f.full_name_en = enCandidates[0];
+    const amNames = cleanAm(rNameAm && rNameAm.data && rNameAm.data.text);
+    const enNames = cleanEn(rNameEn && rNameEn.data && rNameEn.data.text);
+    if (amNames[0]) f.full_name_am = amNames[0];
+    if (enNames[0]) f.full_name_en = enNames[0];
 
-    const fanM = fullTxt.replace(/(\d)[ -](?=\d)/g, "$1").match(/\b(\d{16})\b/);
-    if (fanM && !/^0{16}$/.test(fanM[1])) f.fan_number = fanM[1];
+    const issTxt = (rIss && rIss.data && rIss.data.text) || "";
+    const issEc = (issTxt.match(/\b20\d{2}\/\d{2}\/\d{2}\b/) || [""])[0];
+    const issGc = (issTxt.match(/\b20\d{2}\/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\/\d{1,2}\b/i) || [""])[0];
+    if (issEc) f.date_of_issue_eth = issEc;
+    if (issGc) f.date_of_issue = fmtGC(issGc);
 
-    const phM = fullTxt.match(/\b((?:\+?251|0)[79]\d{8})\b/);
-    if (phM) f.phone_number = phM[1].startsWith("+251") ? ("0" + phM[1].slice(4)) : phM[1];
+    const dobTxt = (rDob && rDob.data && rDob.data.text) || "";
+    const dobEc = (dobTxt.match(/\b\d{1,2}\/\d{1,2}\/\d{4}\b/) || [""])[0];
+    const dobGc = (dobTxt.match(/\b(?:19|20)\d{2}\/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\/\d{1,2}\b/i) || [""])[0];
+    if (dobEc) f.date_of_birth_eth = dobEc;
+    if (dobGc) f.date_of_birth = fmtGC(dobGc);
 
-    const finM = fullTxt.replace(/[^\d\s]/g, " ").match(/\b(\d{4})\s*(\d{4})\s*(\d{4})\b/);
-    if (finM) f.id_number = `${finM[1]} ${finM[2]} ${finM[3]}`;
+    const expTxt = (rExp && rExp.data && rExp.data.text) || "";
+    const expEc = (expTxt.match(/\b20\d{2}\/\d{2}\/\d{2}\b/) || [""])[0];
+    const expGc = (expTxt.match(/\b20\d{2}\/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\/\d{1,2}\b/i) || [""])[0];
+    if (expEc) f.expiry_date_eth = expEc;
+    if (expGc) f.expiry_date = fmtGC(expGc);
 
-    const snM = fullTxt.match(/\bSN\s*[:\-]?\s*(\d{7,10})\b/i);
-    if (snM) f.serial_number = snM[1];
+    const fanDigits = ((rFan && rFan.data && rFan.data.text) || "").replace(/\D/g, "");
+    if (fanDigits.length >= 16) f.fan_number = fanDigits.slice(0, 16);
 
-    if (/ሴት|\bfemale\b/i.test(fullTxt)) { f.sex = "Female"; f.sex_am = "ሴት"; }
-    else if (/ወንድ|\bmale\b/i.test(fullTxt)) { f.sex = "Male"; f.sex_am = "ወንድ"; }
+    const sexTxt = (rSex && rSex.data && rSex.data.text) || "";
+    if (/ሴት|\bfemale\b/i.test(sexTxt)) { f.sex = "Female"; f.sex_am = "ሴት"; }
+    else if (/ወንድ|\bmale\b/i.test(sexTxt)) { f.sex = "Male"; f.sex_am = "ወንድ"; }
 
-    const stagedBuf = categorizeAndStageFieldsToJson(f, fullTxt, (window.TPL && window.TPL.id) || 1);
+    const phDigits = ((rPh && rPh.data && rPh.data.text) || "").replace(/\D/g, "");
+    const phM = phDigits.match(/(0[79]\d{8})/);
+    if (phM) f.phone_number = phM[1];
+
+    // Address lines grouped cleanly: Region (AM/EN), Zone/Subcity (AM/EN), Woreda (AM/EN)
+    const addrRaw = ((rAddr && rAddr.data && rAddr.data.text) || "").split(/\r?\n/).map(s => cleanFieldVal(s.trim())).filter(Boolean);
+    const addrAm = addrRaw.filter(s => /[\u1200-\u137F]{2,}/.test(s) && !/አድራሻ|Address/.test(s));
+    const addrEn = addrRaw.filter(s => /[A-Za-z]{2,}/.test(s) && !/[\u1200-\u137F]/.test(s) && !/^Address$/i.test(s));
+    if (addrAm[0]) f.region_am = addrAm[0];
+    if (addrAm[1]) f.zone_am = addrAm[1];
+    if (addrAm[2]) f.woreda_am = addrAm[2];
+    if (addrEn[0]) f.region = addrEn[0];
+    if (addrEn[1]) f.zone = addrEn[1];
+    if (addrEn[2]) f.woreda = addrEn[2];
+
+    const finDigits = ((rFin && rFin.data && rFin.data.text) || "").replace(/\D/g, "");
+    if (finDigits.length >= 12) {
+      const f12 = finDigits.slice(0, 12);
+      f.id_number = `${f12.slice(0, 4)}-${f12.slice(4, 8)}-${f12.slice(8, 12)}`;
+    }
+
+    const snDigits = ((rSn && rSn.data && rSn.data.text) || "").replace(/\D/g, "");
+    if (snDigits.length >= 7) f.serial_number = snDigits.slice(0, 8);
+
+    const stagedBuf = categorizeAndStageFieldsToJson(f, "", (window.TPL && window.TPL.id) || 1);
     return mapExactFaydaFields(stagedBuf.stagedFields || f, {});
   } catch (_) {
     return mapExactFaydaFields(f, {});
   }
 }
-
 async function run() {
   const list = files.filter(Boolean);
   if (!list.length) return false;
@@ -2097,7 +2165,7 @@ function keyOutWhiteBg(img, keepWhite) {
   const q = new Int32Array(nPx);
   let head = 0, tail = 0;
 
-  // Sample outer left, right, and top border pixels to capture backdrop tones
+  // Sample outer left, right, and top border pixels to capture backdrop color
   const samples = [];
   const sampleAt = (x, y) => {
     if (x < 0 || x >= w || y < 0 || y >= h) return;
@@ -2108,30 +2176,25 @@ function keyOutWhiteBg(img, keepWhite) {
     sampleAt(x, 2);
     sampleAt(x, 5);
   }
-  for (let y = 1; y < Math.floor(h * 0.78); y++) {
+  for (let y = 1; y < Math.floor(h * 0.80); y++) {
     sampleAt(2, y);
     sampleAt(6, y);
-    sampleAt(10, y);
     sampleAt(w - 3, y);
     sampleAt(w - 7, y);
-    sampleAt(w - 11, y);
   }
   samples.sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2]));
   const mid = samples.length ? samples[Math.floor(samples.length * 0.5)] : [215, 224, 219];
   const bgR = mid[0], bgG = mid[1], bgB = mid[2];
 
-  // Protect person's skin tones, hair, and clothing
-  const isPersonOrClothing = (r, g, b, lum, x, y) => {
-    // Center-column human subject protection (face, hair, neck, shirt)
-    const cxDist = Math.abs(x - w * 0.5) / (w * 0.5);
-    if (cxDist < 0.28 && y > h * 0.10 && y < h * 0.96 && lum < 175) return true;
-    // Warm skin tones
-    if (r > 55 && r > g + 4 && r > b + 8) return true;
-    // Dark hair / beard / eyebrows / garment shadow details
-    if (lum < 110) return true;
-    // Distinct colored clothing
+  // Protect the entire central oval (head, face, forehead highlights, neck, collar) so bright facial skin highlights are never erased
+  const isProtectedFaceOrBody = (r, g, b, lum, x, y) => {
+    const nx = (x - w * 0.5) / (w * 0.30);
+    const ny = (y - h * 0.44) / (h * 0.34);
+    if (nx * nx + ny * ny <= 1.0) return true; // Inside central head/face oval
+    if (r > 55 && r > g + 4 && r > b + 8) return true; // Warm skin tones
+    if (lum < 115) return true; // Dark hair, eyebrows, beard, dark shirt
     const sat = Math.max(r, g, b) - Math.min(r, g, b);
-    if (sat > 48 && lum < 210) return true;
+    if (sat > 44 && lum < 210) return true; // Colored clothing
     return false;
   };
 
@@ -2141,17 +2204,18 @@ function keyOutWhiteBg(img, keepWhite) {
     const x = idx % w, y = (idx / w) | 0;
     const r = d[p], g = d[p + 1], b = d[p + 2];
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    if (isPersonOrClothing(r, g, b, lum, x, y)) return false;
+    if (isProtectedFaceOrBody(r, g, b, lum, x, y)) return false;
     const sat = Math.max(r, g, b) - Math.min(r, g, b);
     const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
-    if (distBg < 95 && lum > 95 && sat < 85) return true;
-    if (lum > 135 && sat < 64) return true;
+    // High-intensity backdrop removal outside the face oval
+    if (distBg < 110 && lum > 85 && sat < 92) return true;
+    if (lum > 125 && sat < 72) return true;
     return false;
   };
 
   // Seed flood-fill from left, right, top, and bottom outer bands
-  const sideBand = Math.max(8, Math.round(w * 0.10));
-  const topBand = Math.max(6, Math.round(h * 0.07));
+  const sideBand = Math.max(10, Math.round(w * 0.11));
+  const topBand = Math.max(8, Math.round(h * 0.08));
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       if (x < sideBand || x >= w - sideBand || y < topBand || y >= h - 2) {
@@ -2503,9 +2567,9 @@ async function render(rawF, bw) {
   setCtxFilter(cf, getTplFilter());
   drawGuillocheBg(cf, false);
   if (imgFlag) cf.drawImage(imgFlag, sx(62), sy(20), sx(144), sy(78));
-  drawNationalIdBadge(cf, sx(752), sy(54), sx(37));
-  txf("ብሔራዊ መታወቂያ", 864, 45, 17, "#0b4f64", "700", "center", 164);
-  txf("National ID", 864, 71, 21, "#0b4f64", "700", "center", 164);
+  drawNationalIdBadge(cf, sx(764), sy(54), sx(36));
+  txf("ብሔራዊ መታወቂያ", 886, 45, 17, "#0b4f64", "700", "center", 164);
+  txf("National ID", 886, 71, 21, "#0b4f64", "700", "center", 164);
   cf.restore();
 
   /* Header text */
@@ -2514,17 +2578,17 @@ async function render(rawF, bw) {
 
   /* Far-left vertical Issue Dates */
   cf.save();
-  cf.translate(sx(39), sy(588));
+  cf.translate(sx(39), sy(582));
   cf.rotate(-Math.PI / 2);
   cf.font = F(18, "700");
   cf.fillStyle = lc;
   cf.fillText("የተሰጠበት ቀን:", 0, 0);
   cf.fillStyle = INK;
-  cf.fillText(v("date_of_issue_eth"), sx(122), 0);
+  cf.fillText(v("date_of_issue_eth"), sx(126), 0);
   cf.fillStyle = lc;
-  cf.fillText("Date of issue:", sx(284), 0);
+  cf.fillText("Date of issue:", sx(280), 0);
   cf.fillStyle = INK;
-  cf.fillText(v("date_of_issue"), sx(416), 0);
+  cf.fillText(v("date_of_issue"), sx(462), 0);
   cf.restore();
 
   /* Optional soft white radial halo behind main portrait */
@@ -2547,7 +2611,7 @@ async function render(rawF, bw) {
   drawPortrait(cf, portraitImg, sx(824), sy(460), sx(94), sy(114), bw, keepWhite);
 
   /* Metallic gold "ፋይዳ" wordmark */
-  drawFaydaWordmark(cf, sx(758), sy(372), sx(198), sy(78), false);
+  drawFaydaWordmark(cf, sx(792), sy(372), sx(190), sy(75), false);
 
   /* Front Details Column (x = 398) — Labels + Values */
   txf("ሙሉ ስም | Full Name", 398, 152, 20, lc, "800", "left", 520);
@@ -2642,8 +2706,8 @@ async function render(rawF, bw) {
   };
 
   /* Left Column Details (x = 55) — Labels + Values */
-  txb("ስልክ | Phone Number", 55, 66, 21, lc, "800", "left", 380);
-  txb(v("phone_number"), 55, 100, 29, INK, "800", "left", 380);
+  txb("ስልክ | Phone Number", 55, 64, 21, lc, "800", "left", 380);
+  txb(v("phone_number"), 55, 108, 29, INK, "800", "left", 380);
 
   txb("ዜግነት | Nationality", 55, 134, 21, lc, "800", "left", 380);
   txb("(በተገለጸው መሰረት | Self Declared)", 55, 155, 15.5, lc, "800", "left", 380);
@@ -2652,8 +2716,8 @@ async function render(rawF, bw) {
   const natAm = /ethiopia/i.test(natLabel) ? "ኢትዮጵያዊ" : (v("nationality_am") || natLabel);
   txb(`${natAm} | ${natLabel}`, 55, 187, 27, INK, "800", "left", 380);
 
-  txb("አድራሻ | Address", 55, 220, 21, lc, "800", "left", 380);
-  let y = 246;
+  txb("አድራሻ | Address", 55, 230, 21, lc, "800", "left", 380);
+  let y = 274;
   [["region_am", "region"], ["zone_am", "zone"], ["woreda_am", "woreda"]].forEach(([a, e], idx) => {
     if (v(a)) {
       txb(v(a), 55, y, 25.5, INK, "800", "left", 380);
@@ -2661,7 +2725,7 @@ async function render(rawF, bw) {
     }
     if (v(e)) {
       txb(v(e), 55, y, 25.5, INK, "800", "left", 380);
-      y += (idx < 2 ? 52 : 38);
+      y += (idx < 2 ? 44 : 36);
     }
   });
 
