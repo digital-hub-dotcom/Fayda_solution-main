@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "261",
+    version: "263",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v261", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v263", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2275,35 +2275,30 @@ function keyOutWhiteBg(img, keepWhite) {
   const q = new Int32Array(nPx);
   let head = 0, tail = 0;
 
-  const isPersonPixel = (r, g, b, lum, sat, x, y) => {
-    if (d[pIndex(x, y) + 3] === 0) return false;
-    if (r > 48 && r >= g - 6 && r >= b + 4 && lum > 32) return true;
-    if (lum < 138 && (sat >= 5 || lum < 92)) return true;
-    if (sat >= 22 && lum < 235) return true;
-    if (y >= h * 0.56 && x >= w * 0.14 && x <= w * 0.86 && lum > 30) return true;
+  const isPersonPixel = (r, g, b, lum, sat) => {
+    if (r > 48 && r >= g - 4 && r >= b + 6 && sat >= 14 && lum < 228) return true;
+    if (lum < 138 && (sat >= 5 || lum < 95)) return true;
+    if (sat >= 18 && lum < 225) return true;
+    if (lum >= 95 && lum <= 195 && sat < 22) return true;
     return false;
   };
-  function pIndex(px, py) { return (py * w + px) * 4; }
 
   const isBackdropCandidate = (idx) => {
     const p = idx * 4;
     if (d[p + 3] < 16) return true;
-    const x = idx % w, y = (idx / w) | 0;
     const r = d[p], g = d[p + 1], b = d[p + 2];
     const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
     const sat = maxC - minC;
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    if (isPersonPixel(r, g, b, lum, sat, x, y)) return false;
-    if (lum > 145 && sat < 68) return true;
-    if (lum > 125 && sat < 42) return true;
+    if (isPersonPixel(r, g, b, lum, sat)) return false;
+    if (lum > 196 && sat < 45) return true;
+    if (lum > 165 && sat < 24) return true;
     return false;
   };
 
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      const onOuterEdge = (x < 4 || x >= w - 4 || y < 5 || y >= h - 2);
-      const onSideOrTopBg = ((x < w * 0.22 || x > w * 0.78) && y < h * 0.62) || (y < h * 0.16);
-      if (onOuterEdge || onSideOrTopBg) {
+      if (x < 4 || x >= w - 4 || y < 5 || y >= h - 2) {
         const idx = y * w + x;
         if (!bgMask[idx] && isBackdropCandidate(idx)) {
           bgMask[idx] = 1;
@@ -2345,15 +2340,24 @@ function drawPortrait(c, img, x, y, w, h, bw, keepWhite) {
   const clean = keyOutWhiteBg(img, keepWhite);
   const tr = h / w;
   let sx0 = 0, sy0 = 0, sw = clean.width, sh = clean.height;
-  if (sh / sw > tr) { const nh = sw * tr; sy0 += (sh - nh) * 0.08; sh = nh; }
-  else { const nw = sh / tr; sx0 += (sw - nw) / 2; sw = nw; }
+  if (sh / sw > tr) {
+    const nh = sw * tr;
+    // Anchor crop near the bottom so full shoulders & shirt under the collar are always shown
+    sy0 = Math.max(0, sh - nh);
+    sh = nh;
+  } else {
+    const nw = sh / tr;
+    sx0 += (sw - nw) / 2;
+    sw = nw;
+  }
   c.save();
   if (keepWhite) { c.fillStyle = "#fff"; c.fillRect(x, y, w, h); }
-  c.filter = (bw || window._bwProfile) ? "grayscale(1) contrast(1.08)" : "none";
+  c.filter = (bw || window._bwProfile)
+    ? "grayscale(1) brightness(1.12) contrast(1.18)"
+    : "brightness(1.14) contrast(1.10) saturate(1.18)";
   c.drawImage(clean, sx0, sy0, sw, sh, x, y, w, h);
   c.restore();
 }
-
 
 /* ---------- HD Clarity & Crisp Detail Enhancer (Zero Blur) ---------- */
 function applyHighQualitySmoothing(ctx) {
@@ -2500,37 +2504,34 @@ function isolatePersonSubjectOnly(portraitCanvas) {
     const q = new Int32Array(nPx);
     let head = 0, tail = 0;
 
-    // Identify true person pixels (skin, hair/headwear, or clothing) so highlights inside the face stay solid
-    const isPersonPixel = (r, g, b, lum, sat, x, y) => {
-      if (r > 48 && r >= g - 6 && r >= b + 4 && lum > 32) return true; // Skin tones & warm highlights
-      if (lum < 138 && (sat >= 5 || lum < 92)) return true; // Hair, eyebrows, beard, dark clothing
-      if (sat >= 22 && lum < 235) return true; // Colored clothing / fabric
-      // Lower torso/shirt/shoulder region
-      if (y >= h * 0.56 && x >= w * 0.14 && x <= w * 0.86 && lum > 30) return true;
+    // Protect only genuine person pixels — NEVER pure white/near-white backdrop in the shoulder box
+    const isPersonPixel = (r, g, b, lum, sat) => {
+      if (r > 48 && r >= g - 4 && r >= b + 6 && sat >= 14 && lum < 228) return true; // Skin tones
+      if (lum < 138 && (sat >= 5 || lum < 95)) return true; // Hair, eyebrows, beard, dark clothing
+      if (sat >= 18 && lum < 225) return true; // Colored clothing / fabric
+      // Light grey shirt/fabric (definitely darker than white backdrop)
+      if (lum >= 95 && lum <= 195 && sat < 22) return true;
       return false;
     };
 
     const isBackdropCandidate = (idx) => {
       const p = idx * 4;
       if (d[p + 3] < 16) return true;
-      const x = idx % w, y = (idx / w) | 0;
       const r = d[p], g = d[p + 1], b = d[p + 2];
       const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
       const sat = maxC - minC;
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-      if (isPersonPixel(r, g, b, lum, sat, x, y)) return false;
-      // White, pale grey, off-white, or light pastel card background
-      if (lum > 145 && sat < 68) return true;
-      if (lum > 125 && sat < 42) return true;
+      if (isPersonPixel(r, g, b, lum, sat)) return false;
+      // White, off-white, or very pale backdrop right down to the shoulders & shirt edge
+      if (lum > 196 && sat < 45) return true;
+      if (lum > 165 && sat < 24) return true;
       return false;
     };
 
-    // Seed flood-fill from outer border & side/top backdrop margins to remove left/right/top background cleanly
+    // Seed flood-fill from outer border edges (top, left, right, bottom)
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
-        const onOuterEdge = (x < 4 || x >= w - 4 || y < 5 || y >= h - 2);
-        const onSideOrTopBg = ((x < w * 0.22 || x > w * 0.78) && y < h * 0.62) || (y < h * 0.16);
-        if (onOuterEdge || onSideOrTopBg) {
+        if (x < 4 || x >= w - 4 || y < 5 || y >= h - 2) {
           const idx = y * w + x;
           if (!bgMask[idx] && isBackdropCandidate(idx)) {
             bgMask[idx] = 1;
