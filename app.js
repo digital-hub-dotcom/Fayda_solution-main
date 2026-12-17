@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "226",
+    version: "227",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v226", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v227", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2097,59 +2097,64 @@ function keyOutWhiteBg(img, keepWhite) {
   const q = new Int32Array(nPx);
   let head = 0, tail = 0;
 
-  // Sample outer edge pixels along top/left/right border to detect backdrop color
+  // Sample outer left, right, and top border pixels to capture backdrop tones
   const samples = [];
   const sampleAt = (x, y) => {
     if (x < 0 || x >= w || y < 0 || y >= h) return;
     const p = (y * w + x) * 4;
     if (d[p + 3] > 200) samples.push([d[p], d[p + 1], d[p + 2]]);
   };
-  for (let x = 2; x < w - 2; x++) {
+  for (let x = 1; x < w - 1; x++) {
     sampleAt(x, 2);
-    sampleAt(x, 4);
+    sampleAt(x, 5);
   }
-  for (let y = 2; y < Math.floor(h * 0.72); y++) {
+  for (let y = 1; y < Math.floor(h * 0.78); y++) {
     sampleAt(2, y);
-    sampleAt(5, y);
+    sampleAt(6, y);
+    sampleAt(10, y);
     sampleAt(w - 3, y);
-    sampleAt(w - 6, y);
+    sampleAt(w - 7, y);
+    sampleAt(w - 11, y);
   }
   samples.sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2]));
-  const mid = samples.length ? samples[Math.floor(samples.length * 0.5)] : [225, 232, 228];
+  const mid = samples.length ? samples[Math.floor(samples.length * 0.5)] : [215, 224, 219];
   const bgR = mid[0], bgG = mid[1], bgB = mid[2];
 
-  // Protect the person's skin tones, hair, and clothing
-  const isPersonOrClothing = (r, g, b, lum) => {
-    // Rich warm skin tones
-    if (r > 58 && r > g + 5 && r > b + 10) return true;
-    // Darker hair / beard / eyebrows / garment shadow details
-    if (lum < 125) return true;
-    // Distinct colored clothing (saturated non-background)
+  // Protect person's skin tones, hair, and clothing
+  const isPersonOrClothing = (r, g, b, lum, x, y) => {
+    // Center-column human subject protection (face, hair, neck, shirt)
+    const cxDist = Math.abs(x - w * 0.5) / (w * 0.5);
+    if (cxDist < 0.28 && y > h * 0.10 && y < h * 0.96 && lum < 175) return true;
+    // Warm skin tones
+    if (r > 55 && r > g + 4 && r > b + 8) return true;
+    // Dark hair / beard / eyebrows / garment shadow details
+    if (lum < 110) return true;
+    // Distinct colored clothing
     const sat = Math.max(r, g, b) - Math.min(r, g, b);
-    if (sat > 42 && lum < 215) return true;
+    if (sat > 48 && lum < 210) return true;
     return false;
   };
 
-  // Detect background pixels connected to outer margins (left, top, right, bottom)
   const isBorderBgPixel = (idx) => {
     const p = idx * 4;
     if (d[p + 3] < 16) return true;
+    const x = idx % w, y = (idx / w) | 0;
     const r = d[p], g = d[p + 1], b = d[p + 2];
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    if (isPersonOrClothing(r, g, b, lum)) return false;
+    if (isPersonOrClothing(r, g, b, lum, x, y)) return false;
     const sat = Math.max(r, g, b) - Math.min(r, g, b);
     const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
-    if (distBg < 82 && lum > 105 && sat < 78) return true;
-    if (lum > 150 && sat < 56) return true;
+    if (distBg < 95 && lum > 95 && sat < 85) return true;
+    if (lum > 135 && sat < 64) return true;
     return false;
   };
 
-  // Seed flood-fill from outer border edges and narrow left/right/top margin strips
-  const sideMarginW = Math.max(4, Math.round(w * 0.045));
-  const topMarginH = Math.max(4, Math.round(h * 0.045));
+  // Seed flood-fill from left, right, top, and bottom outer bands
+  const sideBand = Math.max(8, Math.round(w * 0.10));
+  const topBand = Math.max(6, Math.round(h * 0.07));
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      if (x < sideMarginW || x >= w - sideMarginW || y < topMarginH || y >= h - 2) {
+      if (x < sideBand || x >= w - sideBand || y < topBand || y >= h - 2) {
         const idx = y * w + x;
         if (!vis[idx] && isBorderBgPixel(idx)) {
           vis[idx] = 1;
@@ -2175,26 +2180,6 @@ function keyOutWhiteBg(img, keepWhite) {
           vis[nIdx] = 1;
           q[tail++] = nIdx;
         }
-      }
-    }
-  }
-
-  // Gentle edge alpha smoothing while keeping the person & clothing crisp
-  const alphaCopy = new Uint8ClampedArray(nPx);
-  for (let i = 0; i < nPx; i++) alphaCopy[i] = d[i * 4 + 3];
-  for (let y = 1; y < h - 1; y++) {
-    for (let x = 1; x < w - 1; x++) {
-      const idx = y * w + x;
-      if (alphaCopy[idx] === 0) continue;
-      let emptyNeighbors = 0;
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          if (dx === 0 && dy === 0) continue;
-          if (alphaCopy[(y + dy) * w + (x + dx)] === 0) emptyNeighbors++;
-        }
-      }
-      if (emptyNeighbors > 0) {
-        d[idx * 4 + 3] = Math.max(195, Math.round(alphaCopy[idx] * (1 - emptyNeighbors * 0.03)));
       }
     }
   }
@@ -2518,9 +2503,9 @@ async function render(rawF, bw) {
   setCtxFilter(cf, getTplFilter());
   drawGuillocheBg(cf, false);
   if (imgFlag) cf.drawImage(imgFlag, sx(62), sy(20), sx(144), sy(78));
-  drawNationalIdBadge(cf, sx(764), sy(58), sx(38));
-  txf("ብሔራዊ መታወቂያ", 872, 48, 17, "#0b4f64", "700", "center", 160);
-  txf("National ID", 872, 74, 21, "#0b4f64", "700", "center", 160);
+  drawNationalIdBadge(cf, sx(752), sy(54), sx(37));
+  txf("ብሔራዊ መታወቂያ", 864, 45, 17, "#0b4f64", "700", "center", 164);
+  txf("National ID", 864, 71, 21, "#0b4f64", "700", "center", 164);
   cf.restore();
 
   /* Header text */
@@ -2668,15 +2653,15 @@ async function render(rawF, bw) {
   txb(`${natAm} | ${natLabel}`, 55, 187, 27, INK, "800", "left", 380);
 
   txb("አድራሻ | Address", 55, 220, 21, lc, "800", "left", 380);
-  let y = 248;
+  let y = 246;
   [["region_am", "region"], ["zone_am", "zone"], ["woreda_am", "woreda"]].forEach(([a, e], idx) => {
     if (v(a)) {
       txb(v(a), 55, y, 25.5, INK, "800", "left", 380);
-      y += 29;
+      y += 28;
     }
     if (v(e)) {
       txb(v(e), 55, y, 25.5, INK, "800", "left", 380);
-      y += (idx < 2 ? 44 : 36);
+      y += (idx < 2 ? 52 : 38);
     }
   });
 
