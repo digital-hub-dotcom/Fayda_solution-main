@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "256",
+    version: "260",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v256", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v260", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -948,17 +948,25 @@ async function extractDigitalCardDocument(sourceInput, hintRole = "card") {
 
   if (hintRole !== "profile" && !qrImg) {
     const isTallBack = backCv.height > backCv.width * 1.15;
-    qrImg = isTallBack
+    const rawQr = isTallBack
       ? cropCanvas(backCv, 0.080, 0.115, 0.840, 0.450)
       : cropCanvas(backCv, 0.456, 0.058, 0.502, 0.805);
+    const refined = refineScannableQrCrop(backCv, rawQr);
+    qrImg = refined ? refined.canvas : rawQr;
   }
 
   const f = { nationality: "Ethiopian", _sourceByteLen: bytes ? bytes.byteLength : 0 };
   try {
     if (qrImg) {
-      const qCtx = qrImg.getContext("2d");
-      const qScan = jsQR(qCtx.getImageData(0, 0, qrImg.width, qrImg.height).data, qrImg.width, qrImg.height, { inversionAttempts: "attemptBoth" });
-      if (qScan && qScan.data) f.qr_data = qScan.data;
+      const refinedScan = refineScannableQrCrop(qrImg, qrImg);
+      if (refinedScan && refinedScan.data) {
+        f.qr_data = refinedScan.data;
+        qrImg = refinedScan.canvas;
+      } else {
+        const qCtx = qrImg.getContext("2d");
+        const qScan = jsQR(qCtx.getImageData(0, 0, qrImg.width, qrImg.height).data, qrImg.width, qrImg.height, { inversionAttempts: "attemptBoth" });
+        if (qScan && qScan.data) f.qr_data = qScan.data;
+      }
     }
   } catch (_) {}
 
@@ -1412,15 +1420,25 @@ async function extractExistingCard(cardFile) {
       : cropCanvas(frontCv, 0.068, 0.269, 0.312, 0.635);
     portraitImg = isolatePersonSubjectOnly(enhanceImageLuminosityForExtraction(rawPort) || rawPort);
   }
-  if (!qrImg) {
-    qrImg = backCv.height > backCv.width * 1.15
+    // Template Interchange dedicated scannable QR cropper on back/full card
+  const swapQrCandidate = refineScannableQrCrop(
+    backCv,
+    refineScannableQrCrop(bounded, qrImg || cropCanvas(backCv, 0.456, 0.058, 0.502, 0.805))
+  );
+  if (swapQrCandidate && swapQrCandidate.canvas) {
+    qrImg = swapQrCandidate.canvas;
+  } else if (!qrImg) {
+    const isTallBack = backCv.height > backCv.width * 1.15;
+    qrImg = isTallBack
       ? cropCanvas(backCv, 0.080, 0.115, 0.840, 0.450)
       : cropCanvas(backCv, 0.456, 0.058, 0.502, 0.805);
   }
 
   const f = { nationality: "Ethiopian", nationality_am: "ኢትዮጵያዊ" };
   try {
-    if (qrImg) {
+    if (swapQrCandidate && swapQrCandidate.data) {
+      f.qr_data = swapQrCandidate.data;
+    } else if (qrImg) {
       const qCtx = qrImg.getContext("2d");
       const qScan = jsQR(qCtx.getImageData(0, 0, qrImg.width, qrImg.height).data, qrImg.width, qrImg.height, { inversionAttempts: "attemptBoth" });
       if (qScan && qScan.data) f.qr_data = qScan.data;
@@ -2150,6 +2168,92 @@ function drawFaydaWordmark(c, x, y, w, h, bw) {
 }
 
 /* Crop person object cleanly without background (removes border & enclosed light/pastel background) */
+
+function refineScannableQrCrop(srcCanvas, fallbackCanvas) {
+  try {
+    if (!srcCanvas || !srcCanvas.width || !srcCanvas.height) return fallbackCanvas;
+    if (typeof jsQR !== "function") return fallbackCanvas;
+
+    const tryScanBox = (sx0, sy0, sw0, sh0, padFrac = 0.03) => {
+      const cx0 = Math.max(0, Math.floor(sx0 - sw0 * padFrac));
+      const cy0 = Math.max(0, Math.floor(sy0 - sh0 * padFrac));
+      const cw0 = Math.min(srcCanvas.width - cx0, Math.ceil(sw0 * (1 + padFrac * 2)));
+      const ch0 = Math.min(srcCanvas.height - cy0, Math.ceil(sh0 * (1 + padFrac * 2)));
+      if (cw0 < 24 || ch0 < 24) return null;
+
+      const c = document.createElement("canvas");
+      c.width = cw0;
+      c.height = ch0;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, cw0, ch0);
+      ctx.drawImage(srcCanvas, cx0, cy0, cw0, ch0, 0, 0, cw0, ch0);
+
+      const id = ctx.getImageData(0, 0, cw0, ch0);
+      const res = jsQR(id.data, cw0, ch0, { inversionAttempts: "attemptBoth" });
+      if (!res || !res.data || !res.location) return null;
+
+      const loc = res.location;
+      const xs = [loc.topLeftCorner.x, loc.topRightCorner.x, loc.bottomRightCorner.x, loc.bottomLeftCorner.x];
+      const ys = [loc.topLeftCorner.y, loc.topRightCorner.y, loc.bottomRightCorner.y, loc.bottomLeftCorner.y];
+      const minX = Math.max(0, Math.floor(Math.min.apply(null, xs)));
+      const maxX = Math.min(cw0, Math.ceil(Math.max.apply(null, xs)));
+      const minY = Math.max(0, Math.floor(Math.min.apply(null, ys)));
+      const maxY = Math.min(ch0, Math.ceil(Math.max.apply(null, ys)));
+      const side = Math.max(maxX - minX, maxY - minY);
+      if (side < 16) return null;
+
+      const quiet = Math.max(6, Math.round(side * 0.05));
+      const out = document.createElement("canvas");
+      out.width = side + quiet * 2;
+      out.height = side + quiet * 2;
+      const octx = out.getContext("2d");
+      octx.fillStyle = "#ffffff";
+      octx.fillRect(0, 0, out.width, out.height);
+      const midX = (minX + maxX) * 0.5;
+      const midY = (minY + maxY) * 0.5;
+      octx.drawImage(
+        c,
+        Math.round(midX - side * 0.5),
+        Math.round(midY - side * 0.5),
+        side,
+        side,
+        quiet,
+        quiet,
+        side,
+        side
+      );
+
+      // Clean high-contrast crispness for scannability
+      const oImg = octx.getImageData(0, 0, out.width, out.height);
+      const od = oImg.data;
+      for (let i = 0; i < od.length; i += 4) {
+        const lum = 0.299 * od[i] + 0.587 * od[i + 1] + 0.114 * od[i + 2];
+        const v = lum < 138 ? 0 : 255;
+        od[i] = od[i + 1] = od[i + 2] = v;
+        od[i + 3] = 255;
+      }
+      octx.putImageData(oImg, 0, 0);
+      return { canvas: out, data: res.data };
+    };
+
+    const W = srcCanvas.width, H = srcCanvas.height;
+    const candidates = [
+      [0, 0, W, H],
+      [W * 0.44, 0, W * 0.56, H],
+      [W * 0.48, 0.04 * H, W * 0.48, 0.84 * H],
+      [0.05 * W, 0.08 * H, 0.90 * W, 0.55 * H],
+      [0.15 * W, 0.45 * H, 0.35 * W, 0.28 * H]
+    ];
+    for (const [bx, by, bw, bh] of candidates) {
+      const hit = tryScanBox(bx, by, bw, bh, 0.02);
+      if (hit) return hit;
+    }
+  } catch (_) {}
+  return fallbackCanvas ? { canvas: fallbackCanvas, data: "" } : null;
+}
+window.refineScannableQrCrop = refineScannableQrCrop;
+
 function keyOutWhiteBg(img, keepWhite) {
   const c = document.createElement("canvas");
   c.width = img.width;
@@ -2161,26 +2265,70 @@ function keyOutWhiteBg(img, keepWhite) {
 
   const id = ctx.getImageData(0, 0, c.width, c.height);
   const d = id.data, w = c.width, h = c.height;
+  const nPx = w * h;
+  const bgMask = new Uint8Array(nPx);
+  const q = new Int32Array(nPx);
+  let head = 0, tail = 0;
 
-  for (let i = 0; i < w * h; i++) {
-    const p = i * 4;
-    if (d[p + 3] < 12) {
-      d[p + 3] = 0;
-      continue;
-    }
+  const isPersonPixel = (r, g, b, lum, sat, x, y) => {
+    if (d[pIndex(x, y) + 3] === 0) return false;
+    if (r > 48 && r >= g - 6 && r >= b + 4 && lum > 32) return true;
+    if (lum < 138 && (sat >= 5 || lum < 92)) return true;
+    if (sat >= 22 && lum < 235) return true;
+    if (y >= h * 0.56 && x >= w * 0.14 && x <= w * 0.86 && lum > 30) return true;
+    return false;
+  };
+  function pIndex(px, py) { return (py * w + px) * 4; }
+
+  const isBackdropCandidate = (idx) => {
+    const p = idx * 4;
+    if (d[p + 3] < 16) return true;
+    const x = idx % w, y = (idx / w) | 0;
     const r = d[p], g = d[p + 1], b = d[p + 2];
     const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
     const sat = maxC - minC;
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (isPersonPixel(r, g, b, lum, sat, x, y)) return false;
+    if (lum > 145 && sat < 68) return true;
+    if (lum > 125 && sat < 42) return true;
+    return false;
+  };
 
-    const isWarmSkin = (r > 52 && r < 210 && (r - g) >= 8 && (r - b) >= 14 && sat >= 18 && lum < 198);
-    const isColoredCloth = (sat >= 24 && lum < 228);
-    const isDarkHairOrDetail = (lum < 122 && (sat >= 6 || lum < 75));
-    const isSubject = isWarmSkin || isColoredCloth || isDarkHairOrDetail;
-
-    if ((!isSubject && lum > 155) || (lum > 198 && sat < 55)) {
-      d[p + 3] = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const onOuterEdge = (x < 4 || x >= w - 4 || y < 5 || y >= h - 2);
+      const onSideOrTopBg = ((x < w * 0.22 || x > w * 0.78) && y < h * 0.62) || (y < h * 0.16);
+      if (onOuterEdge || onSideOrTopBg) {
+        const idx = y * w + x;
+        if (!bgMask[idx] && isBackdropCandidate(idx)) {
+          bgMask[idx] = 1;
+          q[tail++] = idx;
+        }
+      }
     }
+  }
+
+  while (head < tail) {
+    const idx = q[head++];
+    const x = idx % w, y = (idx / w) | 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= h) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx;
+        if (nx < 0 || nx >= w) continue;
+        const nIdx = ny * w + nx;
+        if (!bgMask[nIdx] && isBackdropCandidate(nIdx)) {
+          bgMask[nIdx] = 1;
+          q[tail++] = nIdx;
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < nPx; i++) {
+    if (bgMask[i]) d[i * 4 + 3] = 0;
   }
 
   ctx.putImageData(id, 0, 0);
@@ -2342,40 +2490,79 @@ function isolatePersonSubjectOnly(portraitCanvas) {
 
     const img = ctx.getImageData(0, 0, w, h);
     const d = img.data;
-    const topTrim = Math.max(4, Math.round(h * 0.04));
+    const nPx = w * h;
+    const bgMask = new Uint8Array(nPx);
+    const q = new Int32Array(nPx);
+    let head = 0, tail = 0;
 
+    // Identify true person pixels (skin, hair/headwear, or clothing) so highlights inside the face stay solid
+    const isPersonPixel = (r, g, b, lum, sat, x, y) => {
+      if (r > 48 && r >= g - 6 && r >= b + 4 && lum > 32) return true; // Skin tones & warm highlights
+      if (lum < 138 && (sat >= 5 || lum < 92)) return true; // Hair, eyebrows, beard, dark clothing
+      if (sat >= 22 && lum < 235) return true; // Colored clothing / fabric
+      // Lower torso/shirt/shoulder region
+      if (y >= h * 0.56 && x >= w * 0.14 && x <= w * 0.86 && lum > 30) return true;
+      return false;
+    };
+
+    const isBackdropCandidate = (idx) => {
+      const p = idx * 4;
+      if (d[p + 3] < 16) return true;
+      const x = idx % w, y = (idx / w) | 0;
+      const r = d[p], g = d[p + 1], b = d[p + 2];
+      const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
+      const sat = maxC - minC;
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      if (isPersonPixel(r, g, b, lum, sat, x, y)) return false;
+      // White, pale grey, off-white, or light pastel card background
+      if (lum > 145 && sat < 68) return true;
+      if (lum > 125 && sat < 42) return true;
+      return false;
+    };
+
+    // Seed flood-fill from outer border & side/top backdrop margins to remove left/right/top background cleanly
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
-        const p = (y * w + x) * 4;
-        if (y < topTrim || y >= h - 2 || x < 2 || x >= w - 2) {
-          d[p + 3] = 0;
-          continue;
-        }
-        const r = d[p], g = d[p + 1], b = d[p + 2];
-        const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
-        const sat = maxC - minC;
-        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-
-        // Genuine subject pixels: true skin tones (not washed-out white/pale background), dark hair/brows/beard, or colored clothing
-        const isWarmSkin = (r > 52 && r < 210 && (r - g) >= 8 && (r - b) >= 14 && sat >= 18 && lum < 198);
-        const isColoredCloth = (sat >= 24 && lum < 228);
-        const isDarkHairOrDetail = (lum < 122 && (sat >= 6 || lum < 75));
-        const isSubject = isWarmSkin || isColoredCloth || isDarkHairOrDetail;
-
-        // Strip white, off-white, and bright/pale background pixels beside cheeks, ears, hair, and shoulders
-        const isBrightOrWhiteBg = (!isSubject && lum > 155) || (lum > 198 && sat < 55);
-        if (isBrightOrWhiteBg) {
-          d[p + 3] = 0;
-        } else if (isSubject && d[p + 3] > 0) {
-          const boost = 1.06;
-          const mid = 128;
-          d[p] = Math.max(0, Math.min(255, Math.round((r - mid) * boost + mid)));
-          d[p + 1] = Math.max(0, Math.min(255, Math.round((g - mid) * boost + mid)));
-          d[p + 2] = Math.max(0, Math.min(255, Math.round((b - mid) * boost + mid)));
-          d[p + 3] = 255;
+        const onOuterEdge = (x < 4 || x >= w - 4 || y < 5 || y >= h - 2);
+        const onSideOrTopBg = ((x < w * 0.22 || x > w * 0.78) && y < h * 0.62) || (y < h * 0.16);
+        if (onOuterEdge || onSideOrTopBg) {
+          const idx = y * w + x;
+          if (!bgMask[idx] && isBackdropCandidate(idx)) {
+            bgMask[idx] = 1;
+            q[tail++] = idx;
+          }
         }
       }
     }
+
+    while (head < tail) {
+      const idx = q[head++];
+      const x = idx % w, y = (idx / w) | 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= h) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = x + dx;
+          if (nx < 0 || nx >= w) continue;
+          const nIdx = ny * w + nx;
+          if (!bgMask[nIdx] && isBackdropCandidate(nIdx)) {
+            bgMask[nIdx] = 1;
+            q[tail++] = nIdx;
+          }
+        }
+      }
+    }
+
+    for (let i = 0; i < nPx; i++) {
+      const p = i * 4;
+      if (bgMask[i]) {
+        d[p + 3] = 0;
+      } else if (d[p + 3] > 0) {
+        d[p + 3] = 255;
+      }
+    }
+
     ctx.putImageData(img, 0, 0);
     return cv;
   } catch (_) {}
@@ -2658,13 +2845,16 @@ async function render(rawF, bw) {
 
   txb("አድራሻ | Address", 55, 224, 21, lc, "800", "left", 380);
   let y = 256;
+  const cleanAddrStr = (s) => String(s || "").replace(/[!:;~^*]+$/g, "").trim();
   [["region_am", "region"], ["zone_am", "zone"], ["woreda_am", "woreda"]].forEach(([a, e], idx) => {
-    if (v(a)) {
-      txb(v(a), 55, y, 25.5, INK, "800", "left", 380);
+    const amLine = cleanAddrStr(v(a));
+    if (amLine) {
+      txb(amLine, 55, y, 25.5, INK, "800", "left", 380);
       y += 27;
     }
-    if (v(e)) {
-      txb(v(e), 55, y, 25.5, INK, "800", "left", 380);
+    const enLine = cleanAddrStr(v(e));
+    if (enLine) {
+      txb(enLine, 55, y, 25.5, INK, "800", "left", 380);
       y += (idx < 2 ? 44 : 34);
     }
   });
