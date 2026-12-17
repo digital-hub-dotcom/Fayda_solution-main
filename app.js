@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "243",
+    version: "244",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v243", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v244", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1790,7 +1790,7 @@ function drawGuillocheBg(c, isBack) {
         // Softly patch using a clean horizontal strip just below the header emblem zone (y ~ 125..155)
         const srcY = Math.min(CH - mh - 4, Math.max(0, Math.floor(sy(128))));
         c.globalAlpha = 0.92;
-        c.drawImage(c, mx0, srcY, mw, Math.min(mh, CH - srcY), mx0, my0, mw, mh);
+        c.drawImage(c.canvas, mx0, srcY, mw, Math.min(mh, CH - srcY), mx0, my0, mw, mh);
         const softGrad = c.createLinearGradient(mx0, my0, mx0 + mw, my0 + mh);
         softGrad.addColorStop(0, pal[1]);
         softGrad.addColorStop(1, pal[2]);
