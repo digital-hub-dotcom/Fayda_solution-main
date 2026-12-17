@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "250",
+    version: "251",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v250", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v251", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2573,7 +2573,7 @@ async function render(rawF, bw) {
   }
   // Draw HD circular National ID logo (transparent outer edge) & text-only bilingual label
   // directly on the active template background (works cleanly across all 12 templates)
-  drawNationalIdBadge(cf, sx(764), sy(58), sx(38));
+  drawNationalIdBadge(cf, sx(774), sy(58), sx(38));
   txf("ብሔራዊ መታወቂያ", 884, 50, 17.5, "#0b4f64", "700", "center", 166);
   txf("National ID", 884, 76, 21.5, "#0b4f64", "700", "center", 166);
   cf.restore();
