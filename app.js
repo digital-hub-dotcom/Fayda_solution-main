@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "264",
+    version: "267",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v264", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v267", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2275,14 +2275,13 @@ function keyOutWhiteBg(img, keepWhite) {
   const q = new Int32Array(nPx);
   let head = 0, tail = 0;
 
-  const topCut = Math.max(6, Math.round(h * 0.13));
+  const cornerLum = 0.299 * d[0] + 0.587 * d[1] + 0.114 * d[2];
 
-  const isCoreSubject = (r, g, b, lum, sat, x, y) => {
-    if (y < topCut) return false;
-    if (r > 45 && r >= g - 8 && r >= b + 2 && lum > 35 && lum < 238) return true;
+  const isPersonPixel = (r, g, b, lum, sat, x, y) => {
+    if (r > 48 && r >= g - 6 && r >= b + 4 && sat >= 12 && lum < 228) return true;
     if (lum < 142 && (sat >= 4 || lum < 105)) return true;
-    if (sat >= 16 && lum < 235) return true;
-    if (y >= h * 0.54 && x >= w * 0.12 && x <= w * 0.88 && lum >= 110 && sat < 55) return true;
+    if (sat >= 16 && lum < 225) return true;
+    if (y >= h * 0.55 && Math.abs(x - w * 0.5) < w * 0.34 && lum >= 105 && lum < 212 && sat < 35) return true;
     return false;
   };
 
@@ -2290,20 +2289,23 @@ function keyOutWhiteBg(img, keepWhite) {
     const p = idx * 4;
     if (d[p + 3] < 16) return true;
     const x = idx % w, y = (idx / w) | 0;
-    if (y < topCut) return true;
     const r = d[p], g = d[p + 1], b = d[p + 2];
     const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
     const sat = maxC - minC;
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    if (isCoreSubject(r, g, b, lum, sat, x, y)) return false;
-    if (lum > 152 && sat < 64) return true;
-    if (lum > 130 && sat < 36) return true;
+    if (isPersonPixel(r, g, b, lum, sat, x, y)) return false;
+    if (lum >= 212 && sat < 32) return true;
+    if (lum > 158 && sat < 26) return true;
+    if (cornerLum > 220 && lum > 185 && sat < 42) return true;
     return false;
   };
 
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      if (x < 4 || x >= w - 4 || y < topCut + 2 || y >= h - 2) {
+      const nearEdge = (x < 3 || x >= w - 3 || y < 3 || y >= h - 2);
+      const insideFrameSeed = ((x === 14 || x === w - 15 || y === 14 || y === h - 15) &&
+        (0.299 * d[(y * w + x) * 4] + 0.587 * d[(y * w + x) * 4 + 1] + 0.114 * d[(y * w + x) * 4 + 2]) > 205);
+      if (nearEdge || insideFrameSeed) {
         const idx = y * w + x;
         if (!bgMask[idx] && isBgPixel(idx)) {
           bgMask[idx] = 1;
@@ -2333,8 +2335,7 @@ function keyOutWhiteBg(img, keepWhite) {
   }
 
   for (let i = 0; i < nPx; i++) {
-    const y = (i / w) | 0;
-    if (y < topCut || bgMask[i]) d[i * 4 + 3] = 0;
+    if (bgMask[i]) d[i * 4 + 3] = 0;
   }
 
   ctx.putImageData(id, 0, 0);
@@ -2344,24 +2345,25 @@ function keyOutWhiteBg(img, keepWhite) {
 function drawPortrait(c, img, x, y, w, h, bw, keepWhite) {
   if (!img) return;
   const clean = keyOutWhiteBg(img, keepWhite);
-  const tr = h / w;
-  let sx0 = 0, sy0 = 0, sw = clean.width, sh = clean.height;
-  if (sh / sw > tr) {
-    const nh = sw * tr;
-    // Anchor crop near the bottom so full shoulders & shirt under the collar are always shown
-    sy0 = Math.max(0, sh - nh);
-    sh = nh;
-  } else {
-    const nw = sh / tr;
-    sx0 += (sw - nw) / 2;
-    sw = nw;
-  }
+  const iw = clean.width, ih = clean.height;
+  if (!iw || !ih) return;
+
   c.save();
   if (keepWhite) { c.fillStyle = "#fff"; c.fillRect(x, y, w, h); }
   c.filter = (bw || window._bwProfile)
     ? "grayscale(1) brightness(1.12) contrast(1.18)"
     : "brightness(1.14) contrast(1.10) saturate(1.18)";
-  c.drawImage(clean, sx0, sy0, sw, sh, x, y, w, h);
+
+  // Fit full vertical span (top hair through shoulders) inside slot with headroom & shoulder room
+  const topPad = Math.round(h * 0.02);
+  const availH = Math.max(1, h - topPad);
+  const scale = Math.min(w / iw, availH / ih);
+  const drawW = iw * scale;
+  const drawH = ih * scale;
+  const drawX = x + (w - drawW) * 0.5;
+  const drawY = y + topPad + (availH - drawH) * 0.55;
+
+  c.drawImage(clean, 0, 0, iw, ih, drawX, drawY, drawW, drawH);
   c.restore();
 }
 
@@ -2510,19 +2512,18 @@ function isolatePersonSubjectOnly(portraitCanvas) {
     const q = new Int32Array(nPx);
     let head = 0, tail = 0;
 
-    // Trim top header strip above hair so no pale/white band sits above the head
-    const topCut = Math.max(6, Math.round(h * 0.13));
+    // Sample top-corner / border white reference so pure white studio background is stripped completely
+    const cornerLum = 0.299 * d[0] + 0.587 * d[1] + 0.114 * d[2];
 
-    const isCoreSubject = (r, g, b, lum, sat, x, y) => {
-      if (y < topCut) return false;
-      // Skin tones (warm & neutral-warm skin across lighting conditions)
-      if (r > 45 && r >= g - 8 && r >= b + 2 && lum > 35 && lum < 238) return true;
-      // Hair, eyebrows, beard, dark outlines/trim
+    const isPersonPixel = (r, g, b, lum, sat, x, y) => {
+      // Warm skin tones (distinct from white/pale background)
+      if (r > 48 && r >= g - 6 && r >= b + 4 && sat >= 12 && lum < 228) return true;
+      // Hair, eyebrows, beard, dark collar/trim
       if (lum < 142 && (sat >= 4 || lum < 105)) return true;
       // Colored clothing / fabric
-      if (sat >= 16 && lum < 235) return true;
-      // White / light-colored collared shirt & shoulders in lower portrait
-      if (y >= h * 0.54 && x >= w * 0.12 && x <= w * 0.88 && lum >= 110 && sat < 55) return true;
+      if (sat >= 16 && lum < 225) return true;
+      // Light-grey/tinted shirt in lower portrait (distinct from pure white studio background)
+      if (y >= h * 0.55 && Math.abs(x - w * 0.5) < w * 0.34 && lum >= 105 && lum < 212 && sat < 35) return true;
       return false;
     };
 
@@ -2530,21 +2531,25 @@ function isolatePersonSubjectOnly(portraitCanvas) {
       const p = idx * 4;
       if (d[p + 3] < 16) return true;
       const x = idx % w, y = (idx / w) | 0;
-      if (y < topCut) return true;
       const r = d[p], g = d[p + 1], b = d[p + 2];
       const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
       const sat = maxC - minC;
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-      if (isCoreSubject(r, g, b, lum, sat, x, y)) return false;
-      // Clear white, off-white, and light/pale card background outside core subject
-      if (lum > 152 && sat < 64) return true;
-      if (lum > 130 && sat < 36) return true;
+      if (isPersonPixel(r, g, b, lum, sat, x, y)) return false;
+      // Pure white & near-white studio background around head, neck, collar, and shoulders
+      if (lum >= 212 && sat < 32) return true;
+      if (lum > 158 && sat < 26) return true;
+      if (cornerLum > 220 && lum > 185 && sat < 42) return true;
       return false;
     };
 
+    // Seed flood-fill from outer edges AND slightly inside any thin border frame
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
-        if (x < 4 || x >= w - 4 || y < topCut + 2 || y >= h - 2) {
+        const nearEdge = (x < 3 || x >= w - 3 || y < 3 || y >= h - 2);
+        const insideFrameSeed = ((x === 14 || x === w - 15 || y === 14 || y === h - 15) &&
+          (0.299 * d[(y * w + x) * 4] + 0.587 * d[(y * w + x) * 4 + 1] + 0.114 * d[(y * w + x) * 4 + 2]) > 205);
+        if (nearEdge || insideFrameSeed) {
           const idx = y * w + x;
           if (!bgMask[idx] && isBgPixel(idx)) {
             bgMask[idx] = 1;
@@ -2575,8 +2580,7 @@ function isolatePersonSubjectOnly(portraitCanvas) {
 
     for (let i = 0; i < nPx; i++) {
       const p = i * 4;
-      const y = (i / w) | 0;
-      if (y < topCut || bgMask[i]) {
+      if (bgMask[i]) {
         d[p + 3] = 0;
       } else if (d[p + 3] > 0) {
         d[p + 3] = 255;
