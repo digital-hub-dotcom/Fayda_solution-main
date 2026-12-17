@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "218",
+    version: "224",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v218", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v224", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1391,10 +1391,81 @@ async function extractScreenshots(list) {
 }
 
 async function extractExistingCard(cardFile) {
-  ov("Converting template image to PDF & extracting…", 22);
-  const asPdf = await wrapImageAsPdfFile(cardFile, (cardFile && cardFile.name ? cardFile.name.replace(/\.[^.]+$/, "") : "template_card") + ".pdf");
-  const extracted = await extractFastPDF(asPdf);
-  return mapExactFaydaFields(extracted, {});
+  ov("Enhancing image luminosity & extracting fields…", 22);
+  const rawImg = (cardFile && typeof cardFile.arrayBuffer === "function")
+    ? await loadImg(cardFile)
+    : (typeof cardFile === "string" ? await loadDataImg(cardFile) : cardFile);
+  if (!rawImg) throw new Error("Could not load image file");
+
+  const lumCanvas = enhanceImageLuminosityForExtraction(rawImg) || rawImg;
+  const bounded = autoCropCardBoundaryByEdge(lumCanvas) || lumCanvas;
+  const bW = bounded.naturalWidth || bounded.width || 1000;
+  const bH = bounded.naturalHeight || bounded.height || 624;
+
+  const isWidePair = bW > bH * 1.4;
+  const frontCv = isWidePair ? cropCanvas(bounded, 0.0, 0.0, 0.48, 1.0) : bounded;
+  const backCv  = isWidePair ? cropCanvas(bounded, 0.52, 0.0, 0.48, 1.0) : bounded;
+
+  if (!portraitImg) {
+    const rawPort = frontCv.height > frontCv.width * 1.15
+      ? cropCanvas(frontCv, 0.24, 0.145, 0.52, 0.355)
+      : cropCanvas(frontCv, 0.068, 0.269, 0.312, 0.635);
+    portraitImg = isolatePersonSubjectOnly(enhanceImageLuminosityForExtraction(rawPort) || rawPort);
+  }
+  if (!qrImg) {
+    qrImg = backCv.height > backCv.width * 1.15
+      ? cropCanvas(backCv, 0.080, 0.115, 0.840, 0.450)
+      : cropCanvas(backCv, 0.456, 0.058, 0.502, 0.805);
+  }
+
+  const f = { nationality: "Ethiopian" };
+  try {
+    if (qrImg) {
+      const qCtx = qrImg.getContext("2d");
+      const qScan = jsQR(qCtx.getImageData(0, 0, qrImg.width, qrImg.height).data, qrImg.width, qrImg.height, { inversionAttempts: "attemptBoth" });
+      if (qScan && qScan.data) f.qr_data = qScan.data;
+    }
+  } catch (_) {}
+
+  try {
+    if (!amhWorker) amhWorker = await Tesseract.createWorker("amh+eng");
+    if (!engWorker) engWorker = await Tesseract.createWorker("eng");
+    const [rAmh, rEng] = await Promise.all([
+      amhWorker.recognize(bounded),
+      engWorker.recognize(bounded)
+    ]);
+    const fullTxt = [
+      (rAmh && rAmh.data && rAmh.data.text) || "",
+      (rEng && rEng.data && rEng.data.text) || ""
+    ].join("\n");
+
+    const lines = fullTxt.split(/\r?\n/).map(s => cleanFieldVal(s.trim())).filter(Boolean);
+    const amCandidates = lines.filter(s => /[\u1200-\u137F]{2,}/.test(s) && !/የኢትዮጵያ|ዲጂታል|መታወቂያ|ካርድ|ብሔራዊ|ስልክ|ዜግነት|አድራሻ|የትውልድ|የሚያበቃበት|ቀን|ወንድ|ሴት|ክልል|ወረዳ/.test(s));
+    const enCandidates = lines.filter(s => /^[A-Za-z][A-Za-z .'-]{2,}$/.test(s) && !/Ethiopian Digital ID Card|National ID|Full Name|Date of Birth|Date of Expiry|Date of Issue|Phone Number|Self Declared|Address|Male|Female|Oromia|Ethiopian/i.test(s));
+
+    if (amCandidates[0]) f.full_name_am = amCandidates[0];
+    if (enCandidates[0]) f.full_name_en = enCandidates[0];
+
+    const fanM = fullTxt.replace(/(\d)[ -](?=\d)/g, "$1").match(/\b(\d{16})\b/);
+    if (fanM && !/^0{16}$/.test(fanM[1])) f.fan_number = fanM[1];
+
+    const phM = fullTxt.match(/\b((?:\+?251|0)[79]\d{8})\b/);
+    if (phM) f.phone_number = phM[1].startsWith("+251") ? ("0" + phM[1].slice(4)) : phM[1];
+
+    const finM = fullTxt.replace(/[^\d\s]/g, " ").match(/\b(\d{4})\s*(\d{4})\s*(\d{4})\b/);
+    if (finM) f.id_number = `${finM[1]} ${finM[2]} ${finM[3]}`;
+
+    const snM = fullTxt.match(/\bSN\s*[:\-]?\s*(\d{7,10})\b/i);
+    if (snM) f.serial_number = snM[1];
+
+    if (/ሴት|\bfemale\b/i.test(fullTxt)) { f.sex = "Female"; f.sex_am = "ሴት"; }
+    else if (/ወንድ|\bmale\b/i.test(fullTxt)) { f.sex = "Male"; f.sex_am = "ወንድ"; }
+
+    const stagedBuf = categorizeAndStageFieldsToJson(f, fullTxt, (window.TPL && window.TPL.id) || 1);
+    return mapExactFaydaFields(stagedBuf.stagedFields || f, {});
+  } catch (_) {
+    return mapExactFaydaFields(f, {});
+  }
 }
 
 async function run() {
@@ -2014,98 +2085,82 @@ function keyOutWhiteBg(img, keepWhite) {
   c.width = img.width;
   c.height = img.height;
   const ctx = c.getContext("2d");
+  applyHighQualitySmoothing(ctx);
   ctx.drawImage(img, 0, 0);
   if (keepWhite) return c;
 
   const id = ctx.getImageData(0, 0, c.width, c.height);
   const d = id.data, w = c.width, h = c.height;
-  // Clear top edge border rows so stray lines above the person's head never appear
-  const topTrimH = Math.max(8, Math.round(h * 0.065));
-  for (let ty = 0; ty < topTrimH; ty++) {
-    for (let tx = 0; tx < w; tx++) {
-      d[(ty * w + tx) * 4 + 3] = 0;
-    }
-  }
   const nPx = w * h;
   const vis = new Uint8Array(nPx);
   const q = new Int32Array(nPx);
   let head = 0, tail = 0;
 
-  // Sample background from top/left/right upper border (above shoulders) to get true studio backdrop RGB
+  // Sample outer edge pixels along top/left/right border to detect the backdrop color
   const samples = [];
   const sampleAt = (x, y) => {
     if (x < 0 || x >= w || y < 0 || y >= h) return;
     const p = (y * w + x) * 4;
     if (d[p + 3] > 200) samples.push([d[p], d[p + 1], d[p + 2]]);
   };
-  for (let x = 2; x < w - 2; x++) {
+  for (let x = 1; x < w - 1; x++) {
+    sampleAt(x, 1);
     sampleAt(x, 2);
-    sampleAt(x, 3);
-    sampleAt(x, 4);
   }
-  for (let y = 2; y < Math.floor(h * 0.62); y++) {
+  for (let y = 1; y < Math.floor(h * 0.65); y++) {
+    sampleAt(1, y);
     sampleAt(2, y);
-    sampleAt(3, y);
+    sampleAt(w - 2, y);
     sampleAt(w - 3, y);
-    sampleAt(w - 4, y);
   }
   samples.sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2]));
-  const mid = samples.length ? samples[Math.floor(samples.length * 0.5)] : [235, 238, 236];
+  const mid = samples.length ? samples[Math.floor(samples.length * 0.5)] : [236, 239, 237];
   const bgR = mid[0], bgG = mid[1], bgB = mid[2];
 
-  const isSkinTone = (r, g, b) => {
-    // Protect warm Ethiopian skin tones and rich clothing/shirt colors (e.g., red/maroon/navy/brown)
-    if (r > 75 && r > g + 10 && r > b + 18 && (r - b) > 22 && g >= b - 4) return true;
-    if (r > g + 35 && r > b + 35) return true;
-    if (b > r + 35 && b > g + 20) return true;
+  // Protect the person (skin, hair/hijab, eyes/brows) AND whatever clothing they wear (white/light/dark/patterned shirts)
+  const isPersonOrClothing = (r, g, b, lum) => {
+    // Warm skin tones
+    if (r > 65 && r > g + 6 && r > b + 12) return true;
+    // Colored / patterned clothing or dark hair/shirt details
+    const sat = Math.max(r, g, b) - Math.min(r, g, b);
+    if (sat > 24 && lum < 225) return true;
     return false;
   };
 
-  const isBgPixel = idx => {
+  // Only treat pixels connected to the outer card backdrop as background (never erase interior clothing)
+  const isBorderBgPixel = (idx) => {
     const p = idx * 4;
     if (d[p + 3] < 16) return true;
     const r = d[p], g = d[p + 1], b = d[p + 2];
-    if (isSkinTone(r, g, b)) return false;
-    const max = Math.max(r, g, b), min = Math.min(r, g, b);
-    const sat = max - min;
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (isPersonOrClothing(r, g, b, lum)) return false;
+    const sat = Math.max(r, g, b) - Math.min(r, g, b);
     const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
-    // Pure white / near-white backdrop
-    if (lum > 204 && sat < 48) return true;
-    // Studio grey / light-blue / mint / beige backdrop matching border sample
-    if (distBg < 64 && lum > 112 && sat < 64) return true;
-    // Uniform neutral light-grey or pale pastel studio wall
-    if (lum > 144 && sat < 34 && distBg < 76) return true;
-    // Residual greenish/mint guilloche tint around portrait edges
-    if (g > r + 4 && g >= b && lum > 135 && sat < 68) return true;
+    if (distBg < 54 && sat < 52) return true;
+    if (lum > 228 && sat < 24 && distBg < 48) return true;
     return false;
   };
 
-  // Clear 2px outer crop frame first so thin border artifacts never block flood-fill
+  // Seed flood-fill from outer border edges (top, left, right, bottom)
   for (let x = 0; x < w; x++) {
-    for (const y of [0, 1, h - 2, h - 1]) {
-      if (y >= 0 && y < h) {
-        const idx = y * w + x;
+    for (const y of [0, 1, h - 1]) {
+      const idx = y * w + x;
+      if (!vis[idx] && isBorderBgPixel(idx)) {
         vis[idx] = 1;
-        d[idx * 4 + 3] = 0;
         q[tail++] = idx;
       }
     }
   }
   for (let y = 0; y < h; y++) {
-    for (const x of [0, 1, w - 2, w - 1]) {
-      if (x >= 0 && x < w) {
-        const idx = y * w + x;
-        if (!vis[idx]) {
-          vis[idx] = 1;
-          d[idx * 4 + 3] = 0;
-          q[tail++] = idx;
-        }
+    for (const x of [0, 1, w - 1]) {
+      const idx = y * w + x;
+      if (!vis[idx] && isBorderBgPixel(idx)) {
+        vis[idx] = 1;
+        q[tail++] = idx;
       }
     }
   }
 
-  // 8-connected flood-fill from outer border inward
   while (head < tail) {
     const idx = q[head++];
     d[idx * 4 + 3] = 0;
@@ -2118,7 +2173,7 @@ function keyOutWhiteBg(img, keepWhite) {
         const nx = x + dx;
         if (nx < 0 || nx >= w) continue;
         const nIdx = ny * w + nx;
-        if (!vis[nIdx] && isBgPixel(nIdx)) {
+        if (!vis[nIdx] && isBorderBgPixel(nIdx)) {
           vis[nIdx] = 1;
           q[tail++] = nIdx;
         }
@@ -2126,27 +2181,9 @@ function keyOutWhiteBg(img, keepWhite) {
     }
   }
 
-  // Clear enclosed bright/neutral pockets (e.g., between neck, collar, and hair)
-  for (let i = 0; i < nPx; i++) {
-    if (!vis[i]) {
-      const p = i * 4;
-      const r = d[p], g = d[p + 1], b = d[p + 2];
-      if (!isSkinTone(r, g, b)) {
-        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        const sat = Math.max(r, g, b) - Math.min(r, g, b);
-        const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
-        if ((lum > 220 && sat < 26) || (distBg < 36 && lum > 160 && sat < 26)) {
-          d[p + 3] = 0;
-          vis[i] = 1;
-        }
-      }
-    }
-  }
-
-  // 2-pass anti-aliased edge feathering & background color decontamination
+  // Gentle edge alpha smoothing while keeping the person & their clothes crisp and solid
   const alphaCopy = new Uint8ClampedArray(nPx);
   for (let i = 0; i < nPx; i++) alphaCopy[i] = d[i * 4 + 3];
-
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const idx = y * w + x;
@@ -2159,10 +2196,7 @@ function keyOutWhiteBg(img, keepWhite) {
         }
       }
       if (emptyNeighbors > 0) {
-        const p = idx * 4;
-        const distBg = Math.hypot(d[p] - bgR, d[p + 1] - bgG, d[p + 2] - bgB);
-        const keepRatio = Math.min(1, Math.max(0.15, (distBg / 65) * (1 - emptyNeighbors * 0.08)));
-        d[p + 3] = Math.round(alphaCopy[idx] * keepRatio);
+        d[idx * 4 + 3] = Math.max(195, Math.round(alphaCopy[idx] * (1 - emptyNeighbors * 0.03)));
       }
     }
   }
@@ -2197,6 +2231,42 @@ function applyHighQualitySmoothing(ctx) {
 
 
 /* ---------- Fixed-Boundary Auto-Cropper for Screenshots & Templates ---------- */
+
+/* ---------- Direct Image Luminosity & Clarity Enhancer (No PDF Conversion) ---------- */
+function enhanceImageLuminosityForExtraction(srcImgOrCanvas) {
+  if (!srcImgOrCanvas) return null;
+  const iw = srcImgOrCanvas.naturalWidth || srcImgOrCanvas.width;
+  const ih = srcImgOrCanvas.naturalHeight || srcImgOrCanvas.height;
+  if (!iw || !ih) return null;
+
+  const cv = document.createElement("canvas");
+  cv.width = iw;
+  cv.height = ih;
+  const ctx = cv.getContext("2d");
+  applyHighQualitySmoothing(ctx);
+  ctx.drawImage(srcImgOrCanvas, 0, 0, iw, ih);
+
+  try {
+    const imgData = ctx.getImageData(0, 0, iw, ih);
+    const d = imgData.data;
+    // Boost luminosity & local contrast so text, numbers, QR, and portrait details are crisp and clear
+    const lumaLift = 14;
+    const contrast = 1.16;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i], g = d[i + 1], b = d[i + 2];
+      // Keep dark ink/text/QR dark & sharp while lifting light/mid luminosity cleanly
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      const lift = lum > 110 ? lumaLift : Math.round(lumaLift * 0.45);
+      d[i]     = Math.max(0, Math.min(255, Math.round(((r - 128) * contrast) + 128 + lift)));
+      d[i + 1] = Math.max(0, Math.min(255, Math.round(((g - 128) * contrast) + 128 + lift)));
+      d[i + 2] = Math.max(0, Math.min(255, Math.round(((b - 128) * contrast) + 128 + lift)));
+    }
+    ctx.putImageData(imgData, 0, 0);
+  } catch (_) {}
+  return cv;
+}
+window.enhanceImageLuminosityForExtraction = enhanceImageLuminosityForExtraction;
+
 function autoCropCardBoundaryByEdge(imgOrCanvas) {
   if (!imgOrCanvas) return null;
   const iw = imgOrCanvas.naturalWidth || imgOrCanvas.width;
@@ -2450,9 +2520,7 @@ async function render(rawF, bw) {
   setCtxFilter(cf, getTplFilter());
   drawGuillocheBg(cf, false);
   if (imgFlag) cf.drawImage(imgFlag, sx(62), sy(20), sx(144), sy(78));
-  drawNationalIdBadge(cf, sx(764), sy(58), sx(38));
-  txf("ብሔራዊ መታወቂያ", 872, 48, 17, "#0b4f64", "700", "center", 160);
-  txf("National ID", 872, 74, 21, "#0b4f64", "700", "center", 160);
+  /* Duplicate National ID header badge removed for clean template output */
   cf.restore();
 
   /* Header text */
