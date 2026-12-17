@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "251",
+    version: "252",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v251", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v252", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2175,27 +2175,29 @@ function keyOutWhiteBg(img, keepWhite) {
   };
   for (let x = 1; x < w - 1; x++) {
     sampleAt(x, 2);
-    sampleAt(x, 5);
+    sampleAt(x, 4);
   }
-  for (let y = 1; y < Math.floor(h * 0.80); y++) {
+  for (let y = 1; y < Math.floor(h * 0.65); y++) {
     sampleAt(2, y);
-    sampleAt(6, y);
+    sampleAt(5, y);
     sampleAt(w - 3, y);
-    sampleAt(w - 7, y);
+    sampleAt(w - 6, y);
   }
   samples.sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2]));
-  const mid = samples.length ? samples[Math.floor(samples.length * 0.5)] : [215, 224, 219];
+  const mid = samples.length ? samples[Math.floor(samples.length * 0.5)] : [225, 232, 228];
   const bgR = mid[0], bgG = mid[1], bgB = mid[2];
 
-  // Protect the entire central oval (head, face, forehead highlights, neck, collar) so bright facial skin highlights are never erased
-  const isProtectedFaceOrBody = (r, g, b, lum, x, y) => {
-    const nx = (x - w * 0.5) / (w * 0.30);
-    const ny = (y - h * 0.44) / (h * 0.34);
-    if (nx * nx + ny * ny <= 1.0) return true; // Inside central head/face oval
-    if (r > 55 && r > g + 4 && r > b + 8) return true; // Warm skin tones
-    if (lum < 115) return true; // Dark hair, eyebrows, beard, dark shirt
+  // Protect head, face, neck, collar, and shirt/shoulders so light-colored clothing is never erased
+  const isProtectedSubject = (r, g, b, lum, x, y) => {
+    const nx = (x - w * 0.5) / (w * 0.34);
+    const ny = (y - h * 0.44) / (h * 0.36);
+    if (nx * nx + ny * ny <= 1.05) return true; // Head & face region
+    // Collar, shirt & shoulders in the lower portion of the portrait
+    if (y >= h * 0.55 && x >= w * 0.10 && x <= w * 0.90 && lum > 35) return true;
+    if (r > 55 && r > g + 4 && r > b + 8) return true; // Skin tones
+    if (lum < 120) return true; // Hair, eyebrows, dark details
     const sat = Math.max(r, g, b) - Math.min(r, g, b);
-    if (sat > 44 && lum < 210) return true; // Colored clothing
+    if (sat > 36 && lum < 220) return true; // Colored clothing / fabric texture
     return false;
   };
 
@@ -2205,18 +2207,17 @@ function keyOutWhiteBg(img, keepWhite) {
     const x = idx % w, y = (idx / w) | 0;
     const r = d[p], g = d[p + 1], b = d[p + 2];
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    if (isProtectedFaceOrBody(r, g, b, lum, x, y)) return false;
+    if (isProtectedSubject(r, g, b, lum, x, y)) return false;
     const sat = Math.max(r, g, b) - Math.min(r, g, b);
     const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
-    // High-intensity backdrop removal outside the face oval
-    if (distBg < 110 && lum > 85 && sat < 92) return true;
-    if (lum > 125 && sat < 72) return true;
+    if (distBg < 85 && lum > 155 && sat < 55) return true;
+    if (lum > 205 && sat < 35) return true;
     return false;
   };
 
-  // Seed flood-fill from left, right, top, and bottom outer bands
-  const sideBand = Math.max(10, Math.round(w * 0.11));
-  const topBand = Math.max(8, Math.round(h * 0.08));
+  // Seed flood-fill from outer border bands
+  const sideBand = Math.max(6, Math.round(w * 0.08));
+  const topBand = Math.max(6, Math.round(h * 0.07));
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       if (x < sideBand || x >= w - sideBand || y < topBand || y >= h - 2) {
