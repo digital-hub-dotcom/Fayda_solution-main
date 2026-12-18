@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "272",
+    version: "275",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v272", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v275", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2515,12 +2515,12 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
     for (let i = 0; i < w * h; i++) {
       // MediaPipe mask stores probability in R channel [0..255]
       const prob = mData[i * 4] / 255;
-      if (prob < 0.36) {
+      if (prob < 0.22) {
         od[i * 4 + 3] = 0;
-      } else if (prob > 0.68) {
+      } else if (prob > 0.52) {
         od[i * 4 + 3] = 255;
       } else {
-        const smoothAlpha = Math.round(((prob - 0.36) / (0.68 - 0.36)) * 255);
+        const smoothAlpha = Math.round(((prob - 0.22) / (0.52 - 0.22)) * 255);
         od[i * 4 + 3] = Math.max(0, Math.min(255, smoothAlpha));
       }
     }
@@ -2548,14 +2548,13 @@ function runPrecisionPersonCutout(srcCanvas, keepWhite) {
     const d = img.data;
     const nPx = w * h;
 
-    // Precompute grayscale luminance buffer for edge-gradient & local-texture checks
     const lumBuf = new Float32Array(nPx);
     for (let i = 0; i < nPx; i++) {
       const p = i * 4;
       lumBuf[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
     }
 
-    // Step 1: Median backdrop RGB estimation from top rows & upper side columns
+    // Median backdrop RGB estimation from top rows & upper side columns
     const rs = [], gs = [], bs = [];
     const samplePx = (x, y) => {
       if (x < 0 || x >= w || y < 0 || y >= h) return;
@@ -2586,7 +2585,7 @@ function runPrecisionPersonCutout(srcCanvas, keepWhite) {
       return Math.sqrt(dr * dr + dg * dg + db * db);
     };
 
-    // Mechanism A: Sobel Edge-Gradient Barrier map (detects faint creases/seams along white-on-white shirts)
+    // Sobel edge-gradient barrier map
     const edgeGrad = new Float32Array(nPx);
     for (let y = 1; y < h - 1; y++) {
       for (let x = 1; x < w - 1; x++) {
@@ -2602,7 +2601,7 @@ function runPrecisionPersonCutout(srcCanvas, keepWhite) {
       }
     }
 
-    // Mechanism B: Local 3x3 texture/variance check (white cotton fabric has subtle grain vs flat digital white)
+    // Local 3x3 texture/variance check
     const localSpread = new Float32Array(nPx);
     for (let y = 1; y < h - 1; y++) {
       for (let x = 1; x < w - 1; x++) {
@@ -2619,7 +2618,7 @@ function runPrecisionPersonCutout(srcCanvas, keepWhite) {
       }
     }
 
-    // Mechanism C: Estimate neck/shoulder arch anchor from detected skin pixels in the face band
+    // Estimate neck/shoulder arch anchor from detected skin pixels
     let faceMinX = w, faceMaxX = 0, faceMaxY = 0, skinCount = 0;
     for (let y = Math.round(h * 0.12); y < Math.round(h * 0.72); y++) {
       for (let x = Math.round(w * 0.15); x < Math.round(w * 0.85); x++) {
@@ -2644,12 +2643,11 @@ function runPrecisionPersonCutout(srcCanvas, keepWhite) {
     const isInsideShoulderArch = (x, y) => {
       if (y < neckY) return false;
       const t = Math.min(1, (y - neckY) / Math.max(1, h - neckY));
-      // Smooth curved arch widening from neck down to full side-to-side shoulders
-      const halfSpan = headW * (0.48 + 1.15 * Math.pow(t, 0.72));
+      const halfSpan = headW * (0.55 + 1.32 * Math.pow(t, 0.68));
       return Math.abs(x - headCx) <= halfSpan;
     };
 
-    // Step 2: Classify core foreground subject pixels
+    // High-power foreground classification for white & colored person subjects
     const fg = new Uint8Array(nPx);
     for (let i = 0; i < nPx; i++) {
       const p = i * 4;
@@ -2661,19 +2659,37 @@ function runPrecisionPersonCutout(srcCanvas, keepWhite) {
       const lum = lumBuf[i];
       const dBg = distToBg(r, g, b);
 
-      const isSkin = (r > 44 && r >= g - 8 && r >= b + 2 && lum > 30 && lum < 238 && dBg > 24);
-      const isDark = (lum < 135 && dBg > 28) || (lum < 168 && sat >= 6 && dBg > 32);
-      const isColorOrPattern = (sat >= 16 && lum < 242 && dBg > 22);
-      // Fabric texture OR edge barrier OR geometric shoulder arch protects white-on-white shirts
-      const isWhiteFabricInArch = isInsideShoulderArch(x, y) && (localSpread[i] >= 4.0 || lum < bgLum - 8 || edgeGrad[i] >= 12);
-      const isShoulderGarment = (y >= h * 0.44 && (lum < bgLum - 18 || (lum < 218 && sat >= 6) || dBg > 26));
+      const isSkin = (r > 44 && r >= g - 8 && r >= b + 2 && lum > 30 && lum < 242 && dBg > 20);
+      const isDark = (lum < 142 && dBg > 24) || (lum < 175 && sat >= 5 && dBg > 28);
+      const isColorOrPattern = (sat >= 14 && lum < 246 && dBg > 18);
+      // Strong white-garment & shoulder-arch retention so white t-shirts/jerseys are never chipped
+      const isWhiteGarment = (y >= h * 0.44 && (lum >= 85 && lum <= 252 && sat < 65));
+      const isWhiteFabricInArch = isInsideShoulderArch(x, y) && (localSpread[i] >= 2.2 || lum < bgLum - 4 || edgeGrad[i] >= 8 || lum >= 140);
 
-      if (isSkin || isDark || isColorOrPattern || isWhiteFabricInArch || isShoulderGarment) {
+      if (isSkin || isDark || isColorOrPattern || isWhiteGarment || isWhiteFabricInArch) {
         fg[i] = 1;
       }
     }
 
-    // Step 3: Morphological closing (dilate 2px then erode 2px) to seal internal holes
+    // Full lower-shoulder row-span seal (keeps white t-shirts & jerseys solid from side to side)
+    const spanStartY = Math.max(0, Math.round(h * 0.48));
+    for (let y = spanStartY; y < h; y++) {
+      let left = -1, right = -1;
+      const rowOff = y * w;
+      for (let x = 0; x < w; x++) {
+        if (fg[rowOff + x]) {
+          if (left === -1) left = x;
+          right = x;
+        }
+      }
+      if (left !== -1 && right > left) {
+        for (let x = left; x <= right; x++) {
+          fg[rowOff + x] = 1;
+        }
+      }
+    }
+
+    // Morphological closing (dilate 3px then erode 2px) to seal any gaps on white shirts
     const tmp = new Uint8Array(nPx);
     for (let y = 1; y < h - 1; y++) {
       for (let x = 1; x < w - 1; x++) {
@@ -2693,15 +2709,14 @@ function runPrecisionPersonCutout(srcCanvas, keepWhite) {
       }
     }
 
-    // Step 4: Edge-barrier flood-fill from outer borders
+    // Edge-barrier flood-fill strictly outside the sealed person silhouette
     const bg = new Uint8Array(nPx);
     const q = new Int32Array(nPx);
     let head = 0, tail = 0;
 
     const canFloodBg = (idx) => {
       if (closedFg[idx]) return false;
-      // Block flood-fill from crossing a faint white-shirt crease/contour barrier
-      if (edgeGrad[idx] >= 14) return false;
+      if (edgeGrad[idx] >= 16) return false;
       const p = idx * 4;
       if (d[p + 3] < 16) return true;
       const r = d[p], g = d[p + 1], b = d[p + 2];
@@ -2709,14 +2724,14 @@ function runPrecisionPersonCutout(srcCanvas, keepWhite) {
       const sat = maxC - minC;
       const lum = lumBuf[idx];
       const dBg = distToBg(r, g, b);
-      return dBg < 48 || (lum > 188 && sat < 45) || (lum > 152 && sat < 28 && dBg < 68);
+      return dBg < 40 || (lum > 196 && sat < 36) || (lum > 165 && sat < 22 && dBg < 58);
     };
 
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const idx = y * w + x;
         const onOuterEdge = (x < 3 || x >= w - 3 || y < 3);
-        const onLowerSideEdge = (y < h * 0.90 && (x < 2 || x >= w - 2));
+        const onLowerSideEdge = (y < h * 0.85 && (x < 2 || x >= w - 2));
         if ((onOuterEdge || onLowerSideEdge) && canFloodBg(idx)) {
           bg[idx] = 1;
           q[tail++] = idx;
@@ -2743,7 +2758,7 @@ function runPrecisionPersonCutout(srcCanvas, keepWhite) {
       }
     }
 
-    // Step 5: Apply clean alpha mask + soft 1px boundary feathering
+    // Apply clean alpha mask + soft 1px boundary feathering
     for (let i = 0; i < nPx; i++) {
       const p = i * 4;
       if (bg[i]) {
@@ -2761,7 +2776,7 @@ function runPrecisionPersonCutout(srcCanvas, keepWhite) {
             if (bg[ny * w + nx]) bgNeighbors++;
           }
         }
-        d[p + 3] = bgNeighbors >= 5 ? 105 : (bgNeighbors >= 3 ? 190 : 255);
+        d[p + 3] = bgNeighbors >= 6 ? 140 : (bgNeighbors >= 4 ? 215 : 255);
       }
     }
 
