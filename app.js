@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "333",
+    version: "335",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v333", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v335", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3907,3 +3907,40 @@ function isolatePersonSubjectOnly(srcCanvas, keepWhite) {
 if (typeof window !== "undefined") {
   window.isolatePersonSubjectOnly = isolatePersonSubjectOnly;
 }
+
+/* ---------- v335: Silent Blinking "Processing..." Status ---------- */
+(function() {
+  if (typeof document !== "undefined" && !document.getElementById("fayda-blink-style")) {
+    const st = document.createElement("style");
+    st.id = "fayda-blink-style";
+    st.textContent = "@keyframes faydaProcBlink{0%,100%{opacity:1}50%{opacity:.22}} .fayda-processing-blink{animation:faydaProcBlink 1s infinite ease-in-out;}";
+    document.head.appendChild(st);
+  }
+  const origSetProg = (typeof setProgress === "function") ? setProgress : null;
+  window.faydaSilentProcessing = function(elOrId, active) {
+    const el = (typeof elOrId === "string") ? document.getElementById(elOrId) : elOrId;
+    if (!el) return;
+    if (active) {
+      el.textContent = "Processing...";
+      el.classList.add("fayda-processing-blink");
+    } else {
+      el.classList.remove("fayda-processing-blink");
+    }
+  };
+  if (typeof MutationObserver !== "undefined" && typeof document !== "undefined") {
+    const rxVerbose = /^(processing|reading|scanning|extracting|parsing|detecting|removing|cropping|rendering|generating|converting|loading|analyzing|preparing|building|checking|enhancing)\b/i;
+    const obs = new MutationObserver(() => {
+      document.querySelectorAll(".progress-label, .status-text, [data-status], #progressLabel, #statusText, .loading-text").forEach((el) => {
+        const txt = (el.textContent || "").trim();
+        if (txt && txt !== "Processing..." && rxVerbose.test(txt)) {
+          el.textContent = "Processing...";
+          el.classList.add("fayda-processing-blink");
+        }
+      });
+    });
+    const startObs = () => {
+      if (document.body) obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+    };
+    if (document.body) startObs(); else document.addEventListener("DOMContentLoaded", startObs);
+  }
+})();
