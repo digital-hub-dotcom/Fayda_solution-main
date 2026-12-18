@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "304",
+    version: "305",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v304", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v305", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3146,15 +3146,17 @@ async function render(rawF, bw) {
   [["region_am", "region"], ["zone_am", "zone"], ["woreda_am", "woreda"]].forEach(([a, e], idx) => {
     const amLine = cleanAddrStr(v(a));
     if (amLine) {
-      const amMaxW = (a === "zone_am" && amLine.length > 18) ? 900 : 385;
-      txb(amLine, 55, y, 25.5, INK, "800", "left", amMaxW);
-      y += 27;
+      const amMaxW = (a === "zone_am" && amLine.length > 18) ? 465 : 385;
+      const amSize = (a === "zone_am" && amLine.length > 24) ? 18.5 : (a === "zone_am" && amLine.length > 18 ? 20.5 : 25.5);
+      txb(amLine, 55, y, amSize, INK, "800", "left", amMaxW);
+      y += (amSize < 22 ? 23 : 27);
     }
     const enLine = cleanAddrStr(v(e));
     if (enLine) {
-      const enMaxW = (e === "zone" && enLine.length > 22) ? 900 : 385;
-      txb(enLine, 55, y, 25.5, INK, "800", "left", enMaxW);
-      y += (idx < 2 ? 44 : 34);
+      const enMaxW = (e === "zone" && enLine.length > 22) ? 465 : 385;
+      const enSize = (e === "zone" && enLine.length > 28) ? 18.5 : (e === "zone" && enLine.length > 22 ? 20.5 : 25.5);
+      txb(enLine, 55, y, enSize, INK, "800", "left", enMaxW);
+      y += (idx < 2 ? (enSize < 22 ? 36 : 44) : 34);
     }
   });
 
@@ -3164,14 +3166,6 @@ async function render(rawF, bw) {
   cb.fill();
   if (qrImg) {
     cb.drawImage(qrImg, sx(460), sy(40), sx(494), sy(494));
-  }
-  const _zoneAm = cleanAddrStr(v("zone_am"));
-  const _zoneEn = cleanAddrStr(v("zone"));
-  if (_zoneAm && _zoneAm.length > 18) {
-    txb(_zoneAm, 55, 344, 25.5, INK, "800", "left", 900);
-  }
-  if (_zoneEn && _zoneEn.length > 22) {
-    txb(_zoneEn, 55, 371, 25.5, INK, "800", "left", 900);
   } else if (v("qr_data") || v("id_number")) {
     const q = qrcode(0, "H");
     q.addData(v("qr_data") || v("id_number"));
