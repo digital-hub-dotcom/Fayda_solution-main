@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "307",
+    version: "308",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v307", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v308", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3222,12 +3222,7 @@ async function render(rawF, bw) {
   }
   if (_zoneRows.length) {
     for (const zr of _zoneRows) {
-      const boxH = 30;
-      const boxY = zr.y - 22;
       const boxW = Math.min(720, zr.maxW);
-      roundRectPath(cb, sx(52), sy(boxY), sx(boxW), sy(boxH), 4);
-      cb.fillStyle = "rgba(255,255,255,0.92)";
-      cb.fill();
       txb(zr.text, 55, zr.y, 25.5, INK, "800", "left", boxW);
     }
   } else if (v("qr_data") || v("id_number")) {
