@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "316",
+    version: "319",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v316", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v319", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2424,16 +2424,7 @@ function drawPortrait(c, img, x, y, w, h, bw, keepWhite) {
         }
       }
 
-      const fadeStart = Math.round(ph * 0.94);
-      for (let y0 = fadeStart; y0 < ph; y0++) {
-        const t = (y0 - fadeStart) / Math.max(1, ph - fadeStart);
-        const fade = Math.max(0.35, 1 - t * 0.65);
-        const row = y0 * pw;
-        for (let x0 = 0; x0 < pw; x0++) {
-          const p = (row + x0) * 4;
-          pd[p + 3] = Math.round(pd[p + 3] * fade);
-        }
-      }
+      // v317: keep bottom shirt/shoulders 100% solid & visible (no bottom fade on ID clothes)
 
       pCtx.putImageData(pImg, 0, 0);
     } catch (_) {}
@@ -2705,6 +2696,20 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
       mProb[i] = p1 * 0.65 + p2 * 0.35;
     }
 
+    // Sample border/corner backdrop color (supports white, beige, grey, or tinted ID backdrops)
+    const bRs = [], bGs = [], bBs = [];
+    for (let x = 0; x < w; x += 2) {
+      for (const y of [0, 1, 2, h - 2, h - 1]) {
+        const p = (y * w + x) * 4;
+        bRs.push(od[p]); bGs.push(od[p + 1]); bBs.push(od[p + 2]);
+      }
+    }
+    bRs.sort((a, b) => a - b); bGs.sort((a, b) => a - b); bBs.sort((a, b) => a - b);
+    const bMid = bRs.length >> 1;
+    const borderR = bRs.length ? bRs[bMid] : 240;
+    const borderG = bGs.length ? bGs[bMid] : 240;
+    const borderB = bBs.length ? bBs[bMid] : 240;
+
     // GrabCut-style foreground/background color histograms (RGB) inside vs outside core AI mask
     const fgHist = new Float32Array(4096);
     const bgHist = new Float32Array(4096);
@@ -2762,15 +2767,19 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
       const prob = mProb[idx];
 
       // Neck/jaw side-pocket white/neutral removal (preserves lower torso shirts/jackets)
-      // Protect interior white shirts/jackets/collars (e.g. white collar in 1000076373.png)
-      const inShirtInterior = (y >= h * 0.56 && x >= w * 0.14 && x <= w * 0.86 && prob >= 0.42);
-      const inNeckZone = (!inShirtInterior && y >= h * 0.36 && y <= h * 0.76 && (x < w * 0.35 || x > w * 0.65));
-      if (inNeckZone && lum > 208 && sat < 28 && prob < 0.88) return true;
+      // Protect full shirt/shoulders/white t-shirt body below the collar line
+      const inShirtBody = (y >= h * 0.62 && (prob >= 0.30 || fgScore[idx] >= 0.36));
+      if (inShirtBody) return false;
+      // Remove white/neutral background triangles beside the neck & above the collar (red X areas)
+      const inNeckFlank = (y >= h * 0.34 && y <= h * 0.72 && (x < w * 0.38 || x > w * 0.62));
+      if (inNeckFlank && lum > 202 && sat < 28 && prob < 0.66) return true;
 
       if (personMask[idx] && prob >= 0.52) return false;
       if (prob >= 0.56) return false;
       const bin = rgbBin(r, g, b);
-      const isBgColor = (bgHist[bin] / bgCount) > (fgHist[bin] / fgCount) * 1.45;
+      const borderDist = Math.hypot(r - borderR, g - borderG, b - borderB);
+      const isTintedBackdrop = (borderDist < 34 && prob < 0.68 && !(y >= h * 0.62 && prob >= 0.30));
+      const isBgColor = isTintedBackdrop || ((bgHist[bin] / bgCount) > (fgHist[bin] / fgCount) * 1.45);
       return (prob < 0.24) || (isBgColor && prob < 0.46 && grad[idx] < 24);
     };
 
@@ -2813,11 +2822,11 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
       const r = od[p], g = od[p + 1], b = od[p + 2];
       const lum = lumArr[i];
       const sat = Math.max(r, g, b) - Math.min(r, g, b);
-      const inNeckPocket = (y >= h * 0.36 && y <= h * 0.74 && (x < w * 0.34 || x > w * 0.66) && lum > 218 && sat < 24 && prob < 0.55);
+      const inNeckPocket = (y >= h * 0.34 && y <= h * 0.72 && (x < w * 0.38 || x > w * 0.62) && lum > 204 && sat < 26 && prob < 0.62);
 
       if (bgFlood[i] || inNeckPocket) {
         od[p + 3] = 0;
-      } else if (personMask[i] && prob >= 0.45) {
+      } else if (personMask[i] && (prob >= 0.45 || (y >= h * 0.62 && fgScore[i] >= 0.36))) {
         od[p + 3] = 255;
       } else if (prob < 0.16) {
         od[p + 3] = 0;
@@ -2881,118 +2890,221 @@ window.runAiPersonCutoutAsync = runAiPersonCutoutAsync;
 function runPrecisionPersonCutout(srcCanvas, keepWhite) {
   if (!srcCanvas || !srcCanvas.width || !srcCanvas.height) return srcCanvas;
   const w = srcCanvas.width, h = srcCanvas.height;
-  const cv = document.createElement("canvas");
-  cv.width = w;
-  cv.height = h;
-  const ctx = cv.getContext("2d");
+  const outCv = document.createElement("canvas");
+  outCv.width = w;
+  outCv.height = h;
+  const ctx = outCv.getContext("2d");
   applyHighQualitySmoothing(ctx);
   ctx.drawImage(srcCanvas, 0, 0, w, h);
-  if (keepWhite) return cv;
 
-  try {
-    const img = ctx.getImageData(0, 0, w, h);
-    const d = img.data;
-    const nPx = w * h;
+  if (keepWhite) return outCv;
 
-    // Sample backdrop color from outer border pixels (supports any color background)
-    const rs = [], gs = [], bs = [];
-    for (let x = 0; x < w; x += 2) {
-      for (const y of [1, Math.min(h - 2, 5)]) {
-        const p = (y * w + x) * 4;
-        rs.push(d[p]); gs.push(d[p + 1]); bs.push(d[p + 2]);
-      }
-    }
-    rs.sort((a, b) => a - b); gs.sort((a, b) => a - b); bs.sort((a, b) => a - b);
-    const mid = rs.length >> 1;
-    const bgR = rs.length ? rs[mid] : 235;
-    const bgG = gs.length ? gs[mid] : 235;
-    const bgB = bs.length ? bs[mid] : 235;
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  const nPx = w * h;
 
-    const bg = new Uint8Array(nPx);
-    const q = new Int32Array(nPx);
-    let head = 0, tail = 0;
-
-    const isBgBox = (idx) => {
-      const x = idx % w, y = (idx / w) | 0;
-      const p = idx * 4;
-      if (d[p + 3] < 16) return true;
+  // 1. Sample a color model of the PERSON first (face/skin + head/hair + central torso/shirt),
+  //    rather than assuming any specific background color (works on white, dark, blue, gray, yellow, coffee, etc.).
+  const fgSkin = [], fgHair = [], fgTorso = [];
+  for (let y = Math.round(h * 0.18); y < Math.round(h * 0.88); y += 2) {
+    const row = y * w;
+    for (let x = Math.round(w * 0.24); x < Math.round(w * 0.76); x += 2) {
+      const p = (row + x) * 4;
       const r = d[p], g = d[p + 1], b = d[p + 2];
-      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-      const sat = Math.max(r, g, b) - Math.min(r, g, b);
-      const isSkin = (r > 55 && r >= g - 6 && r >= b + 4 && lum < 230);
-      if (isSkin) return false;
-      // Protect lower torso/shirt interior while allowing flood-fill around the neck & upper shoulders
-      if (y >= h * 0.62 && x >= w * 0.22 && x <= w * 0.78) return false;
-      const dist = Math.hypot(r - bgR, g - bgG, b - bgB);
-      return dist <= 40 || (lum > 165 && sat < 42);
-    };
+      if (y >= h * 0.26 && y <= h * 0.56 && x >= w * 0.34 && x <= w * 0.66) {
+        fgSkin.push([r, g, b]);
+      } else if (y >= h * 0.10 && y <= h * 0.30 && x >= w * 0.34 && x <= w * 0.66) {
+        fgHair.push([r, g, b]);
+      } else if (y >= h * 0.64 && y <= h * 0.92 && x >= w * 0.22 && x <= w * 0.78) {
+        fgTorso.push([r, g, b]);
+      }
+    }
+  }
 
-    for (let x = 0; x < w; x++) {
-      for (const y of [0, 1, 2, h - 2, h - 1]) {
-        const idx = y * w + x;
-        if (!bg[idx] && isBgBox(idx)) { bg[idx] = 1; q[tail++] = idx; }
-      }
+  // 2. Sample outer perimeter pixels strictly to represent whatever backdrop exists (white/blue/gray/yellow/coffee/dark)
+  const bgSamples = [];
+  const sampleEdge = (x, y) => {
+    const p = (y * w + x) * 4;
+    bgSamples.push([d[p], d[p + 1], d[p + 2]]);
+  };
+  for (let x = 0; x < w; x += 2) {
+    sampleEdge(x, 0);
+    sampleEdge(x, Math.min(h - 1, 2));
+  }
+  for (let y = 0; y < Math.round(h * 0.58); y += 2) {
+    sampleEdge(0, y);
+    sampleEdge(Math.min(w - 1, 2), y);
+    sampleEdge(Math.max(0, w - 3), y);
+    sampleEdge(w - 1, y);
+  }
+
+  const avgRgb = (arr, fallback) => {
+    if (!arr.length) return fallback;
+    let sr = 0, sg = 0, sb = 0;
+    for (let i = 0; i < arr.length; i++) {
+      sr += arr[i][0]; sg += arr[i][1]; sb += arr[i][2];
     }
-    for (let y = 0; y < h; y++) {
-      for (const x of [0, 1, 2, w - 3, w - 2, w - 1]) {
-        const idx = y * w + x;
-        if (!bg[idx] && isBgBox(idx)) { bg[idx] = 1; q[tail++] = idx; }
-      }
+    const n = arr.length;
+    return [sr / n, sg / n, sb / n];
+  };
+
+  const bgRgb = avgRgb(bgSamples, [240, 240, 240]);
+  const skinRgb = avgRgb(fgSkin, [160, 110, 80]);
+  const colorDist = (r, g, b, c) => Math.hypot(r - c[0], g - c[1], b - c[2]);
+
+  // 3. Build an anatomical person-prior ellipse (head + neck + shoulders/torso)
+  const inPersonPrior = (x, y) => {
+    const nx = x / w, ny = y / h;
+    // Head ellipse
+    const hx = (nx - 0.50) / 0.27;
+    const hy = (ny - 0.34) / 0.26;
+    if (hx * hx + hy * hy <= 1.0) return true;
+    // Neck bridge
+    if (ny >= 0.50 && ny <= 0.68 && nx >= 0.36 && nx <= 0.64) return true;
+    // Shoulders & torso (preserves white t-shirts, patterned shirts, jackets)
+    if (ny >= 0.62 && ny <= 1.0) {
+      const halfSpan = Math.min(0.49, 0.26 + (ny - 0.62) * 0.72);
+      if (Math.abs(nx - 0.50) <= halfSpan) return true;
     }
-    while (head < tail) {
-      const idx = q[head++];
-      const x = idx % w, y = (idx / w) | 0;
-      for (let dy = -1; dy <= 1; dy++) {
-        const ny = y + dy;
-        if (ny < 0 || ny >= h) continue;
-        for (let dx = -1; dx <= 1; dx++) {
-          if (dx === 0 && dy === 0) continue;
-          const nx = x + dx;
-          if (nx < 0 || nx >= w) continue;
-          const nIdx = ny * w + nx;
-          if (!bg[nIdx] && isBgBox(nIdx)) {
-            bg[nIdx] = 1;
-            q[tail++] = nIdx;
-          }
+    return false;
+  };
+
+  // 4. Foreground/Background RGB histogram likelihood (16^3 bins) — completely offline & fast
+  const fgHist = new Float32Array(4096);
+  const bgHist = new Float32Array(4096);
+  let fgCount = 1, bgCount = 1;
+  const rgbBin = (r, g, b) => ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+
+  for (let i = 0; i < bgSamples.length; i++) {
+    const s = bgSamples[i];
+    bgHist[rgbBin(s[0], s[1], s[2])] += 2;
+    bgCount += 2;
+  }
+  for (let i = 0; i < fgSkin.length; i++) {
+    const s = fgSkin[i];
+    fgHist[rgbBin(s[0], s[1], s[2])] += 1.5;
+    fgCount += 1.5;
+  }
+  for (let i = 0; i < fgHair.length; i++) {
+    const s = fgHair[i];
+    fgHist[rgbBin(s[0], s[1], s[2])] += 1.2;
+    fgCount += 1.2;
+  }
+  for (let i = 0; i < fgTorso.length; i++) {
+    const s = fgTorso[i];
+    fgHist[rgbBin(s[0], s[1], s[2])] += 1.0;
+    fgCount += 1.0;
+  }
+
+  // 5. Flood-fill from outer border to strip ANY background color connected to edges
+  const isBgLike = (idx) => {
+    const x = idx % w, y = (idx / w) | 0;
+    const p = idx * 4;
+    const r = d[p], g = d[p + 1], b = d[p + 2];
+    const distBg = colorDist(r, g, b, bgRgb);
+    const distSkin = colorDist(r, g, b, skinRgb);
+    const bin = rgbBin(r, g, b);
+    const fgP = fgHist[bin] / fgCount;
+    const bgP = bgHist[bin] / bgCount;
+
+    // Never flood into the core face/head or lower shirt interior
+    if (y >= h * 0.24 && y <= h * 0.56 && x >= w * 0.34 && x <= w * 0.66) return false;
+    if (y >= h * 0.68 && x >= w * 0.20 && x <= w * 0.80 && distBg > 20) return false;
+
+    // Neck/collar side pockets: remove backdrop triangles beside the neck
+    const inNeckFlank = (y >= h * 0.34 && y <= h * 0.72 && (x < w * 0.38 || x > w * 0.62));
+    if (inNeckFlank && distBg < 36) return true;
+
+    if (distBg < 28 && !inPersonPrior(x, y)) return true;
+    if (bgP > fgP * 1.4 && distBg < 42 && distSkin > 34) return true;
+    return !inPersonPrior(x, y) && distBg < 48;
+  };
+
+  const bgFlood = new Uint8Array(nPx);
+  const q = new Int32Array(nPx);
+  let head = 0, tail = 0;
+
+  for (let x = 0; x < w; x++) {
+    for (const y of [0, 1]) {
+      const idx = y * w + x;
+      if (!bgFlood[idx] && isBgLike(idx)) { bgFlood[idx] = 1; q[tail++] = idx; }
+    }
+  }
+  for (let y = 0; y < Math.round(h * 0.78); y++) {
+    for (const x of [0, 1, w - 2, w - 1]) {
+      const idx = y * w + x;
+      if (!bgFlood[idx] && isBgLike(idx)) { bgFlood[idx] = 1; q[tail++] = idx; }
+    }
+  }
+
+  while (head < tail) {
+    const idx = q[head++];
+    const x = idx % w, y = (idx / w) | 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= h) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx;
+        if (nx < 0 || nx >= w) continue;
+        const nIdx = ny * w + nx;
+        if (!bgFlood[nIdx] && isBgLike(nIdx)) {
+          bgFlood[nIdx] = 1;
+          q[tail++] = nIdx;
         }
       }
     }
+  }
 
-    let minX = w, minY = h, maxX = 0, maxY = 0;
-    for (let i = 0; i < nPx; i++) {
-      if (bg[i]) d[i * 4 + 3] = 0;
-      else if (d[i * 4 + 3] > 32) {
-        const x = i % w, y = (i / w) | 0;
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
+  for (let i = 0; i < nPx; i++) {
+    if (bgFlood[i]) d[i * 4 + 3] = 0;
+  }
+
+  // 6. Soft 1px alpha feather on outer boundary pixels to avoid jagged cutouts
+  for (let y = 1; y < h - 1; y++) {
+    const row = y * w;
+    for (let x = 1; x < w - 1; x++) {
+      const i = row + x;
+      const p = i * 4;
+      if (d[p + 3] === 0) continue;
+      const touchesBg = (d[(i - 1) * 4 + 3] === 0 || d[(i + 1) * 4 + 3] === 0 || d[(i - w) * 4 + 3] === 0 || d[(i + w) * 4 + 3] === 0);
+      if (touchesBg && y < h * 0.72) {
+        d[p + 3] = Math.round(d[p + 3] * 0.72);
       }
     }
-    ctx.putImageData(img, 0, 0);
+  }
 
-    if (maxX > minX && maxY > minY) {
-      const padX = Math.max(2, Math.round((maxX - minX) * 0.02));
-      const padY = Math.max(2, Math.round((maxY - minY) * 0.02));
-      const sx = Math.max(0, minX - padX);
-      const sy = Math.max(0, minY - padY);
-      const sw = Math.min(w - sx, (maxX - minX) + padX * 2);
-      const sh = Math.min(h - sy, (maxY - minY) + padY * 2);
-      const cropCv = document.createElement("canvas");
-      cropCv.width = sw;
-      cropCv.height = sh;
-      cropCv.getContext("2d").drawImage(cv, sx, sy, sw, sh, 0, 0, sw, sh);
-      return cropCv;
+  ctx.putImageData(img, 0, 0);
+
+  // Tight crop to the detected person bounding box with headroom preserved
+  let minX = w, minY = h, maxX = 0, maxY = 0;
+  for (let i = 0; i < nPx; i++) {
+    if (d[i * 4 + 3] > 28) {
+      const x = i % w, y = (i / w) | 0;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
     }
-    return cv;
-  } catch (_) {}
-  return srcCanvas;
-}
+  }
 
-function isolatePersonSubjectOnly(portraitCanvas) {
-  return runPrecisionPersonCutout(portraitCanvas, false);
+  if (maxX > minX && maxY > minY) {
+    const padX = Math.max(2, Math.round((maxX - minX) * 0.03));
+    const padTop = Math.max(4, Math.round((maxY - minY) * 0.06));
+    const padBot = Math.max(2, Math.round((maxY - minY) * 0.02));
+    const sx = Math.max(0, minX - padX);
+    const sy = Math.max(0, minY - padTop);
+    const sw = Math.min(w - sx, (maxX - minX) + padX * 2);
+    const sh = Math.min(h - sy, (maxY - minY) + padTop + padBot);
+    const cropCv = document.createElement("canvas");
+    cropCv.width = sw;
+    cropCv.height = sh;
+    cropCv.getContext("2d").drawImage(outCv, sx, sy, sw, sh, 0, 0, sw, sh);
+    return cropCv;
+  }
+  return outCv;
 }
-window.isolatePersonSubjectOnly = isolatePersonSubjectOnly;
+window.runPrecisionPersonCutout = runPrecisionPersonCutout;
 
 function enhanceHdCanvasClarity(canvas) {
   if (!canvas || !canvas.width || !canvas.height) return canvas;
@@ -3621,3 +3733,83 @@ window.renderSnapshotToDataUrl = async function(snap, targetTpl = null) {
     } catch (_) {}
   });
 })();
+
+/* ---------- Photoshop-Style Click-on-Person Select & Crop Cutout (v318) ---------- */
+window.photoshopClickSelectAndCutout = async function(srcCanvas, clickXRatio, clickYRatio) {
+  if (!srcCanvas || !srcCanvas.width || !srcCanvas.height) return srcCanvas;
+  const w = srcCanvas.width, h = srcCanvas.height;
+  const cx = Math.max(0, Math.min(w - 1, Math.round((clickXRatio ?? 0.5) * w)));
+  const cy = Math.max(0, Math.min(h - 1, Math.round((clickYRatio ?? 0.45) * h)));
+
+  // Step 1: Run AI person cutout
+  const cut = await runAiPersonCutoutAsync(srcCanvas, false);
+  const cCtx = cut.getContext("2d");
+  const cImg = cCtx.getImageData(0, 0, cut.width, cut.height);
+  const cd = cImg.data;
+  const cw = cut.width, ch = cut.height;
+
+  // Step 2: Connected-component selection anchored near the clicked person point
+  const visited = new Uint8Array(cw * ch);
+  const comp = new Uint8Array(cw * ch);
+  const q = new Int32Array(cw * ch);
+  let head = 0, tail = 0;
+
+  const seedX = Math.min(cw - 1, Math.round((cx / w) * cw));
+  const seedY = Math.min(ch - 1, Math.round((cy / h) * ch));
+  const seedIdx = seedY * cw + seedX;
+  visited[seedIdx] = 1;
+  comp[seedIdx] = 1;
+  q[tail++] = seedIdx;
+
+  while (head < tail) {
+    const idx = q[head++];
+    const x = idx % cw, y = (idx / cw) | 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= ch) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx;
+        if (nx < 0 || nx >= cw) continue;
+        const nIdx = ny * cw + nx;
+        if (visited[nIdx]) continue;
+        visited[nIdx] = 1;
+        if (cd[nIdx * 4 + 3] > 28) {
+          comp[nIdx] = 1;
+          q[tail++] = nIdx;
+        }
+      }
+    }
+  }
+
+  // Zero out any disconnected background islands & compute tight subject crop box
+  let minX = cw, minY = ch, maxX = 0, maxY = 0;
+  for (let i = 0; i < cw * ch; i++) {
+    if (!comp[i]) {
+      cd[i * 4 + 3] = 0;
+    } else {
+      const x = i % cw, y = (i / cw) | 0;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  cCtx.putImageData(cImg, 0, 0);
+
+  if (maxX > minX && maxY > minY) {
+    const padX = Math.max(2, Math.round((maxX - minX) * 0.03));
+    const padTop = Math.max(4, Math.round((maxY - minY) * 0.06));
+    const padBot = Math.max(2, Math.round((maxY - minY) * 0.02));
+    const sx = Math.max(0, minX - padX);
+    const sy = Math.max(0, minY - padTop);
+    const sw = Math.min(cw - sx, (maxX - minX) + padX * 2);
+    const sh = Math.min(ch - sy, (maxY - minY) + padTop + padBot);
+    const out = document.createElement("canvas");
+    out.width = sw;
+    out.height = sh;
+    out.getContext("2d").drawImage(cut, sx, sy, sw, sh, 0, 0, sw, sh);
+    return out;
+  }
+  return cut;
+};
