@@ -461,7 +461,7 @@ window.FAYDA_STAGING_JSON = {
       "full_name_am": {
         "x": 398,
         "y": 184,
-        "size": 27.5,
+        "size": 27,
         "weight": "800",
         "align": "left",
         "maxW": 520
@@ -469,7 +469,7 @@ window.FAYDA_STAGING_JSON = {
       "full_name_en": {
         "x": 398,
         "y": 217,
-        "size": 28.5,
+        "size": 28,
         "weight": "800",
         "align": "left",
         "maxW": 520
@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "294",
+    version: "295",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v294", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v295", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
