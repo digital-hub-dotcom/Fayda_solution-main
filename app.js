@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "324",
+    version: "325",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v324", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v325", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3386,7 +3386,7 @@ async function render(rawF, bw) {
   [["region_am", "region"], ["zone_am", "zone"], ["woreda_am", "woreda"]].forEach(([a, e], idx) => {
     const amRaw = cleanAddrStr(v(a));
     if (amRaw) {
-      const isLongAm = (a === "zone_am" && amRaw.length > 14);
+      const isLongAm = (a === "zone_am" && (amRaw.length > 14 || amRaw.includes(" - ")));
       if (isLongAm) {
         _qrOverlayAddrRows.push({ text: amRaw, y });
       } else {
@@ -3396,7 +3396,7 @@ async function render(rawF, bw) {
     }
     const enRaw = cleanAddrStr(v(e));
     if (enRaw) {
-      const isLongEn = (e === "zone" && enRaw.length > 18);
+      const isLongEn = (e === "zone" && (enRaw.length > 18 || enRaw.includes(" - ")));
       if (isLongEn) {
         _qrOverlayAddrRows.push({ text: enRaw, y });
       } else {
@@ -3430,12 +3430,12 @@ async function render(rawF, bw) {
     cb.lineJoin = "round";
     cb.miterLimit = 2;
     for (const row of _qrOverlayAddrRows) {
-      // No background box layer: draw directly on top of the QR with a tight white glyph stroke for legibility
-      cb.strokeStyle = "rgba(255,255,255,0.92)";
-      cb.lineWidth = Math.max(2, sy(3.2));
-      cb.strokeText(row.text, sx(55), sy(row.y), sx(900));
+      // Draw directly on top of the QR code without width-clamping so long suffixes like "- Boku Shanan" continue across the line
+      cb.strokeStyle = "rgba(255,255,255,0.95)";
+      cb.lineWidth = Math.max(3, sy(4.0));
+      cb.strokeText(row.text, sx(55), sy(row.y));
       cb.fillStyle = INK;
-      cb.fillText(row.text, sx(55), sy(row.y), sx(900));
+      cb.fillText(row.text, sx(55), sy(row.y));
     }
     cb.restore();
   } else if (v("qr_data") || v("id_number")) {
