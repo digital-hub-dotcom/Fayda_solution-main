@@ -1,4 +1,4 @@
-const C = "fayda-v327";
+const C = "fayda-v329";
 self.addEventListener("install", (e) => {
   self.skipWaiting();
   e.waitUntil(caches.open(C).then((c) => c.addAll(["./", "./index.html", "./app.js", "./shell.js", "./fayda-bridge.js"]).catch(() => {})));

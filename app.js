@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "327",
+    version: "329",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v327", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v329", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3382,25 +3382,29 @@ async function render(rawF, bw) {
   txb("አድራሻ | Address", 55, 224, 21, lc, "800", "left", 580);
   let y = 256;
   const cleanAddrStr = (s) => String(s || "").replace(/[!:;~^*]+$/g, "").trim();
-  const _qrOverlayAddrRows = [];
+  const _longZoneOverlayRows = [];
+  const _hasLongZone =
+    (cleanAddrStr(v("zone_am")).length > 22 && cleanAddrStr(v("zone_am")).includes(" - ")) ||
+    (cleanAddrStr(v("zone")).length > 26 && cleanAddrStr(v("zone")).includes(" - "));
+
   [["region_am", "region"], ["zone_am", "zone"], ["woreda_am", "woreda"]].forEach(([a, e], idx) => {
     const amRaw = cleanAddrStr(v(a));
     if (amRaw) {
-      const isLongAm = (a === "zone_am" && (amRaw.length > 14 || amRaw.includes(" - ")));
+      const isLongAm = (a === "zone_am" && amRaw.length > 22 && amRaw.includes(" - "));
       if (isLongAm) {
-        _qrOverlayAddrRows.push({ text: amRaw, y });
+        _longZoneOverlayRows.push({ text: amRaw, y });
       } else {
-        txb(amRaw, 55, y, 25.5, INK, "800", "left", 390);
+        txb(amRaw, 55, y, 25.5, INK, "800", "left", 385);
       }
       y += 27;
     }
     const enRaw = cleanAddrStr(v(e));
     if (enRaw) {
-      const isLongEn = (e === "zone" && (enRaw.length > 18 || enRaw.includes(" - ")));
+      const isLongEn = (e === "zone" && enRaw.length > 26 && enRaw.includes(" - "));
       if (isLongEn) {
-        _qrOverlayAddrRows.push({ text: enRaw, y });
+        _longZoneOverlayRows.push({ text: enRaw, y });
       } else {
-        txb(enRaw, 55, y, 25.5, INK, "800", "left", 390);
+        txb(enRaw, 55, y, 25.5, INK, "800", "left", 385);
       }
       y += (idx < 2 ? 44 : 34);
     }
@@ -3422,16 +3426,15 @@ async function render(rawF, bw) {
     cb.drawImage(qrImg, qx, qy, qw, qh);
     cb.restore();
   }
-  if (_qrOverlayAddrRows.length) {
+
+  // Scenario B (Long hyphenated zone only): single-line plain black text continuing over the QR code
+  if (_hasLongZone && _longZoneOverlayRows.length) {
     cb.save();
     cb.textAlign = "left";
     cb.textBaseline = "alphabetic";
     cb.font = `800 ${sy(25.5)}px "Noto Sans Ethiopic","Abyssinica SIL","Inter","Segoe UI",sans-serif`;
-    cb.lineJoin = "round";
-    cb.miterLimit = 2;
-    for (const row of _qrOverlayAddrRows) {
-      // Draw directly on top of the QR code in plain black font (no white stroke, no background box)
-      cb.fillStyle = INK;
+    cb.fillStyle = INK;
+    for (const row of _longZoneOverlayRows) {
       cb.fillText(row.text, sx(55), sy(row.y));
     }
     cb.restore();
