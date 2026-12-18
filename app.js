@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "330",
+    version: "331",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v330", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v331", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3379,41 +3379,7 @@ async function render(rawF, bw) {
   const natAm = /ethiopia/i.test(natLabel) ? "ኢትዮጵያዊ" : (v("nationality_am") || natLabel);
   txb(`${natAm} | ${natLabel}`, 55, 187, 27, INK, "800", "left", 580);
 
-  txb("አድራሻ | Address", 55, 224, 21, lc, "800", "left", 580);
-  let y = 256;
-  const cleanAddrStr = (s) => String(s || "").replace(/[!:;~^*]+$/g, "").trim();
-  const normDash = (s) => String(s || "").replace(/[\u2010-\u2015\u2212\uFF0D]/g, "-").replace(/\s*-\s*/g, " - ").trim();
-  const _longZoneOverlayRows = [];
-  const _zAmNorm = normDash(cleanAddrStr(v("zone_am")));
-  const _zEnNorm = normDash(cleanAddrStr(v("zone")));
-  const _hasLongZone =
-    (_zAmNorm.length > 22 && _zAmNorm.includes(" - ")) ||
-    (_zEnNorm.length > 26 && _zEnNorm.includes(" - "));
-
-  [["region_am", "region"], ["zone_am", "zone"], ["woreda_am", "woreda"]].forEach(([a, e], idx) => {
-    const amRaw = normDash(cleanAddrStr(v(a)));
-    if (amRaw) {
-      const isLongAm = (a === "zone_am" && amRaw.length > 22 && amRaw.includes(" - "));
-      if (isLongAm) {
-        _longZoneOverlayRows.push({ text: amRaw, y });
-      } else {
-        txb(amRaw, 55, y, 25.5, INK, "800", "left", 385);
-      }
-      y += 27;
-    }
-    const enRaw = normDash(cleanAddrStr(v(e)));
-    if (enRaw) {
-      const isLongEn = (e === "zone" && enRaw.length > 26 && enRaw.includes(" - "));
-      if (isLongEn) {
-        _longZoneOverlayRows.push({ text: enRaw, y });
-      } else {
-        txb(enRaw, 55, y, 25.5, INK, "800", "left", 385);
-      }
-      y += (idx < 2 ? 44 : 34);
-    }
-  });
-
-  /* Large QR Code White Box (Right Half) */
+  /* 1. Large QR Code White Box (Right Half) — drawn FIRST with ZERO mask */
   roundRectPath(cb, sx(448), sy(28), sx(518), sy(518), 12);
   cb.fillStyle = "#ffffff";
   cb.fill();
@@ -3430,22 +3396,6 @@ async function render(rawF, bw) {
     cb.fillRect(qx, qy, qw, qh);
     cb.drawImage(qrImg, qx, qy, qw, qh);
     cb.restore();
-  }
-
-  // Scenario B (Long hyphenated zone only): single-line plain black text continuing over the QR code
-  if (_hasLongZone && _longZoneOverlayRows.length) {
-    window._faydaRenderMode = "v330_LONG_QR_OVERLAY";
-    cb.save();
-    cb.textAlign = "left";
-    cb.textBaseline = "alphabetic";
-    cb.font = `800 ${sy(25.5)}px "Noto Sans Ethiopic","Abyssinica SIL","Inter","Segoe UI",sans-serif`;
-    cb.fillStyle = INK;
-    for (const row of _longZoneOverlayRows) {
-      cb.fillText(row.text, sx(55), sy(row.y));
-    }
-    cb.restore();
-  } else {
-    window._faydaRenderMode = "v330_SHORT_LEFT";
   } else if (v("qr_data") || v("id_number")) {
     const q = qrcode(0, "H");
     q.addData(v("qr_data") || v("id_number"));
@@ -3460,6 +3410,37 @@ async function render(rawF, bw) {
       }
     }
   }
+
+
+
+  /* 2. Address Text — drawn AFTER the QR code in plain black font (zero mask, zero white stroke, no wrapping) */
+  txb("አድራሻ | Address", 55, 224, 21, lc, "800", "left", 580);
+  let y = 256;
+  const cleanAddrStr = (s) => String(s || "").replace(/[!:;~^*]+$/g, "").trim();
+  [["region_am", "region"], ["zone_am", "zone"], ["woreda_am", "woreda"]].forEach(([a, e], idx) => {
+    const amRaw = cleanAddrStr(v(a));
+    if (amRaw) {
+      cb.save();
+      cb.textAlign = "left";
+      cb.textBaseline = "alphabetic";
+      cb.font = `800 ${sy(25.5)}px "Noto Sans Ethiopic","Abyssinica SIL","Inter","Segoe UI",sans-serif`;
+      cb.fillStyle = INK;
+      cb.fillText(amRaw, sx(55), sy(y));
+      cb.restore();
+      y += 27;
+    }
+    const enRaw = cleanAddrStr(v(e));
+    if (enRaw) {
+      cb.save();
+      cb.textAlign = "left";
+      cb.textBaseline = "alphabetic";
+      cb.font = `800 ${sy(25.5)}px "Noto Sans Ethiopic","Abyssinica SIL","Inter","Segoe UI",sans-serif`;
+      cb.fillStyle = INK;
+      cb.fillText(enRaw, sx(55), sy(y));
+      cb.restore();
+      y += (idx < 2 ? 44 : 34);
+    }
+  });
 
   /* FIN White Box (Bottom-Left) */
   roundRectPath(cb, sx(55), sy(510), sx(292), sy(40), 7);
