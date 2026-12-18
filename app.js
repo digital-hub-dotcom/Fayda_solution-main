@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "332",
+    version: "333",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v332", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v333", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3887,3 +3887,23 @@ window.runCanvaGradeCutoutAsync = async function(srcCanvas, keepWhite) {
   // 3. Offline fallback: built-in AI + person-first cutout
   return runAiPersonCutoutAsync(srcCanvas, false);
 };
+
+
+/* ---------- v333: isolatePersonSubjectOnly Definition (Fixes Single & Multi Input Template Interchange) ---------- */
+function isolatePersonSubjectOnly(srcCanvas, keepWhite) {
+  if (!srcCanvas) return srcCanvas;
+  try {
+    if (typeof runPrecisionPersonCutout === "function") {
+      return runPrecisionPersonCutout(srcCanvas, Boolean(keepWhite));
+    }
+    if (typeof window !== "undefined" && typeof window.runPrecisionPersonCutout === "function") {
+      return window.runPrecisionPersonCutout(srcCanvas, Boolean(keepWhite));
+    }
+  } catch (err) {
+    console.warn("isolatePersonSubjectOnly fallback:", err);
+  }
+  return srcCanvas;
+}
+if (typeof window !== "undefined") {
+  window.isolatePersonSubjectOnly = isolatePersonSubjectOnly;
+}
