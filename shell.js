@@ -1214,15 +1214,40 @@ try {
     saveH();
   };
 
+
+  window.addEventListener("hashchange", () => {
+    if ((location.hash || "").includes("history") && typeof paint === "function") {
+      try { paint(); } catch (_) {}
+    }
+  });
+
   function saveH() {
-    for (let i = H.length - 1; ; i--) {
-      try { Sv("hist", H); return; }
-      catch (e) {
-        if (i < 0) return;
-        if (H[i] && H[i].snap) delete H[i].snap;
-        else if (i >= 1 && H[i] && H[i].img) delete H[i].img;
-        else return;
-      }
+    window.__faydaHistoryCache = H.slice();
+    try {
+      const compact = H.map((rec, idx) => {
+        if (!rec) return rec;
+        // Keep full img on the 6 most recent records so localStorage stays under quota
+        if (idx < Math.max(0, H.length - 6) && rec.img && rec.img.length > 180000) {
+          const copy = Object.assign({}, rec);
+          delete copy.snap;
+          return copy;
+        }
+        return rec;
+      });
+      Sv("hist", compact);
+      return;
+    } catch (_) {}
+    for (let i = 0; i < H.length - 1; i++) {
+      try {
+        const copy = H.map((rec, idx) => {
+          if (!rec) return rec;
+          const c = Object.assign({}, rec);
+          if (idx <= i) { delete c.snap; delete c.img; }
+          return c;
+        });
+        Sv("hist", copy);
+        return;
+      } catch (_) {}
     }
   }
 
@@ -1363,6 +1388,11 @@ async function rerenderAllHistoryToCurrentTemplate() {
 
   if (Q("#sel-next5")) {
     Q("#sel-next5").onclick = () => {
+      if (!H.length) return notify("No conversions in history yet", "err");
+      const curMax = sel.size ? Math.max(...sel) : -1;
+      let start = curMax + 1;
+      if (Q("#sel-seq")) {
+    Q("#sel-seq").onclick = () => {
       if (!H.length) return notify("No conversions in history yet", "err");
       const curMax = sel.size ? Math.max(...sel) : -1;
       let start = curMax + 1;

@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "281",
+    version: "284",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v281", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v284", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3163,7 +3163,7 @@ async function buildA4Mirrored(streamItems) {
   };
 
   // Exact 5-row PVC A4 ruler geometry (identical position & scale whether 1, 2, 3, 4, or 5 IDs are placed)
-  const padX = 240, padTop = 110, padBottom = 110, colGap = 220;
+  const padX = 240, padTop = 0, padBottom = 220, colGap = 220;
   const maxCardW = Math.floor((A4W - padX * 2 - colGap) / 2);
   const availH = A4H - padTop - padBottom;
   const slotStep = Math.floor(availH / 5);
@@ -3198,7 +3198,7 @@ async function buildA4Mirrored(streamItems) {
 
   if (!batch) {
     if (_backCanvas && _frontCanvas) {
-      const ry = padTop + Math.max(0, Math.floor((slotStep - drawH) / 2));
+      const ry = 0;
       drawPvcRowRulerMarks(ry);
       drawMirrored(_backCanvas, leftCardX, ry, drawW, drawH);
       drawMirrored(_frontCanvas, rightCardX, ry, drawW, drawH);
