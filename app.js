@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "323",
+    version: "324",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v323", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v324", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3382,44 +3382,26 @@ async function render(rawF, bw) {
   txb("አድራሻ | Address", 55, 224, 21, lc, "800", "left", 580);
   let y = 256;
   const cleanAddrStr = (s) => String(s || "").replace(/[!:;~^*]+$/g, "").trim();
-  const splitLongAddr = (str, limit) => {
-    if (!str) return [str];
-    const dashMatch = str.match(/^(.+?)\s*-\s*(.+)$/);
-    if (dashMatch && dashMatch[1].trim().length >= 4 && dashMatch[2].trim().length > 0) {
-      return [dashMatch[1].trim(), "- " + dashMatch[2].trim()];
-    }
-    if (str.length <= limit) return [str];
-    const words = str.split(/\s+/);
-    const lines = [];
-    let cur = "";
-    for (const w of words) {
-      const next = cur ? (cur + " " + w) : w;
-      if (next.length > limit && cur) {
-        lines.push(cur);
-        cur = w;
-      } else {
-        cur = next;
-      }
-    }
-    if (cur) lines.push(cur);
-    return lines.length ? lines : [str];
-  };
+  const _qrOverlayAddrRows = [];
   [["region_am", "region"], ["zone_am", "zone"], ["woreda_am", "woreda"]].forEach(([a, e], idx) => {
     const amRaw = cleanAddrStr(v(a));
     if (amRaw) {
-      const amParts = (a === "zone_am") ? splitLongAddr(amRaw, 22) : [amRaw];
-      amParts.forEach((part, pIdx) => {
-        txb(part, 55, y, 25.5, INK, "800", "left", 390);
-        y += (pIdx < amParts.length - 1 ? 26 : 27);
-      });
+      const isLongAm = (a === "zone_am" && amRaw.length > 14);
+      if (isLongAm) {
+        _qrOverlayAddrRows.push({ text: amRaw, y });
+      } else {
+        txb(amRaw, 55, y, 25.5, INK, "800", "left", 390);
+      }
+      y += 27;
     }
     const enRaw = cleanAddrStr(v(e));
     if (enRaw) {
-      const enParts = (e === "zone") ? splitLongAddr(enRaw, 26) : [enRaw];
-      enParts.forEach((part, pIdx) => {
-        txb(part, 55, y, 25.5, INK, "800", "left", 390);
-        if (pIdx < enParts.length - 1) y += 27;
-      });
+      const isLongEn = (e === "zone" && enRaw.length > 18);
+      if (isLongEn) {
+        _qrOverlayAddrRows.push({ text: enRaw, y });
+      } else {
+        txb(enRaw, 55, y, 25.5, INK, "800", "left", 390);
+      }
       y += (idx < 2 ? 44 : 34);
     }
   });
@@ -3438,6 +3420,23 @@ async function render(rawF, bw) {
     cb.fillStyle = "#ffffff";
     cb.fillRect(qx, qy, qw, qh);
     cb.drawImage(qrImg, qx, qy, qw, qh);
+    cb.restore();
+  }
+  if (_qrOverlayAddrRows.length) {
+    cb.save();
+    cb.textAlign = "left";
+    cb.textBaseline = "alphabetic";
+    cb.font = `800 ${sy(25.5)}px "Noto Sans Ethiopic","Abyssinica SIL","Inter","Segoe UI",sans-serif`;
+    cb.lineJoin = "round";
+    cb.miterLimit = 2;
+    for (const row of _qrOverlayAddrRows) {
+      // No background box layer: draw directly on top of the QR with a tight white glyph stroke for legibility
+      cb.strokeStyle = "rgba(255,255,255,0.92)";
+      cb.lineWidth = Math.max(2, sy(3.2));
+      cb.strokeText(row.text, sx(55), sy(row.y), sx(900));
+      cb.fillStyle = INK;
+      cb.fillText(row.text, sx(55), sy(row.y), sx(900));
+    }
     cb.restore();
   } else if (v("qr_data") || v("id_number")) {
     const q = qrcode(0, "H");
