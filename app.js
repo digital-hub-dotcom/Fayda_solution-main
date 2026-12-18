@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "285",
+    version: "286",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v285", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v286", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2521,7 +2521,7 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
     for (let x = 0; x < w; x += 3) {
       for (const y of [2, Math.min(h - 3, 10)]) {
         const p = (y * w + x) * 4;
-        rs.push(d = od[p]); gs.push(od[p + 1]); bs.push(od[p + 2]);
+        rs.push(od[p]); gs.push(od[p + 1]); bs.push(od[p + 2]);
       }
     }
     rs.sort((a, b) => a - b); gs.sort((a, b) => a - b); bs.sort((a, b) => a - b);
