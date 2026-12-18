@@ -461,7 +461,7 @@ window.FAYDA_STAGING_JSON = {
       "full_name_am": {
         "x": 398,
         "y": 184,
-        "size": 24.5,
+        "size": 23.5,
         "weight": "800",
         "align": "left",
         "maxW": 520
@@ -469,7 +469,7 @@ window.FAYDA_STAGING_JSON = {
       "full_name_en": {
         "x": 398,
         "y": 217,
-        "size": 25.5,
+        "size": 24.5,
         "weight": "800",
         "align": "left",
         "maxW": 520
@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "300",
+    version: "304",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v300", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v304", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -721,12 +721,50 @@ window.convertDataUrlToBw = async function(dataUrl) {
     const img = new Image();
     img.onload = () => {
       try {
+        const w = img.naturalWidth || img.width || 1000;
+        const h = img.naturalHeight || img.height || 624;
         const cv = document.createElement("canvas");
-        cv.width = img.naturalWidth || img.width || 1000;
-        cv.height = img.naturalHeight || img.height || 624;
+        cv.width = w;
+        cv.height = h;
         const ctx = cv.getContext("2d");
-        ctx.filter = "grayscale(1) contrast(1.16) brightness(1.06)";
-        ctx.drawImage(img, 0, 0, cv.width, cv.height);
+        ctx.drawImage(img, 0, 0, w, h);
+
+        // Apply B&W only to person/portrait zones (front main portrait, front mini portrait,
+        // or tall single-portrait cards), keeping the card/background template in color.
+        const isWidePair = w > h * 1.45;
+        const zones = isWidePair
+          ? [
+              [Math.round(w * 0.031), Math.round(h * 0.25), Math.round(w * 0.156), Math.round(h * 0.65)],
+              [Math.round(w * 0.409), Math.round(h * 0.72), Math.round(w * 0.053), Math.round(h * 0.21)]
+            ]
+          : [
+              [Math.round(w * 0.062), Math.round(h * 0.25), Math.round(w * 0.324), Math.round(h * 0.66)],
+              [Math.round(w * 0.818), Math.round(h * 0.72), Math.round(w * 0.106), Math.round(h * 0.21)]
+            ];
+
+        for (const [zx, zy, zw, zh] of zones) {
+          const sx = Math.max(0, zx), sy = Math.max(0, zy);
+          const sw = Math.min(w - sx, zw), sh = Math.min(h - sy, zh);
+          if (sw <= 0 || sh <= 0) continue;
+          const pCv = document.createElement("canvas");
+          pCv.width = sw;
+          pCv.height = sh;
+          const pCtx = pCv.getContext("2d");
+          pCtx.drawImage(cv, sx, sy, sw, sh, 0, 0, sw, sh);
+          const pImg = pCtx.getImageData(0, 0, sw, sh);
+          const pd = pImg.data;
+          for (let i = 0; i < pd.length; i += 4) {
+            const r = pd[i], g = pd[i + 1], b = pd[i + 2];
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            const sat = Math.max(r, g, b) - Math.min(r, g, b);
+            // Skip template guilloche/mint-green background pixels if they leaked into the zone
+            if (g > r + 14 && g > b + 6 && sat > 18) continue;
+            const v = Math.max(0, Math.min(255, (lum - 128) * 1.16 + 128 + 8));
+            pd[i] = v; pd[i + 1] = v; pd[i + 2] = v;
+          }
+          pCtx.putImageData(pImg, 0, 0);
+          ctx.drawImage(pCv, sx, sy);
+        }
         res(cv.toDataURL("image/jpeg", 0.96));
       } catch (_) { res(dataUrl); }
     };
@@ -2558,7 +2596,7 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
     const od = outImg.data;
     const nPx = w * h;
 
-    // Sample backdrop color from outer top & side borders (supports ANY background color: white, gray, blue, green, black)
+    // Sample backdrop color from outer top & side borders (supports ANY background color)
     const rs = [], gs = [], bs = [];
     for (let x = 0; x < w; x += 2) {
       for (const y of [1, Math.min(h - 2, 5)]) {
@@ -2579,32 +2617,35 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
     const bgB = bs.length ? bs[mid] : 240;
     const bgLum = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
 
-    // Trust AI segmentation probability directly for head, neck, shoulders, and clothing
-    // (No blind rectangular row-seal that traps white background patches next to the neck!)
     const personMask = new Uint8Array(nPx);
     for (let i = 0; i < nPx; i++) {
       const prob = mData[i * 4] / 255;
-      if (prob >= 0.30) personMask[i] = 1;
+      if (prob >= 0.34) personMask[i] = 1;
     }
 
-    // Flood-fill remove ANY-color background connected to the outer borders AND neck/shoulder side pockets
+    // Flood-fill remove ANY-color background connected to outer borders AND neck/jaw side pockets
     const bgFlood = new Uint8Array(nPx);
     const q = new Int32Array(nPx);
     let head = 0, tail = 0;
     const isOuterBg = (idx) => {
-      if (personMask[idx]) return false;
-      const prob = mData[idx * 4] / 255;
-      if (prob >= 0.48) return false;
+      const x = idx % w, y = (idx / w) | 0;
       const p = idx * 4;
       const r = od[p], g = od[p + 1], b = od[p + 2];
       const dist = Math.hypot(r - bgR, g - bgG, b - bgB);
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
       const sat = Math.max(r, g, b) - Math.min(r, g, b);
-      // Match sampled backdrop color (any color), or white/neutral background, or low AI prob
-      if (dist <= 42) return true;
-      if (bgLum > 165 && lum > 170 && sat < 45) return true;
+      const prob = mData[idx * 4] / 255;
+
+      // Aggressive white-backdrop cut in the neck/jaw flanking zones (above the shoulder/shirt line)
+      const inNeckZone = (y >= h * 0.36 && y <= h * 0.78 && (x < w * 0.40 || x > w * 0.60));
+      if (inNeckZone && lum > 210 && sat < 26 && prob < 0.90) return true;
+
+      if (personMask[idx]) return false;
+      if (prob >= 0.52) return false;
+      if (dist <= 44) return true;
+      if (bgLum > 165 && lum > 168 && sat < 46) return true;
       if (bgLum < 65 && lum < 68 && sat < 30) return true;
-      return prob < 0.20;
+      return prob < 0.22;
     };
 
     for (let x = 0; x < w; x++) {
@@ -2638,9 +2679,7 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
       }
     }
 
-    // Apply clean alpha: white/colored shirts & jackets INSIDE personMask stay 100% opaque,
-    // while white/any-color background pockets outside personMask (including sides of the neck) are completely removed.
-    let minX = w, minY = h, maxX = 0, maxY = 0;
+    // Apply alpha matte + strip remaining white side pockets next to neck/jaw
     for (let i = 0; i < nPx; i++) {
       const prob = mData[i * 4] / 255;
       const x = i % w, y = (i / w) | 0;
@@ -2649,19 +2688,41 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
       const sat = Math.max(r, g, b) - Math.min(r, g, b);
       const dist = Math.hypot(r - bgR, g - bgG, b - bgB);
-      const isNeckSidePocket = (y >= h * 0.38 && y <= h * 0.86 && (x < w * 0.36 || x > w * 0.64) && prob < 0.54 && ((lum > 152 && sat < 52) || dist <= 48));
+      const isNeckSidePocket = (y >= h * 0.36 && y <= h * 0.80 && (x < w * 0.38 || x > w * 0.62) && ((lum > 206 && sat < 28 && prob < 0.88) || (prob < 0.58 && ((lum > 152 && sat < 52) || dist <= 48))));
 
       if (bgFlood[i] || isNeckSidePocket) {
         od[p + 3] = 0;
       } else if (personMask[i]) {
         od[p + 3] = 255;
-      } else if (prob < 0.16) {
+      } else if (prob < 0.18) {
         od[p + 3] = 0;
       } else {
-        od[p + 3] = Math.min(255, Math.round(((prob - 0.16) / 0.28) * 255));
+        od[p + 3] = Math.min(255, Math.round(((prob - 0.18) / 0.28) * 255));
       }
+    }
 
-      if (od[p + 3] > 32) {
+    // Defringe: strip 1px bright neutral white halo bordering transparent background pixels
+    const fringe = [];
+    for (let y = 1; y < h - 1; y++) {
+      const row = y * w;
+      for (let x = 1; x < w - 1; x++) {
+        const i = row + x;
+        const p = i * 4;
+        if (od[p + 3] < 40) continue;
+        const touchesBg = (od[(i - 1) * 4 + 3] === 0 || od[(i + 1) * 4 + 3] === 0 || od[(i - w) * 4 + 3] === 0 || od[(i + w) * 4 + 3] === 0);
+        if (!touchesBg) continue;
+        const lum = 0.299 * od[p] + 0.587 * od[p + 1] + 0.114 * od[p + 2];
+        const sat = Math.max(od[p], od[p + 1], od[p + 2]) - Math.min(od[p], od[p + 1], od[p + 2]);
+        if (y < h * 0.80 && lum > 188 && sat < 32) fringe.push(i);
+      }
+    }
+    for (let k = 0; k < fringe.length; k++) od[fringe[k] * 4 + 3] = 0;
+
+    // Tight crop to the person bounding box (2% margin)
+    let minX = w, minY = h, maxX = 0, maxY = 0;
+    for (let i = 0; i < nPx; i++) {
+      if (od[i * 4 + 3] > 32) {
+        const x = i % w, y = (i / w) | 0;
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
@@ -2670,7 +2731,6 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
     }
     oCtx.putImageData(outImg, 0, 0);
 
-    // Tight crop to the person bounding box (2% margin)
     if (maxX > minX && maxY > minY) {
       const padX = Math.max(2, Math.round((maxX - minX) * 0.02));
       const padY = Math.max(2, Math.round((maxY - minY) * 0.02));
@@ -2979,8 +3039,8 @@ async function render(rawF, bw) {
 
   /* Front Details Column (x = 398) — Labels + Values */
   txf("ሙሉ ስም | Full Name", 398, 152, 20, lc, "800", "left", 520);
-  txf(v("full_name_am"), 398, 185, 26, INK, "800", "left", 520);
-  txf(v("full_name_en"), 398, 218, 27, INK, "800", "left", 520);
+  txf(v("full_name_am"), 398, 185, 25, INK, "800", "left", 520);
+  txf(v("full_name_en"), 398, 218, 26, INK, "800", "left", 520);
 
   txf("የትውልድ ቀን | Date of Birth", 398, 256, 20, lc, "800", "left", 420);
   const fmtEcMon = (d) => {
@@ -3086,12 +3146,14 @@ async function render(rawF, bw) {
   [["region_am", "region"], ["zone_am", "zone"], ["woreda_am", "woreda"]].forEach(([a, e], idx) => {
     const amLine = cleanAddrStr(v(a));
     if (amLine) {
-      txb(amLine, 55, y, 25.5, INK, "800", "left", 580);
+      const amMaxW = (a === "zone_am" && amLine.length > 18) ? 900 : 385;
+      txb(amLine, 55, y, 25.5, INK, "800", "left", amMaxW);
       y += 27;
     }
     const enLine = cleanAddrStr(v(e));
     if (enLine) {
-      txb(enLine, 55, y, 25.5, INK, "800", "left", 580);
+      const enMaxW = (e === "zone" && enLine.length > 22) ? 900 : 385;
+      txb(enLine, 55, y, 25.5, INK, "800", "left", enMaxW);
       y += (idx < 2 ? 44 : 34);
     }
   });
@@ -3102,6 +3164,14 @@ async function render(rawF, bw) {
   cb.fill();
   if (qrImg) {
     cb.drawImage(qrImg, sx(460), sy(40), sx(494), sy(494));
+  }
+  const _zoneAm = cleanAddrStr(v("zone_am"));
+  const _zoneEn = cleanAddrStr(v("zone"));
+  if (_zoneAm && _zoneAm.length > 18) {
+    txb(_zoneAm, 55, 344, 25.5, INK, "800", "left", 900);
+  }
+  if (_zoneEn && _zoneEn.length > 22) {
+    txb(_zoneEn, 55, 371, 25.5, INK, "800", "left", 900);
   } else if (v("qr_data") || v("id_number")) {
     const q = qrcode(0, "H");
     q.addData(v("qr_data") || v("id_number"));
