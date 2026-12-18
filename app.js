@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "310",
+    version: "311",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v310", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v311", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3224,44 +3224,10 @@ async function render(rawF, bw) {
     const qy = Math.round(sy(40));
     const qw = Math.max(1, Math.round(sx(494)));
     const qh = Math.max(1, Math.round(sy(494)));
-    // Hard-clear QR region so no prior or ghosted overlay remains underneath
-    cb.clearRect(qx, qy, qw, qh);
     cb.fillStyle = "#ffffff";
     cb.fillRect(qx, qy, qw, qh);
-
-    const qrCv = document.createElement("canvas");
-    qrCv.width = qw;
-    qrCv.height = qh;
-    const qCtx = qrCv.getContext("2d");
-    qCtx.imageSmoothingEnabled = false;
-    qCtx.fillStyle = "#ffffff";
-    qCtx.fillRect(0, 0, qw, qh);
-    qCtx.globalCompositeOperation = "source-over";
-    qCtx.drawImage(qrImg, 0, 0, qw, qh);
-
-    // Strip ghosted/double-exposed secondary QR artifacts by thresholding dark modules cleanly
-    try {
-      const qi = qCtx.getImageData(0, 0, qw, qh);
-      const qd = qi.data;
-      for (let i = 0; i < qd.length; i += 4) {
-        const lum = 0.299 * qd[i] + 0.587 * qd[i + 1] + 0.114 * qd[i + 2];
-        const alpha = qd[i + 3] / 255;
-        const effLum = lum * alpha + 255 * (1 - alpha);
-        const vq = effLum < 128 ? 0 : 255;
-        qd[i] = vq; qd[i + 1] = vq; qd[i + 2] = vq; qd[i + 3] = 255;
-      }
-      qCtx.putImageData(qi, 0, 0);
-    } catch (_) {}
-
-    cb.globalCompositeOperation = "source-over";
-    cb.drawImage(qrCv, qx, qy, qw, qh);
+    cb.drawImage(qrImg, qx, qy, qw, qh);
     cb.restore();
-  }
-  if (_zoneRows.length) {
-    for (const zr of _zoneRows) {
-      const boxW = Math.min(720, zr.maxW);
-      txb(zr.text, 55, zr.y, 25.5, INK, "800", "left", boxW);
-    }
   } else if (v("qr_data") || v("id_number")) {
     const q = qrcode(0, "H");
     q.addData(v("qr_data") || v("id_number"));
