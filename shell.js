@@ -1386,8 +1386,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
     });
   }
 
-  if (Q("#sel-next5")) {
-    Q("#sel-next5").onclick = () => {
+  if (Q("#sel-seq")) {
     Q("#sel-seq").onclick = () => {
       if (!H.length) return notify("No conversions in history yet", "err");
       const curMax = sel.size ? Math.max(...sel) : -1;
