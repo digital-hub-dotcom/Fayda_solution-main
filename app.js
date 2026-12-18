@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "312",
+    version: "313",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v312", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v313", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2775,7 +2775,9 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
       const prob = mProb[idx];
 
       // Neck/jaw side-pocket white/neutral removal (preserves lower torso shirts/jackets)
-      const inNeckZone = (y >= h * 0.36 && y <= h * 0.78 && (x < w * 0.40 || x > w * 0.60));
+      // Protect interior white shirts/jackets/collars (e.g. white collar in 1000076373.png)
+      const inShirtInterior = (y >= h * 0.56 && x >= w * 0.14 && x <= w * 0.86 && prob >= 0.42);
+      const inNeckZone = (!inShirtInterior && y >= h * 0.36 && y <= h * 0.76 && (x < w * 0.35 || x > w * 0.65));
       if (inNeckZone && lum > 208 && sat < 28 && prob < 0.88) return true;
 
       if (personMask[idx] && prob >= 0.52) return false;
@@ -2824,7 +2826,7 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
       const r = od[p], g = od[p + 1], b = od[p + 2];
       const lum = lumArr[i];
       const sat = Math.max(r, g, b) - Math.min(r, g, b);
-      const inNeckPocket = (y >= h * 0.36 && y <= h * 0.80 && (x < w * 0.38 || x > w * 0.62) && lum > 205 && sat < 30 && prob < 0.88);
+      const inNeckPocket = (y >= h * 0.36 && y <= h * 0.74 && (x < w * 0.34 || x > w * 0.66) && lum > 218 && sat < 24 && prob < 0.55);
 
       if (bgFlood[i] || inNeckPocket) {
         od[p + 3] = 0;
@@ -2850,7 +2852,7 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
         if (!touchesBg) continue;
         const lum = lumArr[i];
         const sat = Math.max(od[p], od[p + 1], od[p + 2]) - Math.min(od[p], od[p + 1], od[p + 2]);
-        if (y < h * 0.80 && lum > 186 && sat < 32) fringe.push(i);
+        if (y < h * 0.68 && lum > 205 && sat < 25) fringe.push(i);
       }
     }
     for (let k = 0; k < fringe.length; k++) od[fringe[k] * 4 + 3] = 0;
