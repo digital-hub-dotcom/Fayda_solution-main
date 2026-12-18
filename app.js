@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "275",
+    version: "278",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v275", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v278", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2275,17 +2275,21 @@ function drawPortrait(c, img, x, y, w, h, bw, keepWhite) {
     ? "grayscale(1) brightness(1.12) contrast(1.18)"
     : "brightness(1.14) contrast(1.10) saturate(1.18)";
 
-  // Give generous breathing space on top so hair, hijab, or headwear is never cut,
-  // while keeping the full shoulders anchored cleanly at the bottom of the slot
-  const topPad = Math.round(h * 0.06);
-  const availH = Math.max(1, h - topPad);
-  const scale = Math.min(w / iw, availH / ih);
-  const drawW = iw * scale;
-  const drawH = ih * scale;
-  const drawX = x + (w - drawW) * 0.5;
-  const drawY = y + topPad + (availH - drawH);
+  // Expand to fill the portrait slot edge-to-edge (up to the red boundary lines)
+  const tr = h / w;
+  let sx0 = 0, sy0 = 0, sw = iw, sh = ih;
+  if (ih / iw > tr) {
+    const nh = iw * tr;
+    // Keep top hair headroom while extending shoulders down to bottom line
+    sy0 = Math.max(0, Math.min(ih - nh, (ih - nh) * 0.22));
+    sh = nh;
+  } else {
+    const nw = ih / tr;
+    sx0 = Math.max(0, (iw - nw) * 0.5);
+    sw = nw;
+  }
 
-  c.drawImage(clean, 0, 0, iw, ih, drawX, drawY, drawW, drawH);
+  c.drawImage(clean, sx0, sy0, sw, sh, x, y, w, h);
   c.restore();
 }
 
@@ -2476,7 +2480,7 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
       let settled = false;
       const guard = setTimeout(() => {
         if (!settled) { settled = true; resolve(null); }
-      }, 6000);
+      }, 6500);
       seg.onResults((results) => {
         if (settled) return;
         settled = true;
@@ -2494,7 +2498,6 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
 
     if (!maskCanvas) return runPrecisionPersonCutout(srcCanvas, false);
 
-    // Upscale segmentation mask to full portrait resolution & apply smooth matte threshold
     const mCv = document.createElement("canvas");
     mCv.width = w;
     mCv.height = h;
@@ -2511,19 +2514,76 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
     oCtx.drawImage(srcCanvas, 0, 0, w, h);
     const outImg = oCtx.getImageData(0, 0, w, h);
     const od = outImg.data;
+    const nPx = w * h;
 
-    for (let i = 0; i < w * h; i++) {
-      // MediaPipe mask stores probability in R channel [0..255]
+    // Build refined person mask combining AI probability + white-garment shoulder span seal
+    const personMask = new Uint8Array(nPx);
+    for (let i = 0; i < nPx; i++) {
       const prob = mData[i * 4] / 255;
-      if (prob < 0.22) {
+      if (prob >= 0.20) personMask[i] = 1;
+    }
+
+    // Seal interior gaps inside the lower shoulder/t-shirt silhouette per row
+    const sealStartY = Math.max(0, Math.round(h * 0.45));
+    for (let y = sealStartY; y < h; y++) {
+      let left = -1, right = -1;
+      const rowOff = y * w;
+      for (let x = 0; x < w; x++) {
+        if (personMask[rowOff + x]) {
+          if (left === -1) left = x;
+          right = x;
+        }
+      }
+      if (left !== -1 && right > left && (right - left) >= Math.round(w * 0.25)) {
+        for (let x = left; x <= right; x++) {
+          const idx = rowOff + x;
+          const p = idx * 4;
+          const lum = 0.299 * od[p] + 0.587 * od[p + 1] + 0.114 * od[p + 2];
+          const sat = Math.max(od[p], od[p + 1], od[p + 2]) - Math.min(od[p], od[p + 1], od[p + 2]);
+          if (lum >= 65 && sat < 75) personMask[idx] = 1;
+        }
+      }
+    }
+
+    // Apply smooth AI + garment matte alpha
+    for (let i = 0; i < nPx; i++) {
+      const prob = mData[i * 4] / 255;
+      if (personMask[i] && prob < 0.20) {
+        od[i * 4 + 3] = 255;
+      } else if (prob < 0.20) {
         od[i * 4 + 3] = 0;
-      } else if (prob > 0.52) {
+      } else if (prob > 0.50) {
         od[i * 4 + 3] = 255;
       } else {
-        const smoothAlpha = Math.round(((prob - 0.22) / (0.52 - 0.22)) * 255);
+        const smoothAlpha = Math.round(((prob - 0.20) / (0.50 - 0.20)) * 255);
         od[i * 4 + 3] = Math.max(0, Math.min(255, smoothAlpha));
       }
     }
+
+    // Defringe curved white cutout halos along boundary pixels
+    const cleanAlpha = new Uint8ClampedArray(nPx);
+    for (let i = 0; i < nPx; i++) cleanAlpha[i] = od[i * 4 + 3];
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x;
+        const a = cleanAlpha[i];
+        if (a === 0) continue;
+        const p = i * 4;
+        const r = od[p], g = od[p + 1], b = od[p + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const sat = Math.max(r, g, b) - Math.min(r, g, b);
+        const touchesBg = (
+          cleanAlpha[i - 1] === 0 || cleanAlpha[i + 1] === 0 ||
+          cleanAlpha[i - w] === 0 || cleanAlpha[i + w] === 0
+        );
+        if (touchesBg && lum > 182 && sat < 52 && y < h * 0.54) {
+          od[p + 3] = 0;
+        } else if (touchesBg && lum > 205 && sat < 35) {
+          od[p + 3] = Math.min(a, 60);
+        }
+      }
+    }
+
     oCtx.putImageData(outImg, 0, 0);
     return outCv;
   } catch (_) {
