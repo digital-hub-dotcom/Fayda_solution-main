@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "311",
+    version: "312",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v311", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v312", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2349,19 +2349,31 @@ function drawPortrait(c, img, x, y, w, h, bw, keepWhite) {
   const iw = clean.width, ih = clean.height;
   if (!iw || !ih) return;
 
-  c.save();
-  if (keepWhite) { c.fillStyle = "#fff"; c.fillRect(x, y, w, h); }
-  c.filter = (bw || window._bwProfile)
-    ? "grayscale(1) brightness(1.12) contrast(1.18)"
-    : "brightness(1.14) contrast(1.10) saturate(1.18)";
+  const isMini = (w <= 140 && h <= 160);
+  const isBw = Boolean(bw || window._bwProfile);
 
-  // Expand to fill the portrait slot edge-to-edge (up to the red boundary lines)
+  // Build feathered, anti-aliased portrait canvas with matched exposure/contrast
+  const pCv = document.createElement("canvas");
+  pCv.width = Math.max(1, Math.round(w));
+  pCv.height = Math.max(1, Math.round(h));
+  const pCtx = pCv.getContext("2d");
+  applyHighQualitySmoothing(pCtx);
+
+  if (keepWhite) {
+    pCtx.fillStyle = "#ffffff";
+    pCtx.fillRect(0, 0, pCv.width, pCv.height);
+  }
+
+  // Unified exposure & contrast across both primary and mini portraits
+  pCtx.filter = isBw
+    ? "grayscale(1) brightness(1.13) contrast(1.11)"
+    : "brightness(1.16) contrast(1.07) saturate(1.10)";
+
   const tr = h / w;
   let sx0 = 0, sy0 = 0, sw = iw, sh = ih;
   if (ih / iw > tr) {
     const nh = iw * tr;
-    // Keep top hair headroom while extending shoulders down to bottom line
-    sy0 = Math.max(0, Math.min(ih - nh, (ih - nh) * 0.22));
+    sy0 = Math.max(0, Math.min(ih - nh, (ih - nh) * 0.18));
     sh = nh;
   } else {
     const nw = ih / tr;
@@ -2369,10 +2381,85 @@ function drawPortrait(c, img, x, y, w, h, bw, keepWhite) {
     sw = nw;
   }
 
-  c.drawImage(clean, sx0, sy0, sw, sh, x, y, w, h);
+  // Slight horizontal inset on main portrait so shoulders don't clip abruptly against the card edge
+  const insetX = isMini ? 0 : Math.max(1, Math.round(pCv.width * 0.025));
+  const drawW = Math.max(1, pCv.width - insetX * 2);
+  pCtx.drawImage(clean, sx0, sy0, sw, sh, insetX, 0, drawW, pCv.height);
+
+  // Soft edge feathering + bottom shoulder fade (only when transparent / not keepWhite)
+  if (!keepWhite) {
+    try {
+      const pImg = pCtx.getImageData(0, 0, pCv.width, pCv.height);
+      const pd = pImg.data;
+      const pw = pCv.width, ph = pCv.height;
+
+      // Soften dark/light edge halos on pixels adjacent to transparency
+      for (let y0 = 1; y0 < ph - 1; y0++) {
+        const row = y0 * pw;
+        for (let x0 = 1; x0 < pw - 1; x0++) {
+          const i = row + x0;
+          const p = i * 4;
+          const a = pd[p + 3];
+          if (a === 0) continue;
+          const n0 = pd[(i - 1) * 4 + 3], n1 = pd[(i + 1) * 4 + 3];
+          const n2 = pd[(i - pw) * 4 + 3], n3 = pd[(i + pw) * 4 + 3];
+          const minN = Math.min(n0, n1, n2, n3);
+          if (minN < 180) {
+            const lum = 0.299 * pd[p] + 0.587 * pd[p + 1] + 0.114 * pd[p + 2];
+            const edgeFactor = Math.max(0.25, Math.min(1, (minN + a) / 360));
+            pd[p + 3] = Math.round(a * edgeFactor);
+            // Lift dark hair/shoulder halo slightly toward neutral midtone
+            if (lum < 65 && !isBw) {
+              pd[p] = Math.min(255, pd[p] + 10);
+              pd[p + 1] = Math.min(255, pd[p + 1] + 10);
+              pd[p + 2] = Math.min(255, pd[p + 2] + 10);
+            }
+          }
+        }
+      }
+
+      // Smooth vertical bottom-edge fade so shoulders blend into the security background
+      const fadeStart = Math.round(ph * 0.86);
+      for (let y0 = fadeStart; y0 < ph; y0++) {
+        const t = (y0 - fadeStart) / Math.max(1, ph - fadeStart);
+        const fade = Math.max(0, 1 - t * t * 0.88);
+        const row = y0 * pw;
+        for (let x0 = 0; x0 < pw; x0++) {
+          const p = (row + x0) * 4;
+          pd[p + 3] = Math.round(pd[p + 3] * fade);
+        }
+      }
+
+      // Subtle left/right vignette on main portrait
+      if (!isMini) {
+        const sideBand = Math.max(2, Math.round(pw * 0.06));
+        for (let y0 = 0; y0 < ph; y0++) {
+          const row = y0 * pw;
+          for (let x0 = 0; x0 < sideBand; x0++) {
+            const fL = (x0 + 1) / sideBand;
+            const pL = (row + x0) * 4;
+            pd[pL + 3] = Math.round(pd[pL + 3] * (0.55 + 0.45 * fL));
+          }
+          for (let x0 = pw - sideBand; x0 < pw; x0++) {
+            const fR = (pw - x0) / sideBand;
+            const pR = (row + x0) * 4;
+            pd[pR + 3] = Math.round(pd[pR + 3] * (0.55 + 0.45 * fR));
+          }
+        }
+      }
+
+      pCtx.putImageData(pImg, 0, 0);
+    } catch (_) {}
+  }
+
+  c.save();
+  applyHighQualitySmoothing(c);
+  if (isMini && !keepWhite) {
+    c.globalAlpha = 0.94;
+  }
+  c.drawImage(pCv, x, y, w, h);
   c.restore();
 }
-
 /* ---------- HD Clarity & Crisp Detail Enhancer (Zero Blur) ---------- */
 function applyHighQualitySmoothing(ctx) {
   if (!ctx) return;
