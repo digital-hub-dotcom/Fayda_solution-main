@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "279",
+    version: "280",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v279", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v280", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2611,7 +2611,10 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
           od[p + 3] = 0;
         } else if (lum > 188 && sat < 45 && y < h * 0.54) {
           od[p + 3] = 0;
-        } else if (lum > 212 && sat < 30 && y < h * 0.54) {
+        } else if (y >= h * 0.54 && (x < w * 0.24 || x > w * 0.76) && lum > 175 && sat < 48 && (mData[i * 4] / 255) < 0.85) {
+          // Strip white jacket/shoulder edge patches along the outer shoulder box
+          od[p + 3] = 0;
+        } else if (lum > 212 && sat < 30) {
           od[p + 3] = Math.min(a, 60);
         }
       }
