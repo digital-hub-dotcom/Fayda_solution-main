@@ -461,7 +461,7 @@ window.FAYDA_STAGING_JSON = {
       "full_name_am": {
         "x": 398,
         "y": 184,
-        "size": 25.5,
+        "size": 24.5,
         "weight": "800",
         "align": "left",
         "maxW": 520
@@ -469,7 +469,7 @@ window.FAYDA_STAGING_JSON = {
       "full_name_en": {
         "x": 398,
         "y": 217,
-        "size": 26.5,
+        "size": 25.5,
         "weight": "800",
         "align": "left",
         "maxW": 520
@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "299",
+    version: "300",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v299", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v300", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2649,7 +2649,7 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
       const sat = Math.max(r, g, b) - Math.min(r, g, b);
       const dist = Math.hypot(r - bgR, g - bgG, b - bgB);
-      const isNeckSidePocket = (y >= h * 0.42 && y <= h * 0.78 && (x < w * 0.34 || x > w * 0.66) && prob < 0.36 && ((lum > 168 && sat < 42) || dist <= 40));
+      const isNeckSidePocket = (y >= h * 0.38 && y <= h * 0.86 && (x < w * 0.36 || x > w * 0.64) && prob < 0.54 && ((lum > 152 && sat < 52) || dist <= 48));
 
       if (bgFlood[i] || isNeckSidePocket) {
         od[p + 3] = 0;
@@ -2979,8 +2979,8 @@ async function render(rawF, bw) {
 
   /* Front Details Column (x = 398) — Labels + Values */
   txf("ሙሉ ስም | Full Name", 398, 152, 20, lc, "800", "left", 520);
-  txf(v("full_name_am"), 398, 185, 27, INK, "800", "left", 520);
-  txf(v("full_name_en"), 398, 218, 28, INK, "800", "left", 520);
+  txf(v("full_name_am"), 398, 185, 26, INK, "800", "left", 520);
+  txf(v("full_name_en"), 398, 218, 27, INK, "800", "left", 520);
 
   txf("የትውልድ ቀን | Date of Birth", 398, 256, 20, lc, "800", "left", 420);
   const fmtEcMon = (d) => {
@@ -3070,28 +3070,28 @@ async function render(rawF, bw) {
   };
 
   /* Left Column Details (x = 55) — Labels + Values */
-  txb("ስልክ | Phone Number", 55, 66, 21, lc, "800", "left", 560);
-  txb(v("phone_number"), 55, 100, 29, INK, "800", "left", 560);
+  txb("ስልክ | Phone Number", 55, 66, 21, lc, "800", "left", 580);
+  txb(v("phone_number"), 55, 100, 29, INK, "800", "left", 580);
 
-  txb("ዜግነት | Nationality", 55, 134, 21, lc, "800", "left", 560);
-  txb("(በተገለጸው መሰረት | Self Declared)", 55, 155, 15.5, lc, "800", "left", 560);
+  txb("ዜግነት | Nationality", 55, 134, 21, lc, "800", "left", 580);
+  txb("(በተገለጸው መሰረት | Self Declared)", 55, 155, 15.5, lc, "800", "left", 580);
   const rawNat = v("nationality") || "Ethiopian";
   const natLabel = /^ethiopia$/i.test(rawNat) ? "Ethiopian" : rawNat;
   const natAm = /ethiopia/i.test(natLabel) ? "ኢትዮጵያዊ" : (v("nationality_am") || natLabel);
-  txb(`${natAm} | ${natLabel}`, 55, 187, 27, INK, "800", "left", 560);
+  txb(`${natAm} | ${natLabel}`, 55, 187, 27, INK, "800", "left", 580);
 
-  txb("አድራሻ | Address", 55, 224, 21, lc, "800", "left", 560);
+  txb("አድራሻ | Address", 55, 224, 21, lc, "800", "left", 580);
   let y = 256;
   const cleanAddrStr = (s) => String(s || "").replace(/[!:;~^*]+$/g, "").trim();
   [["region_am", "region"], ["zone_am", "zone"], ["woreda_am", "woreda"]].forEach(([a, e], idx) => {
     const amLine = cleanAddrStr(v(a));
     if (amLine) {
-      txb(amLine, 55, y, 25.5, INK, "800", "left", 560);
+      txb(amLine, 55, y, 25.5, INK, "800", "left", 580);
       y += 27;
     }
     const enLine = cleanAddrStr(v(e));
     if (enLine) {
-      txb(enLine, 55, y, 25.5, INK, "800", "left", 560);
+      txb(enLine, 55, y, 25.5, INK, "800", "left", 580);
       y += (idx < 2 ? 44 : 34);
     }
   });
