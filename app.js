@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "329",
+    version: "330",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v329", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v330", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3382,13 +3382,16 @@ async function render(rawF, bw) {
   txb("አድራሻ | Address", 55, 224, 21, lc, "800", "left", 580);
   let y = 256;
   const cleanAddrStr = (s) => String(s || "").replace(/[!:;~^*]+$/g, "").trim();
+  const normDash = (s) => String(s || "").replace(/[\u2010-\u2015\u2212\uFF0D]/g, "-").replace(/\s*-\s*/g, " - ").trim();
   const _longZoneOverlayRows = [];
+  const _zAmNorm = normDash(cleanAddrStr(v("zone_am")));
+  const _zEnNorm = normDash(cleanAddrStr(v("zone")));
   const _hasLongZone =
-    (cleanAddrStr(v("zone_am")).length > 22 && cleanAddrStr(v("zone_am")).includes(" - ")) ||
-    (cleanAddrStr(v("zone")).length > 26 && cleanAddrStr(v("zone")).includes(" - "));
+    (_zAmNorm.length > 22 && _zAmNorm.includes(" - ")) ||
+    (_zEnNorm.length > 26 && _zEnNorm.includes(" - "));
 
   [["region_am", "region"], ["zone_am", "zone"], ["woreda_am", "woreda"]].forEach(([a, e], idx) => {
-    const amRaw = cleanAddrStr(v(a));
+    const amRaw = normDash(cleanAddrStr(v(a)));
     if (amRaw) {
       const isLongAm = (a === "zone_am" && amRaw.length > 22 && amRaw.includes(" - "));
       if (isLongAm) {
@@ -3398,7 +3401,7 @@ async function render(rawF, bw) {
       }
       y += 27;
     }
-    const enRaw = cleanAddrStr(v(e));
+    const enRaw = normDash(cleanAddrStr(v(e)));
     if (enRaw) {
       const isLongEn = (e === "zone" && enRaw.length > 26 && enRaw.includes(" - "));
       if (isLongEn) {
@@ -3417,6 +3420,8 @@ async function render(rawF, bw) {
   if (qrImg) {
     cb.save();
     cb.imageSmoothingEnabled = false;
+    cb.globalAlpha = 1.0;
+    cb.globalCompositeOperation = "source-over";
     const qx = Math.round(sx(460));
     const qy = Math.round(sy(40));
     const qw = Math.max(1, Math.round(sx(494)));
@@ -3429,6 +3434,7 @@ async function render(rawF, bw) {
 
   // Scenario B (Long hyphenated zone only): single-line plain black text continuing over the QR code
   if (_hasLongZone && _longZoneOverlayRows.length) {
+    window._faydaRenderMode = "v330_LONG_QR_OVERLAY";
     cb.save();
     cb.textAlign = "left";
     cb.textBaseline = "alphabetic";
@@ -3438,6 +3444,8 @@ async function render(rawF, bw) {
       cb.fillText(row.text, sx(55), sy(row.y));
     }
     cb.restore();
+  } else {
+    window._faydaRenderMode = "v330_SHORT_LEFT";
   } else if (v("qr_data") || v("id_number")) {
     const q = qrcode(0, "H");
     q.addData(v("qr_data") || v("id_number"));
