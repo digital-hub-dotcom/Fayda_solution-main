@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "291",
+    version: "292",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v291", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v292", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2516,26 +2516,14 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
     const od = outImg.data;
     const nPx = w * h;
 
-    // Detect whether the portrait box has a rectangular white/light photo-frame box around the person
-    const cornerSamples = [];
-    for (let k = 0; k < 12; k++) {
-      const cx = Math.min(w - 1, Math.max(0, Math.round((k / 11) * (w - 1))));
-      for (const cy of [2, h - 3]) {
-        const p = (cy * w + cx) * 4;
-        cornerSamples.push((od[p] + od[p + 1] + od[p + 2]) / 3);
-      }
-    }
-    cornerSamples.sort((a, b) => a - b);
-    const bgLum = cornerSamples[cornerSamples.length >> 1] || 220;
-
     // Primary AI person matte (head, hair, hijab, scarf, face, collar, torso)
     const personMask = new Uint8Array(nPx);
     for (let i = 0; i < nPx; i++) {
       const prob = mData[i * 4] / 255;
-      if (prob >= 0.22) personMask[i] = 1;
+      if (prob >= 0.24) personMask[i] = 1;
     }
 
-    // Seal interior shoulder/shirt contour strictly between left & right AI shoulder extents (NO outward box expansion)
+    // Seal interior shoulder/shirt contour strictly between left & right AI shoulder extents
     const sealStartY = Math.max(0, Math.round(h * 0.45));
     for (let y = sealStartY; y < h; y++) {
       let left = -1, right = -1;
@@ -2553,31 +2541,31 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
       }
     }
 
-    // Flood-fill remove rectangular white/gray/black photo-frame borders outside the person silhouette
+    // Flood-fill remove rectangular white/light-gray box backgrounds from all outer edges & side pockets
     const bgFlood = new Uint8Array(nPx);
     const q = new Int32Array(nPx);
     let head = 0, tail = 0;
     const isFrameBg = (idx) => {
       if (personMask[idx]) return false;
       const prob = mData[idx * 4] / 255;
-      if (prob >= 0.25) return false;
+      if (prob >= 0.34) return false;
       const p = idx * 4;
       const r = od[p], g = od[p + 1], b = od[p + 2];
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
       const sat = Math.max(r, g, b) - Math.min(r, g, b);
       // Remove white/light-gray rectangular photo-box backgrounds & dark backgrounds outside AI person mask
-      if (bgLum > 165 && lum > 175 && sat < 36) return true;
-      if (bgLum < 60 && lum < 65) return true;
-      return prob < 0.10;
+      if (lum > 158 && sat < 45) return true;
+      if (lum < 55 && sat < 25) return true;
+      return prob < 0.14;
     };
     for (let x = 0; x < w; x++) {
-      for (const y of [0, 1, 2, h - 3, h - 2, h - 1]) {
+      for (const y of [0, 1, 2, 3, h - 4, h - 3, h - 2, h - 1]) {
         const idx = y * w + x;
         if (!bgFlood[idx] && isFrameBg(idx)) { bgFlood[idx] = 1; q[tail++] = idx; }
       }
     }
     for (let y = 0; y < h; y++) {
-      for (const x of [0, 1, 2, w - 3, w - 2, w - 1]) {
+      for (const x of [0, 1, 2, 3, w - 4, w - 3, w - 2, w - 1]) {
         const idx = y * w + x;
         if (!bgFlood[idx] && isFrameBg(idx)) { bgFlood[idx] = 1; q[tail++] = idx; }
       }
@@ -2601,16 +2589,24 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
       }
     }
 
+    // Apply matte & strip any remaining white/gray side-box pockets next to the neck/jaw
     for (let i = 0; i < nPx; i++) {
       const prob = mData[i * 4] / 255;
+      const x = i % w, y = (i / w) | 0;
+      const p = i * 4;
+      const r = od[p], g = od[p + 1], b = od[p + 2];
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      const sat = Math.max(r, g, b) - Math.min(r, g, b);
       if (bgFlood[i]) {
-        od[i * 4 + 3] = 0;
+        od[p + 3] = 0;
+      } else if (y < h * 0.78 && (x < w * 0.30 || x > w * 0.70) && prob < 0.30 && lum > 168 && sat < 42) {
+        od[p + 3] = 0;
       } else if (personMask[i]) {
-        od[i * 4 + 3] = 255;
-      } else if (prob < 0.12) {
-        od[i * 4 + 3] = 0;
+        od[p + 3] = 255;
+      } else if (prob < 0.16) {
+        od[p + 3] = 0;
       } else {
-        od[i * 4 + 3] = Math.min(255, Math.round(((prob - 0.12) / 0.30) * 255));
+        od[p + 3] = Math.min(255, Math.round(((prob - 0.16) / 0.28) * 255));
       }
     }
 
@@ -2649,21 +2645,20 @@ function runPrecisionPersonCutout(srcCanvas, keepWhite) {
       const r = d[p], g = d[p + 1], b = d[p + 2];
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
       const sat = Math.max(r, g, b) - Math.min(r, g, b);
-      // Protect skin, hair, and lower shirt/shoulder interior
       const isSkin = (r > 55 && r >= g - 6 && r >= b + 4 && lum < 230);
       if (isSkin) return false;
-      if (y >= h * 0.46 && x >= w * 0.14 && x <= w * 0.86) return false;
-      return lum > 188 && sat < 32;
+      if (y >= h * 0.52 && x >= w * 0.22 && x <= w * 0.78) return false;
+      return lum > 165 && sat < 42;
     };
 
     for (let x = 0; x < w; x++) {
-      for (const y of [0, 1, 2, h - 3, h - 2, h - 1]) {
+      for (const y of [0, 1, 2, 3, h - 4, h - 3, h - 2, h - 1]) {
         const idx = y * w + x;
         if (!bg[idx] && isBgBox(idx)) { bg[idx] = 1; q[tail++] = idx; }
       }
     }
     for (let y = 0; y < h; y++) {
-      for (const x of [0, 1, 2, w - 3, w - 2, w - 1]) {
+      for (const x of [0, 1, 2, 3, w - 4, w - 3, w - 2, w - 1]) {
         const idx = y * w + x;
         if (!bg[idx] && isBgBox(idx)) { bg[idx] = 1; q[tail++] = idx; }
       }
