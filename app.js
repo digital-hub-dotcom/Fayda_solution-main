@@ -461,7 +461,7 @@ window.FAYDA_STAGING_JSON = {
       "full_name_am": {
         "x": 398,
         "y": 184,
-        "size": 26.5,
+        "size": 25.5,
         "weight": "800",
         "align": "left",
         "maxW": 520
@@ -469,7 +469,7 @@ window.FAYDA_STAGING_JSON = {
       "full_name_en": {
         "x": 398,
         "y": 217,
-        "size": 27.5,
+        "size": 26.5,
         "weight": "800",
         "align": "left",
         "maxW": 520
@@ -563,7 +563,7 @@ window.FAYDA_STAGING_JSON = {
         "size": 25.5,
         "weight": "800",
         "align": "left",
-        "maxW": 380,
+        "maxW": 560,
         "stepAm": 30,
         "stepEn": 38
       },
@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "297",
+    version: "299",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v297", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v299", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2558,53 +2558,65 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
     const od = outImg.data;
     const nPx = w * h;
 
-    // Base AI person matte
+    // Sample backdrop color from outer top & side borders (supports ANY background color: white, gray, blue, green, black)
+    const rs = [], gs = [], bs = [];
+    for (let x = 0; x < w; x += 2) {
+      for (const y of [1, Math.min(h - 2, 5)]) {
+        const p = (y * w + x) * 4;
+        rs.push(od[p]); gs.push(od[p + 1]); bs.push(od[p + 2]);
+      }
+    }
+    for (let y = 0; y < Math.round(h * 0.45); y += 3) {
+      for (const x of [1, w - 2]) {
+        const p = (y * w + x) * 4;
+        rs.push(od[p]); gs.push(od[p + 1]); bs.push(od[p + 2]);
+      }
+    }
+    rs.sort((a, b) => a - b); gs.sort((a, b) => a - b); bs.sort((a, b) => a - b);
+    const mid = rs.length >> 1;
+    const bgR = rs.length ? rs[mid] : 240;
+    const bgG = gs.length ? gs[mid] : 240;
+    const bgB = bs.length ? bs[mid] : 240;
+    const bgLum = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
+
+    // Trust AI segmentation probability directly for head, neck, shoulders, and clothing
+    // (No blind rectangular row-seal that traps white background patches next to the neck!)
     const personMask = new Uint8Array(nPx);
     for (let i = 0; i < nPx; i++) {
       const prob = mData[i * 4] / 255;
-      if (prob >= 0.28) personMask[i] = 1;
+      if (prob >= 0.30) personMask[i] = 1;
     }
 
-    // Seal interior shoulder/shirt contour strictly between left & right AI shoulder extents
-    const sealStartY = Math.max(0, Math.round(h * 0.46));
-    for (let y = sealStartY; y < h; y++) {
-      let left = -1, right = -1;
-      const rowOff = y * w;
-      for (let x = 0; x < w; x++) {
-        if (personMask[rowOff + x]) {
-          if (left === -1) left = x;
-          right = x;
-        }
-      }
-      if (left !== -1 && right > left) {
-        for (let x = left; x <= right; x++) personMask[rowOff + x] = 1;
-      }
-    }
-
-    // Flood-fill remove all white/light-gray rectangular box backgrounds connected to borders
+    // Flood-fill remove ANY-color background connected to the outer borders AND neck/shoulder side pockets
     const bgFlood = new Uint8Array(nPx);
     const q = new Int32Array(nPx);
     let head = 0, tail = 0;
-    const isWhiteBg = (idx) => {
+    const isOuterBg = (idx) => {
       if (personMask[idx]) return false;
       const prob = mData[idx * 4] / 255;
-      if (prob >= 0.42) return false;
+      if (prob >= 0.48) return false;
       const p = idx * 4;
       const r = od[p], g = od[p + 1], b = od[p + 2];
+      const dist = Math.hypot(r - bgR, g - bgG, b - bgB);
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
       const sat = Math.max(r, g, b) - Math.min(r, g, b);
-      return (lum > 152 && sat < 48) || prob < 0.14;
+      // Match sampled backdrop color (any color), or white/neutral background, or low AI prob
+      if (dist <= 42) return true;
+      if (bgLum > 165 && lum > 170 && sat < 45) return true;
+      if (bgLum < 65 && lum < 68 && sat < 30) return true;
+      return prob < 0.20;
     };
+
     for (let x = 0; x < w; x++) {
-      for (const y of [0, 1, 2, 3, h - 4, h - 3, h - 2, h - 1]) {
+      for (const y of [0, 1, 2, h - 2, h - 1]) {
         const idx = y * w + x;
-        if (!bgFlood[idx] && isWhiteBg(idx)) { bgFlood[idx] = 1; q[tail++] = idx; }
+        if (!bgFlood[idx] && isOuterBg(idx)) { bgFlood[idx] = 1; q[tail++] = idx; }
       }
     }
     for (let y = 0; y < h; y++) {
-      for (const x of [0, 1, 2, 3, w - 4, w - 3, w - 2, w - 1]) {
+      for (const x of [0, 1, 2, w - 3, w - 2, w - 1]) {
         const idx = y * w + x;
-        if (!bgFlood[idx] && isWhiteBg(idx)) { bgFlood[idx] = 1; q[tail++] = idx; }
+        if (!bgFlood[idx] && isOuterBg(idx)) { bgFlood[idx] = 1; q[tail++] = idx; }
       }
     }
     while (head < tail) {
@@ -2618,7 +2630,7 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
           const nx = x + dx;
           if (nx < 0 || nx >= w) continue;
           const nIdx = ny * w + nx;
-          if (!bgFlood[nIdx] && isWhiteBg(nIdx)) {
+          if (!bgFlood[nIdx] && isOuterBg(nIdx)) {
             bgFlood[nIdx] = 1;
             q[tail++] = nIdx;
           }
@@ -2626,7 +2638,8 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
       }
     }
 
-    // Apply alpha & strip side-box white regions next to head/neck/shoulders
+    // Apply clean alpha: white/colored shirts & jackets INSIDE personMask stay 100% opaque,
+    // while white/any-color background pockets outside personMask (including sides of the neck) are completely removed.
     let minX = w, minY = h, maxX = 0, maxY = 0;
     for (let i = 0; i < nPx; i++) {
       const prob = mData[i * 4] / 255;
@@ -2635,7 +2648,10 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
       const r = od[p], g = od[p + 1], b = od[p + 2];
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
       const sat = Math.max(r, g, b) - Math.min(r, g, b);
-      if (bgFlood[i] || (prob < 0.35 && lum > 168 && sat < 42 && y < h * 0.85)) {
+      const dist = Math.hypot(r - bgR, g - bgG, b - bgB);
+      const isNeckSidePocket = (y >= h * 0.42 && y <= h * 0.78 && (x < w * 0.34 || x > w * 0.66) && prob < 0.36 && ((lum > 168 && sat < 42) || dist <= 40));
+
+      if (bgFlood[i] || isNeckSidePocket) {
         od[p + 3] = 0;
       } else if (personMask[i]) {
         od[p + 3] = 255;
@@ -2644,6 +2660,7 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
       } else {
         od[p + 3] = Math.min(255, Math.round(((prob - 0.16) / 0.28) * 255));
       }
+
       if (od[p + 3] > 32) {
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
@@ -2653,7 +2670,7 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
     }
     oCtx.putImageData(outImg, 0, 0);
 
-    // Crop tightly to the detected person bounding box (with small 2% safety margin)
+    // Tight crop to the person bounding box (2% margin)
     if (maxX > minX && maxY > minY) {
       const padX = Math.max(2, Math.round((maxX - minX) * 0.02));
       const padY = Math.max(2, Math.round((maxY - minY) * 0.02));
@@ -2690,6 +2707,20 @@ function runPrecisionPersonCutout(srcCanvas, keepWhite) {
     const d = img.data;
     const nPx = w * h;
 
+    // Sample backdrop color from outer border pixels (supports any color background)
+    const rs = [], gs = [], bs = [];
+    for (let x = 0; x < w; x += 2) {
+      for (const y of [1, Math.min(h - 2, 5)]) {
+        const p = (y * w + x) * 4;
+        rs.push(d[p]); gs.push(d[p + 1]); bs.push(d[p + 2]);
+      }
+    }
+    rs.sort((a, b) => a - b); gs.sort((a, b) => a - b); bs.sort((a, b) => a - b);
+    const mid = rs.length >> 1;
+    const bgR = rs.length ? rs[mid] : 235;
+    const bgG = gs.length ? gs[mid] : 235;
+    const bgB = bs.length ? bs[mid] : 235;
+
     const bg = new Uint8Array(nPx);
     const q = new Int32Array(nPx);
     let head = 0, tail = 0;
@@ -2703,18 +2734,20 @@ function runPrecisionPersonCutout(srcCanvas, keepWhite) {
       const sat = Math.max(r, g, b) - Math.min(r, g, b);
       const isSkin = (r > 55 && r >= g - 6 && r >= b + 4 && lum < 230);
       if (isSkin) return false;
-      if (y >= h * 0.52 && x >= w * 0.24 && x <= w * 0.76) return false;
-      return lum > 156 && sat < 45;
+      // Protect lower torso/shirt interior while allowing flood-fill around the neck & upper shoulders
+      if (y >= h * 0.62 && x >= w * 0.22 && x <= w * 0.78) return false;
+      const dist = Math.hypot(r - bgR, g - bgG, b - bgB);
+      return dist <= 40 || (lum > 165 && sat < 42);
     };
 
     for (let x = 0; x < w; x++) {
-      for (const y of [0, 1, 2, 3, h - 4, h - 3, h - 2, h - 1]) {
+      for (const y of [0, 1, 2, h - 2, h - 1]) {
         const idx = y * w + x;
         if (!bg[idx] && isBgBox(idx)) { bg[idx] = 1; q[tail++] = idx; }
       }
     }
     for (let y = 0; y < h; y++) {
-      for (const x of [0, 1, 2, 3, w - 4, w - 3, w - 2, w - 1]) {
+      for (const x of [0, 1, 2, w - 3, w - 2, w - 1]) {
         const idx = y * w + x;
         if (!bg[idx] && isBgBox(idx)) { bg[idx] = 1; q[tail++] = idx; }
       }
@@ -2946,8 +2979,8 @@ async function render(rawF, bw) {
 
   /* Front Details Column (x = 398) — Labels + Values */
   txf("ሙሉ ስም | Full Name", 398, 152, 20, lc, "800", "left", 520);
-  txf(v("full_name_am"), 398, 185, 28, INK, "800", "left", 520);
-  txf(v("full_name_en"), 398, 218, 29, INK, "800", "left", 520);
+  txf(v("full_name_am"), 398, 185, 27, INK, "800", "left", 520);
+  txf(v("full_name_en"), 398, 218, 28, INK, "800", "left", 520);
 
   txf("የትውልድ ቀን | Date of Birth", 398, 256, 20, lc, "800", "left", 420);
   const fmtEcMon = (d) => {
@@ -3037,28 +3070,28 @@ async function render(rawF, bw) {
   };
 
   /* Left Column Details (x = 55) — Labels + Values */
-  txb("ስልክ | Phone Number", 55, 66, 21, lc, "800", "left", 380);
-  txb(v("phone_number"), 55, 100, 29, INK, "800", "left", 380);
+  txb("ስልክ | Phone Number", 55, 66, 21, lc, "800", "left", 560);
+  txb(v("phone_number"), 55, 100, 29, INK, "800", "left", 560);
 
-  txb("ዜግነት | Nationality", 55, 134, 21, lc, "800", "left", 380);
-  txb("(በተገለጸው መሰረት | Self Declared)", 55, 155, 15.5, lc, "800", "left", 380);
+  txb("ዜግነት | Nationality", 55, 134, 21, lc, "800", "left", 560);
+  txb("(በተገለጸው መሰረት | Self Declared)", 55, 155, 15.5, lc, "800", "left", 560);
   const rawNat = v("nationality") || "Ethiopian";
   const natLabel = /^ethiopia$/i.test(rawNat) ? "Ethiopian" : rawNat;
   const natAm = /ethiopia/i.test(natLabel) ? "ኢትዮጵያዊ" : (v("nationality_am") || natLabel);
-  txb(`${natAm} | ${natLabel}`, 55, 187, 27, INK, "800", "left", 380);
+  txb(`${natAm} | ${natLabel}`, 55, 187, 27, INK, "800", "left", 560);
 
-  txb("አድራሻ | Address", 55, 224, 21, lc, "800", "left", 380);
+  txb("አድራሻ | Address", 55, 224, 21, lc, "800", "left", 560);
   let y = 256;
   const cleanAddrStr = (s) => String(s || "").replace(/[!:;~^*]+$/g, "").trim();
   [["region_am", "region"], ["zone_am", "zone"], ["woreda_am", "woreda"]].forEach(([a, e], idx) => {
     const amLine = cleanAddrStr(v(a));
     if (amLine) {
-      txb(amLine, 55, y, 25.5, INK, "800", "left", 380);
+      txb(amLine, 55, y, 25.5, INK, "800", "left", 560);
       y += 27;
     }
     const enLine = cleanAddrStr(v(e));
     if (enLine) {
-      txb(enLine, 55, y, 25.5, INK, "800", "left", 380);
+      txb(enLine, 55, y, 25.5, INK, "800", "left", 560);
       y += (idx < 2 ? 44 : 34);
     }
   });
@@ -3103,8 +3136,8 @@ async function render(rawF, bw) {
   txb(`FIN ${finFmt}`, 118, 538, 22, INK, "800", "left", 220);
 
   /* Bottom Legal Disclaimer */
-  txb("ይህ መታወቂያ ጠፍቶ ካገኛችሁት በአቅራቢያዎ ላለ ፖሊስ ጣቢያ ወይም ለተቋሙ ያስረክቡ። ለተጨማሪ 9779 ላይ ይደውሉ ወይም id.et/cardprint ይጎብኙ።", 55, 579, 11.2, "#1f2937", "600", "left", 690);
-  txb("If lost and found, please return to nearby police station or to the institution. Call 9779 or visit id.et/cardprint for more.", 55, 597, 11.2, "#1f2937", "600", "left", 690);
+  txb("ይህ መታወቂያ ጠፍቶ ካገኛችሁት በአቅራቢያዎ ላለ ፖሊስ ጣቢያ ወይም ለተቋሙ ያስረክቡ። ለተጨማሪ 9779 ላይ ይደውሉ ወይም id.et/cardprint ይጎብኙ።", 55, 579, 12.2, "#1f2937", "600", "left", 690);
+  txb("If lost and found, please return to nearby police station or to the institution. Call 9779 or visit id.et/cardprint for more.", 55, 597, 12.2, "#1f2937", "600", "left", 690);
 
   /* Serial Number (SN) White Box (Bottom-Right) */
   roundRectPath(cb, sx(764), sy(564), sx(200), sy(36), 7);
