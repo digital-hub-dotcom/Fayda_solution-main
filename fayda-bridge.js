@@ -277,3 +277,5 @@
 
   window.FaydaBridge = { call, rpc, pull, use, pay, start, publish() {} };
 })();
+
+// Optional v315 Python rembg pre-cut PNG helper reference: python/cutout_portrait.py
