@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "309",
+    version: "310",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v309", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v310", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3220,27 +3220,41 @@ async function render(rawF, bw) {
   if (qrImg) {
     cb.save();
     cb.imageSmoothingEnabled = false;
+    const qx = Math.round(sx(460));
+    const qy = Math.round(sy(40));
+    const qw = Math.max(1, Math.round(sx(494)));
+    const qh = Math.max(1, Math.round(sy(494)));
+    // Hard-clear QR region so no prior or ghosted overlay remains underneath
+    cb.clearRect(qx, qy, qw, qh);
+    cb.fillStyle = "#ffffff";
+    cb.fillRect(qx, qy, qw, qh);
+
     const qrCv = document.createElement("canvas");
-    qrCv.width = Math.max(1, Math.round(sx(494)));
-    qrCv.height = Math.max(1, Math.round(sy(494)));
+    qrCv.width = qw;
+    qrCv.height = qh;
     const qCtx = qrCv.getContext("2d");
     qCtx.imageSmoothingEnabled = false;
     qCtx.fillStyle = "#ffffff";
-    qCtx.fillRect(0, 0, qrCv.width, qrCv.height);
-    qCtx.filter = "contrast(1.45) brightness(1.03)";
-    qCtx.drawImage(qrImg, 0, 0, qrCv.width, qrCv.height);
-    // Snap near-gray/anti-aliased QR modules to crisp pure black/white for reliable scanning
+    qCtx.fillRect(0, 0, qw, qh);
+    qCtx.globalCompositeOperation = "source-over";
+    qCtx.drawImage(qrImg, 0, 0, qw, qh);
+
+    // Strip ghosted/double-exposed secondary QR artifacts by thresholding dark modules cleanly
     try {
-      const qi = qCtx.getImageData(0, 0, qrCv.width, qrCv.height);
+      const qi = qCtx.getImageData(0, 0, qw, qh);
       const qd = qi.data;
       for (let i = 0; i < qd.length; i += 4) {
         const lum = 0.299 * qd[i] + 0.587 * qd[i + 1] + 0.114 * qd[i + 2];
-        const vq = lum < 145 ? 0 : 255;
+        const alpha = qd[i + 3] / 255;
+        const effLum = lum * alpha + 255 * (1 - alpha);
+        const vq = effLum < 128 ? 0 : 255;
         qd[i] = vq; qd[i + 1] = vq; qd[i + 2] = vq; qd[i + 3] = 255;
       }
       qCtx.putImageData(qi, 0, 0);
     } catch (_) {}
-    cb.drawImage(qrCv, sx(460), sy(40), sx(494), sy(494));
+
+    cb.globalCompositeOperation = "source-over";
+    cb.drawImage(qrCv, qx, qy, qw, qh);
     cb.restore();
   }
   if (_zoneRows.length) {
