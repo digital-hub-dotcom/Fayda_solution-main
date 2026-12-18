@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "280",
+    version: "281",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v280", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v281", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2616,6 +2616,58 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
           od[p + 3] = 0;
         } else if (lum > 212 && sat < 30) {
           od[p + 3] = Math.min(a, 60);
+        }
+      }
+    }
+
+    // Connected-component pruning: remove side wall/wedge/curtain islands not attached to the person
+    const alphaMask = new Uint8Array(nPx);
+    for (let i = 0; i < nPx; i++) alphaMask[i] = od[i * 4 + 3] > 24 ? 1 : 0;
+    const compId = new Int32Array(nPx);
+    compId.fill(-1);
+    const compSizes = [];
+    const compTouchesFace = [];
+    const bfsQ = new Int32Array(nPx);
+    let cid = 0;
+    for (let i = 0; i < nPx; i++) {
+      if (!alphaMask[i] || compId[i] !== -1) continue;
+      let head = 0, tail = 0, touchesFace = 0;
+      compId[i] = cid;
+      bfsQ[tail++] = i;
+      while (head < tail) {
+        const cur = bfsQ[head++];
+        const cx = cur % w, cy = (cur / w) | 0;
+        if (cx >= w * 0.24 && cx <= w * 0.76 && cy >= h * 0.14 && cy <= h * 0.72) touchesFace = 1;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = cy + dy;
+          if (ny < 0 || ny >= h) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = cx + dx;
+            if (nx < 0 || nx >= w) continue;
+            const ni = ny * w + nx;
+            if (alphaMask[ni] && compId[ni] === -1) {
+              compId[ni] = cid;
+              bfsQ[tail++] = ni;
+            }
+          }
+        }
+      }
+      compSizes.push(tail);
+      compTouchesFace.push(touchesFace);
+      cid++;
+    }
+    let bestCid = -1, bestSize = 0;
+    for (let c = 0; c < cid; c++) {
+      if (compTouchesFace[c] && compSizes[c] > bestSize) {
+        bestSize = compSizes[c];
+        bestCid = c;
+      }
+    }
+    if (bestCid !== -1) {
+      for (let i = 0; i < nPx; i++) {
+        if (alphaMask[i] && compId[i] !== bestCid && compSizes[compId[i]] < bestSize * 0.35) {
+          od[i * 4 + 3] = 0;
         }
       }
     }
