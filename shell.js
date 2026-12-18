@@ -1763,7 +1763,9 @@ async function rerenderAllHistoryToCurrentTemplate() {
     console.error(e);
     renderFallbackSlots();
   }
-})();
+})()
+}
+};
 
 
 ;(function () {
