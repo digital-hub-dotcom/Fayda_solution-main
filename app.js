@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "308",
+    version: "309",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v308", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v309", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3218,7 +3218,30 @@ async function render(rawF, bw) {
   cb.fillStyle = "#ffffff";
   cb.fill();
   if (qrImg) {
-    cb.drawImage(qrImg, sx(460), sy(40), sx(494), sy(494));
+    cb.save();
+    cb.imageSmoothingEnabled = false;
+    const qrCv = document.createElement("canvas");
+    qrCv.width = Math.max(1, Math.round(sx(494)));
+    qrCv.height = Math.max(1, Math.round(sy(494)));
+    const qCtx = qrCv.getContext("2d");
+    qCtx.imageSmoothingEnabled = false;
+    qCtx.fillStyle = "#ffffff";
+    qCtx.fillRect(0, 0, qrCv.width, qrCv.height);
+    qCtx.filter = "contrast(1.45) brightness(1.03)";
+    qCtx.drawImage(qrImg, 0, 0, qrCv.width, qrCv.height);
+    // Snap near-gray/anti-aliased QR modules to crisp pure black/white for reliable scanning
+    try {
+      const qi = qCtx.getImageData(0, 0, qrCv.width, qrCv.height);
+      const qd = qi.data;
+      for (let i = 0; i < qd.length; i += 4) {
+        const lum = 0.299 * qd[i] + 0.587 * qd[i + 1] + 0.114 * qd[i + 2];
+        const vq = lum < 145 ? 0 : 255;
+        qd[i] = vq; qd[i + 1] = vq; qd[i + 2] = vq; qd[i + 3] = 255;
+      }
+      qCtx.putImageData(qi, 0, 0);
+    } catch (_) {}
+    cb.drawImage(qrCv, sx(460), sy(40), sx(494), sy(494));
+    cb.restore();
   }
   if (_zoneRows.length) {
     for (const zr of _zoneRows) {
