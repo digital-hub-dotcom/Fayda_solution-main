@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "325",
+    version: "327",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v325", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v327", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3430,10 +3430,7 @@ async function render(rawF, bw) {
     cb.lineJoin = "round";
     cb.miterLimit = 2;
     for (const row of _qrOverlayAddrRows) {
-      // Draw directly on top of the QR code without width-clamping so long suffixes like "- Boku Shanan" continue across the line
-      cb.strokeStyle = "rgba(255,255,255,0.95)";
-      cb.lineWidth = Math.max(3, sy(4.0));
-      cb.strokeText(row.text, sx(55), sy(row.y));
+      // Draw directly on top of the QR code in plain black font (no white stroke, no background box)
       cb.fillStyle = INK;
       cb.fillText(row.text, sx(55), sy(row.y));
     }
