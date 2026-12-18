@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "319",
+    version: "320",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v319", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v320", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3812,4 +3812,68 @@ window.photoshopClickSelectAndCutout = async function(srcCanvas, clickXRatio, cl
     return out;
   }
   return cut;
+};
+
+/* ---------- v320: Canva/remove.bg-Grade Hybrid Cutout Pipeline ---------- */
+// Set this to your deployed free Hugging Face Space URL (e.g. "https://<user>-fayda-cutout.hf.space/cutout")
+window.FAYDA_CUTOUT_API = window.FAYDA_CUTOUT_API || "";
+
+window.hasExistingTransparency = function(srcCanvas) {
+  if (!srcCanvas || !srcCanvas.width || !srcCanvas.height) return false;
+  try {
+    const w = srcCanvas.width, h = srcCanvas.height;
+    const ctx = srcCanvas.getContext("2d");
+    const d = ctx.getImageData(0, 0, w, h).data;
+    let transparentBorder = 0, totalBorder = 0;
+    for (let x = 0; x < w; x += Math.max(1, Math.floor(w / 40))) {
+      for (const y of [0, 1, h - 2, h - 1]) {
+        totalBorder++;
+        if (d[(y * w + x) * 4 + 3] < 40) transparentBorder++;
+      }
+    }
+    return totalBorder > 0 && (transparentBorder / totalBorder) > 0.35;
+  } catch (_) { return false; }
+};
+
+window.runCanvaGradeCutoutAsync = async function(srcCanvas, keepWhite) {
+  if (!srcCanvas || !srcCanvas.width || !srcCanvas.height) return srcCanvas;
+  if (keepWhite) return runPrecisionPersonCutout(srcCanvas, true);
+
+  // 1. Direct Transparent PNG Bypass: if already cut out in Canva / remove.bg, use it untouched!
+  if (window.hasExistingTransparency(srcCanvas)) return srcCanvas;
+
+  // 2. Online Free rembg API (u2net_human_seg on Hugging Face Spaces) when configured
+  const apiUrl = (window.FAYDA_CUTOUT_API || "").trim();
+  if (apiUrl && navigator.onLine) {
+    try {
+      const blob = await new Promise((res) => srcCanvas.toBlob(res, "image/png"));
+      if (blob) {
+        const fd = new FormData();
+        fd.append("file", blob, "portrait.png");
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 9000);
+        const resp = await fetch(apiUrl, { method: "POST", body: fd, signal: ctrl.signal });
+        clearTimeout(timer);
+        if (resp.ok) {
+          const outBlob = await resp.blob();
+          const url = URL.createObjectURL(outBlob);
+          const img = await new Promise((resolve, reject) => {
+            const im = new Image();
+            im.onload = () => resolve(im);
+            im.onerror = reject;
+            im.src = url;
+          });
+          URL.revokeObjectURL(url);
+          const outCv = document.createElement("canvas");
+          outCv.width = img.naturalWidth || img.width || srcCanvas.width;
+          outCv.height = img.naturalHeight || img.height || srcCanvas.height;
+          outCv.getContext("2d").drawImage(img, 0, 0, outCv.width, outCv.height);
+          return outCv;
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 3. Offline fallback: built-in AI + person-first cutout
+  return runAiPersonCutoutAsync(srcCanvas, false);
 };
