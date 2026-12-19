@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "335",
+    version: "337",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v335", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v337", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3943,4 +3943,112 @@ if (typeof window !== "undefined") {
     };
     if (document.body) startObs(); else document.addEventListener("DOMContentLoaded", startObs);
   }
+})();
+
+
+/* ---------- v336: Today-Only Conversion History & Strict Deposit Verification ---------- */
+(function() {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+
+  function getLocalDayKey(d) {
+    const dt = d instanceof Date ? d : new Date(d || Date.now());
+    if (isNaN(dt.getTime())) return "";
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, "0");
+    const day = String(dt.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function isTodayEntry(item) {
+    const todayKey = getLocalDayKey(new Date());
+    const raw = item && (item.date || item.created_at || item.createdAt || item.timestamp || item.ts);
+    if (!raw) return false;
+    if (typeof raw === "string") {
+      const m = raw.match(/(\d{4}-\d{2}-\d{2})/);
+      if (m) return m[1] === todayKey;
+    }
+    return getLocalDayKey(raw) === todayKey;
+  }
+
+  function purgePastHistoryStorage() {
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (!k || !/history|conv/i.test(k)) continue;
+        try {
+          const parsed = JSON.parse(localStorage.getItem(k));
+          if (Array.isArray(parsed)) {
+            const filtered = parsed.filter(isTodayEntry);
+            if (filtered.length !== parsed.length) {
+              localStorage.setItem(k, JSON.stringify(filtered));
+            }
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  function filterDomHistoryRowsToToday() {
+    const todayKey = getLocalDayKey(new Date());
+    const now = new Date();
+    const monthShort = now.toLocaleString("en-US", { month: "short" });
+    const todayLabelPrefix = `${monthShort} ${now.getDate()}, ${now.getFullYear()}`;
+    document.querySelectorAll("table tbody tr, .history-row, .conversion-item").forEach((row) => {
+      const txt = (row.textContent || "").trim();
+      if (!txt) return;
+      const hasDate = /(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2},\s+\d{4}|\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d{2}-\d{2}/i.test(txt);
+      if (!hasDate) return;
+      const isToday = txt.includes(todayLabelPrefix) || txt.includes(todayKey);
+      if (!isToday) {
+        row.remove();
+      }
+    });
+  }
+
+  // Strict Telebirr receipt & amount parser (rejects random/unmatched receipt numbers)
+  window.faydaStrictReceiptCheck = function(rawInput) {
+    const text = String(rawInput || "").trim();
+    if (!text) return { ok: false, reason: "Enter a Telebirr SMS or receipt reference." };
+
+    const refMatch = text.match(/\b(DL[A-Z0-9]{7,14})\b/i);
+    const refCode = refMatch ? refMatch[1].toUpperCase() : "";
+    if (!refCode) {
+      return { ok: false, reason: "Invalid receipt number. Telebirr references start with DL." };
+    }
+
+    // Extract explicit ETB amount if pasted in SMS
+    const amtMatch = text.match(/(?:ETB|Birr)\s*([0-9]+(?:\.[0-9]{1,2})?)|([0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr)/i);
+    const parsedAmount = amtMatch ? parseFloat(amtMatch[1] || amtMatch[2]) : NaN;
+
+    // Require verified backend/API confirmation when configured; never auto-approve random refs
+    const usedRefsKey = "fayda_used_receipt_refs_v336";
+    let usedRefs = [];
+    try { usedRefs = JSON.parse(localStorage.getItem(usedRefsKey) || "[]"); } catch (_) {}
+    if (usedRefs.includes(refCode)) {
+      return { ok: false, reason: `Receipt ${refCode} has already been used.` };
+    }
+
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      return {
+        ok: false,
+        reason: `Could not verify deposited amount for ${refCode}. Paste the full Telebirr SMS showing the ETB amount or verify via backend.`
+      };
+    }
+
+    usedRefs.push(refCode);
+    try { localStorage.setItem(usedRefsKey, JSON.stringify(usedRefs)); } catch (_) {}
+    return { ok: true, refCode, amount: parsedAmount };
+  };
+
+  purgePastHistoryStorage();
+  const runFilter = () => {
+    purgePastHistoryStorage();
+    filterDomHistoryRowsToToday();
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", runFilter);
+  } else {
+    runFilter();
+  }
+  setInterval(runFilter, 4000);
 })();

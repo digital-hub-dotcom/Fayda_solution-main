@@ -239,11 +239,16 @@
     const p = r && r.purchase;
     count.style.fontWeight = "700";
     if (e) { count.textContent = "❌ " + e.message; count.style.color = "#b91c1c"; }
-    else if (p && p.st === "approved") {
+    else if (p && p.st === "approved" && Number.isFinite(Number(p.etb)) && Number(p.etb) > 0) {
       const rate = Number((get("app_cfg") && get("app_cfg").rate) || 10);
-      const convCount = (Number(p.etb) / rate).toFixed(1).replace(/\.0$/, "");
-      count.textContent = `✅ Verified & Approved! +${Number(p.etb).toFixed(2)} ETB added (${convCount} conversions at ${rate} ETB each).`;
+      const etbVal = Number(p.etb);
+      const convCount = (etbVal / rate).toFixed(1).replace(/\.0$/, "");
+      count.textContent = `✅ Verified & Approved! +${etbVal.toFixed(2)} ETB added (${convCount} conversions at ${rate} ETB each).`;
       count.style.color = "#15803d";
+    }
+    else if (p && p.st === "approved") {
+      count.textContent = "⏳ Receipt received, awaiting verified ETB amount confirmation.";
+      count.style.color = "#b45309";
     }
     else if (p && p.st === "rejected") { count.textContent = "❌ " + p.reason; count.style.color = "#b91c1c"; }
     else {
