@@ -1,4 +1,43 @@
 
+/* ---------- v352: Shining Glass Effect for ፋይዳ Watermark/Wordmark ---------- */
+window.faydaDrawShiningGlassFayda = function(ctx, text, x, y, fontStr, baseColor, w, h) {
+  if (!ctx || !text) return;
+  ctx.save();
+  ctx.font = fontStr;
+  ctx.textBaseline = "middle";
+  const metrics = ctx.measureText(text);
+  const textW = Math.max(metrics.width || 1, w || 120);
+  const textH = h || 64;
+
+  // Base copper-brown fill (#B45E2A)
+  ctx.fillStyle = baseColor || "#B45E2A";
+  ctx.fillText(text, x, y);
+
+  // Clip to the glyph bounds for a crisp glass sheen
+  ctx.beginPath();
+  ctx.rect(x - 4, y - textH * 0.65, textW + 8, textH * 1.3);
+  ctx.clip();
+
+  // Diagonal glass highlight gradient (bright top-left reflection -> soft clear mid -> subtle bottom rim)
+  const grad = ctx.createLinearGradient(x, y - textH * 0.6, x + textW, y + textH * 0.6);
+  grad.addColorStop(0.0, "rgba(255, 255, 255, 0.72)");
+  grad.addColorStop(0.28, "rgba(255, 248, 235, 0.45)");
+  grad.addColorStop(0.48, "rgba(255, 255, 255, 0.08)");
+  grad.addColorStop(0.62, "rgba(255, 255, 255, 0.58)");
+  grad.addColorStop(0.82, "rgba(255, 244, 224, 0.14)");
+  grad.addColorStop(1.0, "rgba(255, 255, 255, 0.32)");
+  ctx.fillStyle = grad;
+  ctx.fillText(text, x, y);
+
+  // Subtle specular rim highlight
+  ctx.globalCompositeOperation = "screen";
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+  ctx.lineWidth = 1.25;
+  ctx.strokeText(text, x, y);
+  ctx.restore();
+};
+
+
 /* ---------- v343: Telebirr Full SMS & Masked Number Verifier ---------- */
 window.faydaParseTelebirrInput = function(rawInput) {
   const text = String(rawInput || "").trim();
@@ -50,7 +89,7 @@ window.FAYDA_PALETTE = {
   guillocheYellow: "#E0F5C8",
   guillocheCyan: "#B8EFE0",
   starOutline: "#9BCBA8",
-  faydaWatermarkGold: "#9B7B43",
+  faydaWatermarkGold: "#B45E2A",
   fieldLabelTerracotta: "#B45E2A",
   primaryInk: "#1A1E22",
   logoNavy: "#0E3A5D"
@@ -743,14 +782,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "350",
+    version: "352",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v350", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v352", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2228,9 +2267,9 @@ function drawFaydaWordmark(c, x, y, w, h, bw) {
     strokeGrad.addColorStop(0, "#606060");
     strokeGrad.addColorStop(1, "#3f3f3f");
   } else {
-    strokeGrad.addColorStop(0, "#9b8b42");
-    strokeGrad.addColorStop(0.5, "#827332");
-    strokeGrad.addColorStop(1, "#6f6128");
+    strokeGrad.addColorStop(0, "#B45E2A");
+    strokeGrad.addColorStop(0.5, "#B45E2A");
+    strokeGrad.addColorStop(1, "#B45E2A");
   }
 
   c.lineCap = "round";
