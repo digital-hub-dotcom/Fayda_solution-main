@@ -1,12 +1,57 @@
 
+/* ---------- v343: Telebirr Full SMS & Masked Number Verifier ---------- */
+window.faydaParseTelebirrInput = function(rawInput) {
+  const text = String(rawInput || "").trim();
+  const refMatch = text.match(/receipt\/([A-Z0-9]{6,20})/i) ||
+                   text.match(/transaction\s*(?:number|id|no\.?)[:\s#]*([A-Z0-9]{6,20})/i) ||
+                   text.match(/\b([A-Z]{2,4}[0-9A-Z]{6,16})\b/);
+  const reference = refMatch ? refMatch[1].toUpperCase() : text.replace(/[^A-Z0-9]/gi, "").toUpperCase();
+
+  const amtMatch = text.match(/transferred\s*ETB\s*([0-9]+(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)/i) ||
+                   text.match(/(?:ETB|Birr)\s*([0-9]+(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)/i) ||
+                   text.match(/([0-9]+(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)\s*(?:ETB|Birr)/i);
+  const amount = amtMatch ? parseFloat(amtMatch[1].replace(/,/g, "")) : null;
+
+  const isFullSms = text.length > 20 || /\s/.test(text) || /transactioninfo\.ethiotelecom\.et/i.test(text);
+  const allowedTails = ["920889688", "902682361"]; // matches 0920889688, 251920889688, 2519****9688, 0902682361, 2519****2361
+  const allowedLast4 = ["9688", "2361"];
+
+  let recipientMatched = false;
+  let nameMatched = false;
+
+  if (!isFullSms) {
+    // Bare receipt number (e.g., DLJ0RZW3ZS): allow client-side pass so backend/verifier checks official receipt
+    recipientMatched = true;
+    nameMatched = true;
+  } else {
+    const maskedMatches = [...text.matchAll(/(?:\+?251|0)?9[*xX]{2,6}(\d{4})/g)].map(m => m[1]);
+    const digitRuns = text.replace(/\D+/g, " ").trim().split(/\s+/).filter(Boolean);
+    recipientMatched =
+      allowedTails.some(tail => digitRuns.some(d => d.endsWith(tail))) ||
+      allowedLast4.some(l4 => maskedMatches.includes(l4));
+    nameMatched = /\bermias\b/i.test(text);
+  }
+
+  return {
+    raw: text,
+    reference,
+    amount,
+    isFullSms,
+    recipientMatched,
+    nameMatched,
+    receiptUrl: reference ? ("https://transactioninfo.ethiotelecom.et/receipt/" + reference) : ""
+  };
+};
+
+
 /* ---------- v340: Official Pastel Fayda Color Palette ---------- */
 window.FAYDA_PALETTE = {
-  guillocheMint: "#D8F0E5",
-  guillocheYellow: "#F7F0C6",
-  guillocheCyan: "#CFEAF0",
+  guillocheMint: "#B8EFE0",
+  guillocheYellow: "#E0F5C8",
+  guillocheCyan: "#B8EFE0",
   starOutline: "#9BCBA8",
-  faydaWatermarkGold: "#C2A35D",
-  fieldLabelTerracotta: "#A85D2F",
+  faydaWatermarkGold: "#9B7B43",
+  fieldLabelTerracotta: "#8C6D3F",
   primaryInk: "#1A1E22",
   logoNavy: "#0E3A5D"
 };
@@ -698,14 +743,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "342",
+    version: "347",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v342", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v347", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3163,7 +3208,7 @@ async function render(rawF, bw) {
   window._bwProfile = profileBw;
   window._lastRenderData = { ...f };
   const keepWhite = !!(window.TPL && window.TPL.white);
-  const lc = OLIVE;
+  const lc = (window.FAYDA_PALETTE && window.FAYDA_PALETTE.fieldLabelTerracotta) || "#8C6D3F";
 
   const F = (sz, w = "800") => `${w === "600" ? "800" : w} ${Math.round((sz * 1.12) * (CW / 1000))}px "Noto Sans Ethiopic","Plus Jakarta Sans",sans-serif`;
   const v = k => cleanFieldVal(f && f[k] != null ? String(f[k]).trim() : "");

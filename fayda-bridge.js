@@ -206,18 +206,17 @@
       if (!cleanRef) {
         throw fail("Please paste the full Telebirr SMS or receipt reference number.", 400);
       }
-      // If the user pasted a full SMS (longer than a bare reference code), verify recipient number and name ("Ermias")
-      const isFullSms = cleanRef.length > 20 || /\s/.test(cleanRef);
-      if (isFullSms) {
-        const digitsOnly = cleanRef.replace(/\D+/g, " ");
-        const hasAllowedNum = ALLOWED_NUMBERS.some(num => {
-          const tail = num.slice(1); // 920889688 / 902682361
-          return digitsOnly.includes(num) || digitsOnly.includes(tail);
-        });
-        if (!hasAllowedNum) {
+      // Parse full Telebirr SMS (including masked 2519****9688 / receipt URL) or bare receipt code
+      const parsedSms = typeof window.faydaParseTelebirrInput === "function"
+        ? window.faydaParseTelebirrInput(cleanRef)
+        : { reference: refForServer, isFullSms: cleanRef.length > 20 || /\s/.test(cleanRef), recipientMatched: true, nameMatched: true };
+      const refForServer = parsedSms.reference || cleanRef;
+
+      if (parsedSms.isFullSms) {
+        if (!parsedSms.recipientMatched) {
           throw fail("Recipient mismatch: deposit must be sent to 0920889688 or 0902682361.", 400);
         }
-        if (!ALLOWED_NAME_RX.test(cleanRef)) {
+        if (!parsedSms.nameMatched) {
           throw fail("Recipient name mismatch: payment must be made to Ermias.", 400);
         }
       }
