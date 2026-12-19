@@ -51,7 +51,7 @@ window.FAYDA_PALETTE = {
   guillocheCyan: "#B8EFE0",
   starOutline: "#9BCBA8",
   faydaWatermarkGold: "#9B7B43",
-  fieldLabelTerracotta: "#8C6D3F",
+  fieldLabelTerracotta: "#B45E2A",
   primaryInk: "#1A1E22",
   logoNavy: "#0E3A5D"
 };
@@ -743,14 +743,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "349",
+    version: "350",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v349", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v350", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3208,7 +3208,7 @@ async function render(rawF, bw) {
   window._bwProfile = profileBw;
   window._lastRenderData = { ...f };
   const keepWhite = !!(window.TPL && window.TPL.white);
-  const lc = "#8C6D3F";
+  const lc = "#B45E2A";
 
   const F = (sz, w = "800") => `${w === "600" ? "800" : w} ${Math.round((sz * 1.12) * (CW / 1000))}px "Noto Sans Ethiopic","Plus Jakarta Sans",sans-serif`;
   const v = k => cleanFieldVal(f && f[k] != null ? String(f[k]).trim() : "");
@@ -3296,7 +3296,7 @@ async function render(rawF, bw) {
   cf.save();
   cf.translate(sx(39), sy(582));
   cf.rotate(-Math.PI / 2);
-  cf.font = F(18, "700");
+  cf.font = F(18, "800");
   cf.fillStyle = lc;
   cf.fillText("የተሰጠበት ቀን:", 0, 0);
   cf.fillStyle = INK;
