@@ -1,3 +1,16 @@
+
+/* ---------- v340: Official Pastel Fayda Color Palette ---------- */
+window.FAYDA_PALETTE = {
+  guillocheMint: "#D8F0E5",
+  guillocheYellow: "#F7F0C6",
+  guillocheCyan: "#CFEAF0",
+  starOutline: "#9BCBA8",
+  faydaWatermarkGold: "#C2A35D",
+  fieldLabelTerracotta: "#A85D2F",
+  primaryInk: "#1A1E22",
+  logoNavy: "#0E3A5D"
+};
+
 const NOISE_RE = /(?:disclaimer|ማሳሰቢያ|for your personal use|ለእርስዎ አገልገሎት|personal data fields|background-check|proclamation|id\.et\/cardprint|id\.gov\.et|@freefaydapdfbot)/i;
 function cleanFieldVal(val) {
   if (!val) return "";
@@ -685,14 +698,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "339",
+    version: "342",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v339", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v342", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2042,67 +2055,62 @@ function drawGuillocheBg(c, isBack) {
 
 /* Subtle Ethiopian national emblem star security watermark with radiating rays */
 function drawFrontRightStar(c) {
-  c.save();
-  const cx = sx(812), cy = sy(346), r = sx(138);
-  c.translate(cx, cy);
+  let starAlpha = 1.0;
+  try {
+    const cfg = JSON.parse(localStorage.getItem("app_cfg") || "null");
+    if (cfg && cfg.starOpacity !== undefined && Number.isFinite(Number(cfg.starOpacity))) {
+      starAlpha = Math.max(0, Math.min(1, Number(cfg.starOpacity)));
+    } else if (typeof window !== "undefined" && window.FAYDA_STAR_OPACITY !== undefined) {
+      starAlpha = Math.max(0, Math.min(1, Number(window.FAYDA_STAR_OPACITY)));
+    }
+  } catch (_) {}
+  if (starAlpha <= 0.01) return;
 
-  /* Soft luminous backing glow */
-  const g = c.createRadialGradient(0, 0, r * 0.08, 0, 0, r * 1.12);
-  g.addColorStop(0, "rgba(255, 255, 255, 0.28)");
-  g.addColorStop(0.7, "rgba(255, 255, 255, 0.12)");
-  g.addColorStop(1, "rgba(255, 255, 255, 0)");
-  c.fillStyle = g;
+  c.save();
+  // Keep star fully inside the card bounds (no clipping), very bold and bright over the template
+  const cx = sx(796), cy = sy(338), r = Math.min(sx(126), sy(126));
+  c.translate(cx, cy);
+  c.globalAlpha = starAlpha;
+
+  // Bright luminous backing halo so the star stands out strongly over the guilloché template
+  const glow = c.createRadialGradient(0, 0, r * 0.06, 0, 0, r * 1.24);
+  glow.addColorStop(0, "rgba(255,255,255,0.92)");
+  glow.addColorStop(0.5, "rgba(205,240,214,0.58)");
+  glow.addColorStop(1, "rgba(155,203,168,0.0)");
+  c.fillStyle = glow;
   c.beginPath();
-  c.arc(0, 0, r * 1.12, 0, Math.PI * 2);
+  c.arc(0, 0, r * 1.24, 0, Math.PI * 2);
   c.fill();
 
-  /* 5 radiating security rays between pentagram vertices */
+  // 5 bright bold radiating rays between star points
+  c.strokeStyle = "#8ED1A0";
+  c.lineWidth = Math.max(4.5, sx(7.2));
+  c.lineCap = "round";
   for (let i = 0; i < 5; i++) {
-    const ang = ((i * 72) - 54) * Math.PI / 180;
-    const x0 = Math.cos(ang) * (r * 0.26), y0 = Math.sin(ang) * (r * 0.26);
-    const x1 = Math.cos(ang) * (r * 0.92), y1 = Math.sin(ang) * (r * 0.92);
-    c.strokeStyle = "rgba(255, 255, 255, 0.52)";
-    c.lineWidth = sx(3.8);
+    const ang = (-90 + i * 72 + 36) * Math.PI / 180;
     c.beginPath();
-    c.moveTo(x0, y0);
-    c.lineTo(x1, y1);
-    c.stroke();
-
-    c.strokeStyle = "rgba(20, 125, 112, 0.15)";
-    c.lineWidth = sx(1.3);
-    c.beginPath();
-    c.moveTo(x0, y0);
-    c.lineTo(x1, y1);
+    c.moveTo(Math.cos(ang) * r * 0.20, Math.sin(ang) * r * 0.20);
+    c.lineTo(Math.cos(ang) * r * 1.18, Math.sin(ang) * r * 1.18);
     c.stroke();
   }
 
-  /* Double-lined interlaced 5-pointed pentagram */
-  const pts = [];
-  for (let i = 0; i < 5; i++) {
-    const a = ((i * 144) - 90) * Math.PI / 180;
-    pts.push([Math.cos(a) * (r * 0.86), Math.sin(a) * (r * 0.86)]);
+  // Bold 5-pointed star polygon (bright fill + crisp dark-green outline)
+  c.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rad = i % 2 === 0 ? r : r * 0.42;
+    const ang = (-90 + i * 36) * Math.PI / 180;
+    const x = Math.cos(ang) * rad;
+    const y = Math.sin(ang) * rad;
+    if (i === 0) c.moveTo(x, y);
+    else c.lineTo(x, y);
   }
-
-  const strokePentagram = (width, color) => {
-    c.save();
-    c.lineJoin = "miter";
-    c.miterLimit = 6;
-    c.lineWidth = width;
-    c.strokeStyle = color;
-    c.beginPath();
-    c.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i <= 5; i++) {
-      const p = pts[i % 5];
-      c.lineTo(p[0], p[1]);
-    }
-    c.closePath();
-    c.stroke();
-    c.restore();
-  };
-
-  strokePentagram(sx(10.5), "rgba(255, 255, 255, 0.45)");
-  strokePentagram(sx(6.4), "rgba(22, 134, 118, 0.14)");
-  strokePentagram(sx(2.2), "rgba(255, 255, 255, 0.60)");
+  c.closePath();
+  c.fillStyle = "rgba(155, 224, 174, 0.78)";
+  c.fill();
+  c.lineJoin = "round";
+  c.strokeStyle = "#1F5E3F";
+  c.lineWidth = Math.max(5.5, sx(8.2));
+  c.stroke();
 
   c.restore();
 }

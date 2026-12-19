@@ -86,6 +86,10 @@
       const cfg = get("app_cfg") || {};
       if (c.rate !== undefined) cfg.rate = Number(c.rate) || 10;
       if (c.min_deposit !== undefined) cfg.minDeposit = Number(c.min_deposit) || 10;
+      if (c.star_opacity !== undefined && Number.isFinite(Number(c.star_opacity))) {
+        cfg.starOpacity = Math.max(0, Math.min(1, Number(c.star_opacity)));
+        window.FAYDA_STAR_OPACITY = cfg.starOpacity;
+      }
       set("app_cfg", cfg);
     }
   }
