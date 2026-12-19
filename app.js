@@ -685,14 +685,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "337",
+    version: "339",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v337", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v339", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -4014,6 +4014,19 @@ if (typeof window !== "undefined") {
     const refCode = refMatch ? refMatch[1].toUpperCase() : "";
     if (!refCode) {
       return { ok: false, reason: "Invalid receipt number. Telebirr references start with DL." };
+    }
+
+    // Check recipient number (0920889688 / 0902682361) and name (Ermias) when a full SMS is pasted
+    const isFullSms = text.length > 20 || /\s/.test(text);
+    if (isFullSms) {
+      const digitsOnly = text.replace(/\D+/g, " ");
+      const numOk = ["0920889688", "0902682361"].some(n => digitsOnly.includes(n) || digitsOnly.includes(n.slice(1)));
+      if (!numOk) {
+        return { ok: false, reason: "Recipient mismatch: deposit must be sent to 0920889688 or 0902682361." };
+      }
+      if (!/\bermias\b/i.test(text)) {
+        return { ok: false, reason: "Recipient name mismatch: payment must be sent to Ermias." };
+      }
     }
 
     // Extract explicit ETB amount if pasted in SMS

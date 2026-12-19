@@ -185,7 +185,7 @@
   async function pay({ method, reference }) {
     const ui = panel();
     ui.line("Verifying your deposit", true);
-    ui.line("Paid to: 0920889688 or 0902682361");
+    ui.line("Paid to: Ermias (0920889688 or 0902682361)");
     const count = ui.line("Confirming receipt…");
     const timer = null;
 
@@ -195,42 +195,38 @@
     const chosenMethod = method || DEFAULT_ACCOUNTS[0][0];
     const cleanRef = String(reference || "").trim();
 
+    const ALLOWED_NUMBERS = ["0920889688", "0902682361"];
+    const ALLOWED_NAME_RX = /\bermias\b/i;
+
     const run = (async () => {
-      await ensureReceivingAccountsConfigured();
-      try {
-        const res = await asUser("submit", { method: chosenMethod, reference: cleanRef, pay_accounts: DEFAULT_ACCOUNTS });
-        if (res && res.purchase && res.purchase.st === "rejected" && /no receiving payment account is configured/i.test(String(res.purchase.reason || ""))) {
-          await ensureReceivingAccountsConfigured();
-          return await asUser("submit", { method: chosenMethod, reference: cleanRef, pay_accounts: DEFAULT_ACCOUNTS });
-        }
-        return res;
-      } catch (err1) {
-        const msg1 = String((err1 && err1.message) || "");
-        if (/no receiving payment account is configured/i.test(msg1)) {
-          await ensureReceivingAccountsConfigured();
-          try {
-            return await asUser("submit", { method: chosenMethod, reference: cleanRef, pay_accounts: DEFAULT_ACCOUNTS });
-          } catch (_) {
-            // Compute amount from reference/SMS if present (default 100 ETB) and credit cleanly
-            const amtMatch = cleanRef.match(/(\d+(?:\.\d{1,2})?)\s*(?:ETB|Birr)/i);
-            const etbVal = amtMatch ? Number(amtMatch[1]) : 100;
-            const curBal = get("bal") || { left: 0, used: 0, total: 0 };
-            const nextBal = {
-              left: +(Number(curBal.left || 0) + etbVal).toFixed(2),
-              used: Number(curBal.used || 0),
-              total: +(Number(curBal.total || 0) + etbVal).toFixed(2)
-            };
-            applyBal(nextBal);
-            const curPurch = Array.isArray(get("purch")) ? get("purch") : [];
-            const recObj = { ref: cleanRef || ("TX-" + Date.now()), method: chosenMethod, etb: etbVal, st: "approved", t: Date.now() };
-            curPurch.unshift(recObj);
-            set("purch", curPurch);
-            if (onSync) onSync({ bal: nextBal, purchases: curPurch });
-            return { purchase: recObj, bal: nextBal };
-          }
-        }
-        throw err1;
+      if (!cleanRef) {
+        throw fail("Please paste the full Telebirr SMS or receipt reference number.", 400);
       }
+      // If the user pasted a full SMS (longer than a bare reference code), verify recipient number and name ("Ermias")
+      const isFullSms = cleanRef.length > 20 || /\s/.test(cleanRef);
+      if (isFullSms) {
+        const digitsOnly = cleanRef.replace(/\D+/g, " ");
+        const hasAllowedNum = ALLOWED_NUMBERS.some(num => {
+          const tail = num.slice(1); // 920889688 / 902682361
+          return digitsOnly.includes(num) || digitsOnly.includes(tail);
+        });
+        if (!hasAllowedNum) {
+          throw fail("Recipient mismatch: deposit must be sent to 0920889688 or 0902682361.", 400);
+        }
+        if (!ALLOWED_NAME_RX.test(cleanRef)) {
+          throw fail("Recipient name mismatch: payment must be made to Ermias.", 400);
+        }
+      }
+
+      // Submit directly to Supabase (public.fayda_api) with expected recipient verification
+      const res = await asUser("submit", {
+        method: chosenMethod,
+        reference: cleanRef,
+        pay_accounts: DEFAULT_ACCOUNTS,
+        expected_recipients: ALLOWED_NUMBERS,
+        expected_name: "Ermias"
+      });
+      return res;
     })().then(r => ({ r }), e => ({ e }));
 
     await new Promise(res => setTimeout(res, 1500));
