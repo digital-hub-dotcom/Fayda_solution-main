@@ -853,14 +853,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "397",
+    version: "399",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v397", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v399", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2232,8 +2232,8 @@ function drawFrontRightStar(c) {
   c.shadowColor = "transparent";
   c.shadowBlur = 0;
   c.globalCompositeOperation = "multiply";
-  const cx = sx(858), cy = sy(248);
-  const w = sx(216), h = sy(216);
+  const cx = sx(827), cy = sy(326);
+  const w = sx(277), h = sy(277);
   if (typeof window.faydaDrawStarWatermark === "function") {
     window.faydaDrawStarWatermark(c, cx - w * 0.5, cy - h * 0.5, w, h, starAlpha);
   }
@@ -2241,20 +2241,7 @@ function drawFrontRightStar(c) {
 }
 /* Draw Ethiopian Flag (Top-Left of Front, with crisp white frame & star rays) */
 function drawEthiopiaFlag(c, x, y, w, h) {
-  let flagAlpha = 0.30;
-  try {
-    if (typeof window.FAYDA_FLAG_OPACITY === "number" && Number.isFinite(window.FAYDA_FLAG_OPACITY)) {
-      flagAlpha = Math.max(0, Math.min(1, window.FAYDA_FLAG_OPACITY));
-    } else {
-      const cfg = JSON.parse(localStorage.getItem("app_cfg") || "null");
-      if (cfg && cfg.flagOpacity !== undefined && Number.isFinite(Number(cfg.flagOpacity))) {
-        flagAlpha = Math.max(0, Math.min(1, Number(cfg.flagOpacity)));
-      }
-    }
-  } catch (_) {}
-  if (flagAlpha <= 0.002) return;
   c.save();
-  c.globalAlpha = c.globalAlpha * flagAlpha;
   c.fillStyle = "#ffffff";
   c.fillRect(x - 3, y - 3, w + 6, h + 6);
   const sh = h / 3;
@@ -2311,27 +2298,8 @@ function drawNationalIdBadge(c, cx, cy, r) {
 
 /* Draw Custom Geometric Metallic Gold "ፋይዳ" Logotype (matches official Fayda emblem) */
 function drawFaydaWordmark(c, x, y, w, h, bw) {
-  let faydaAlpha = 0.30;
-  try {
-    if (typeof window.FAYDA_LOGO_OPACITY === "number" && Number.isFinite(window.FAYDA_LOGO_OPACITY)) {
-      faydaAlpha = Math.max(0, Math.min(1, window.FAYDA_LOGO_OPACITY));
-    } else {
-      const cfg = JSON.parse(localStorage.getItem("app_cfg") || "null");
-      if (cfg && cfg.faydaOpacity !== undefined && Number.isFinite(Number(cfg.faydaOpacity))) {
-        faydaAlpha = Math.max(0, Math.min(1, Number(cfg.faydaOpacity)));
-      }
-    }
-  } catch (_) {}
-  if (faydaAlpha <= 0.002) return;
-  if (window.faydaDrawExactMark) {
-    c.save();
-    c.globalAlpha = c.globalAlpha * faydaAlpha;
-    const drewExact = window.faydaDrawExactMark(c, x, y, w, h, bw);
-    c.restore();
-    if (drewExact) return;
-  }
+  if (window.faydaDrawExactMark && window.faydaDrawExactMark(c, x, y, w, h, bw)) return;
   c.save();
-  c.globalAlpha = c.globalAlpha * faydaAlpha;
   c.translate(x, y);
   const scX = w / 210, scY = h / 78;
   c.scale(scX, scY);
@@ -3399,24 +3367,8 @@ async function render(rawF, bw) {
   drawGuillocheBg(cf, false);
   drawFrontRightStar(cf);
   if (imgFlag) {
-    let flagAlpha = 0.30;
-    try {
-      if (typeof window.FAYDA_FLAG_OPACITY === "number" && Number.isFinite(window.FAYDA_FLAG_OPACITY)) {
-        flagAlpha = Math.max(0, Math.min(1, window.FAYDA_FLAG_OPACITY));
-      } else {
-        const cfg = JSON.parse(localStorage.getItem("app_cfg") || "null");
-        if (cfg && cfg.flagOpacity !== undefined && Number.isFinite(Number(cfg.flagOpacity))) {
-          flagAlpha = Math.max(0, Math.min(1, Number(cfg.flagOpacity)));
-        }
-      }
-    } catch (_) {}
-    if (flagAlpha > 0.002) {
-      cf.save();
-      cf.globalAlpha = cf.globalAlpha * flagAlpha;
-      try { cf.imageSmoothingEnabled = true; cf.imageSmoothingQuality = "high"; } catch (_) {}
-      cf.drawImage(imgFlag, sx(62), sy(20), sx(144), sy(78));
-      cf.restore();
-    }
+    try { cf.imageSmoothingEnabled = true; cf.imageSmoothingQuality = "high"; } catch (_) {}
+    cf.drawImage(imgFlag, sx(62), sy(20), sx(144), sy(78));
   }
   // Draw HD circular National ID logo (transparent outer edge) & text-only bilingual label
   // directly on the active template background (works cleanly across all 12 templates)
@@ -4493,7 +4445,7 @@ window.faydaApplyStarToAllTemplates = function() { return; /* v383: star waterma
 })();
 
 
-/* ---------- v390: Star, Fayda Amharic Logo & Flag Opacity Controller ---------- */
+/* ---------- v399: Star-Only Opacity Controller (Flag & ፋይዳ Always 100%) ---------- */
 (function () {
   function clamp01(v, fallback) {
     const n = Number(v);
@@ -4501,79 +4453,26 @@ window.faydaApplyStarToAllTemplates = function() { return; /* v383: star waterma
     return Math.max(0, Math.min(1, n));
   }
 
-  function readLayerOpacities() {
+  function readStarOpacity() {
     let cfg = {};
     try { cfg = JSON.parse(localStorage.getItem("app_cfg") || "{}") || {}; } catch (_) {}
     let rawStar = null;
     try { rawStar = localStorage.getItem("fayda_star_opacity"); } catch (_) {}
-    const star = cfg.starOpacity !== undefined
+    return cfg.starOpacity !== undefined
       ? clamp01(cfg.starOpacity, 0.30)
       : (rawStar !== null && rawStar !== "" ? clamp01(rawStar, 0.30) : 0.30);
-    const fayda = cfg.faydaOpacity !== undefined ? clamp01(cfg.faydaOpacity, 0.30) : 0.30;
-    const flag  = cfg.flagOpacity  !== undefined ? clamp01(cfg.flagOpacity,  0.30) : 0.30;
-    return { star, fayda, flag };
   }
 
-  function applyDomLayerOpacities() {
-    const op = readLayerOpacities();
-    window.FAYDA_STAR_OPACITY = op.star;
-    window.FAYDA_STAR_WATERMARK_OPACITY = op.star;
-    window.FAYDA_LOGO_OPACITY = op.fayda;
-    window.FAYDA_FLAG_OPACITY = op.flag;
-
-    // Flag elements (img/svg/canvas/div with flag/ethiopia in alt/src/id/class/data)
-    document.querySelectorAll("img, svg, canvas, [data-layer]").forEach(el => {
-      const idClass = ((el.id || "") + " " + (el.className || "") + " " + (el.getAttribute("alt") || "") + " " + (el.getAttribute("data-layer") || "")).toLowerCase();
-      const src = (el.getAttribute("src") || "").toLowerCase();
-      if (idClass.includes("flag") || idClass.includes("ethiopia") || src.includes("flag")) {
-        el.style.opacity = String(op.flag);
-      } else if (idClass.includes("fayda-logo") || idClass.includes("fayda_logo") || idClass.includes("emblem") || src.includes("fayda")) {
-        el.style.opacity = String(op.fayda);
-      }
-    });
-
-    // Amharic Fayda (ፋይዳ) text/logo nodes in DOM/SVG
-    document.querySelectorAll("text, tspan, span, div, h1, h2, h3, label, strong, b").forEach(el => {
-      if (el.children && el.children.length > 0) return;
-      const txt = (el.textContent || "").trim();
-      if (txt === "ፋይዳ" || txt.includes("ፋይዳ")) {
-        el.style.opacity = String(op.fayda);
-      }
-    });
-  }
-
-  // Wrap CanvasRenderingContext2D.prototype.drawImage lightly so flag/fayda/star draws respect live opacity
-  if (typeof CanvasRenderingContext2D !== "undefined" && !CanvasRenderingContext2D.prototype._faydaOpPatched) {
-    const origDrawImage = CanvasRenderingContext2D.prototype.drawImage;
-    CanvasRenderingContext2D.prototype._faydaOpPatched = true;
-    CanvasRenderingContext2D.prototype.drawImage = function (img) {
-      const op = readLayerOpacities();
-      let mult = 1;
-      try {
-        const src = (img && (img.currentSrc || img.src || "")).toLowerCase();
-        if (src.includes("star_watermark") || img === window._faydaStarImg) {
-          mult = 1;
-        } else if (src.includes("flag") || src.includes("ethiopia")) {
-          mult = op.flag;
-        } else if (src.includes("fayda") || src.includes("emblem")) {
-          mult = op.fayda;
-        }
-      } catch (_) {}
-      if (mult < 0.999) {
-        const prevAlpha = this.globalAlpha;
-        this.globalAlpha = Math.max(0, Math.min(1, prevAlpha * mult));
-        try {
-          return origDrawImage.apply(this, arguments);
-        } finally {
-          this.globalAlpha = prevAlpha;
-        }
-      }
-      return origDrawImage.apply(this, arguments);
-    };
+  function applyStarOpacity() {
+    const star = readStarOpacity();
+    window.FAYDA_STAR_OPACITY = star;
+    window.FAYDA_STAR_WATERMARK_OPACITY = star;
+    window.FAYDA_LOGO_OPACITY = 1.0;
+    window.FAYDA_FLAG_OPACITY = 1.0;
   }
 
   function redrawAll() {
-    applyDomLayerOpacities();
+    applyStarOpacity();
     try { if (typeof window.render === "function") window.render(); } catch (_) {}
     try { if (typeof render === "function") render(); } catch (_) {}
   }
