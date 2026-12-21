@@ -269,7 +269,7 @@
     "pvcPrintBold": true,
     "animatedOverlay": true,
     "syncedMessaging": true,
-    "syncedStarOpacityControl": true,
+    "syncedStarOpacityControl": false, "starScaleOneIs30Pct": true,
     "starSource": "1000077695.png",
     "sourceImage": "image_e23ee5.jpg",
     "customTemplatesAllowedAtAdmin": true,

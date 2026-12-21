@@ -4778,7 +4778,7 @@ window.faydaApplyStarToAllTemplates = function() { return; /* v383: star waterma
           <button type="button" id="cust-box-toggle" style="background:none;border:0;color:#fff;font-size:13px;cursor:pointer;">—</button>
         </div>
         <div id="cust-box-body">
-          <div style="padding:8px 10px;border-bottom:1px solid #e2e8f0;background:#f8fafc;">${makeOpacityBarHtml("cust-tpl")}</div>
+          
           <div id="cust-box-log" style="height:200px;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:7px;background:#f8fafc;"></div>
           <form id="cust-box-form" style="display:flex;gap:6px;padding:9px;border-top:1px solid #e2e8f0;background:#fff;">
             <input id="cust-box-input" type="text" placeholder="Send message to admin..." style="flex:1;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
@@ -4787,7 +4787,7 @@ window.faydaApplyStarToAllTemplates = function() { return; /* v383: star waterma
         </div>
       `;
       document.body.appendChild(box);
-      wireOpacityBar("cust-tpl");
+      
     }
 
     function renderCustLog() {
