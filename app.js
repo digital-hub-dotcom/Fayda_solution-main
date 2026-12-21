@@ -4255,8 +4255,13 @@ window.faydaSanitizePortraitCanvas = function(srcCanvas, opts) {
 
 /* ---------- v373: Exact Reference Star Watermark Replacement ---------- */
 window.FAYDA_STAR_WATERMARK_URI = "";
-window.FAYDA_STAR_WATERMARK_OPACITY = 0.85;
-
+window.FAYDA_STAR_WATERMARK_OPACITY = 0;
+window.faydaDrawStarWatermark = function() { return; /* v383: star watermark removed */
+  if (!ctx || !window.FAYDA_STAR_WATERMARK_URI) return;
+  if (!window._faydaStarImg) {
+    window._faydaStarImg = new Image();
+    window._faydaStarImg.src = window.FAYDA_STAR_WATERMARK_URI;
+  }
   const img = window._faydaStarImg;
   if (!img.complete || !img.naturalWidth) return;
   ctx.save();
@@ -4288,8 +4293,6 @@ window.faydaApplyStarToAllTemplates = function() { return; /* v383: star waterma
   const op = (typeof o.opacity === "number") ? o.opacity : window.FAYDA_STAR_WATERMARK_OPACITY;
   window.faydaDrawStarWatermark(ctx, x, y, w, h, op);
 };
-
-
 /* ---------- v387: Guilloche Star Watermark Replacement (image_fc9bcc.jpg style) ---------- */
 (function () {
   function drawGuillocheStar(ctx, cx, cy, r, opacity) {
@@ -4299,7 +4302,6 @@ window.faydaApplyStarToAllTemplates = function() { return; /* v383: star waterma
     ctx.translate(cx, cy);
     ctx.globalAlpha = (typeof opacity === "number") ? Math.max(0, Math.min(1, opacity)) : 0.85;
 
-    // 1. Outer 5-pointed star + inner inverted pentagram interlaced guilloche strokes
     const outerPts = [];
     const innerPts = [];
     for (let i = 0; i < 5; i++) {
@@ -4323,14 +4325,12 @@ window.faydaApplyStarToAllTemplates = function() { return; /* v383: star waterma
       ctx.stroke();
     };
 
-    // Multi-pass fine guilloche/hatch lines along the star arms
     for (let k = -3; k <= 3; k++) {
       const alpha = 0.22 + (3 - Math.abs(k)) * 0.06;
-      strokeStarPath(outerPts, 2, 1.1 + k * 0.15, `rgba(46, 148, 122, ${alpha})`);
-      strokeStarPath(innerPts, 2, 0.9, `rgba(116, 178, 118, ${alpha * 0.85})`);
+      strokeStarPath(outerPts, 2, 1.1 + k * 0.15, "rgba(46, 148, 122, " + alpha + ")");
+      strokeStarPath(innerPts, 2, 0.9, "rgba(116, 178, 118, " + (alpha * 0.85) + ")");
     }
 
-    // 2. 5 radiating spikes between star points (matching image_fc9bcc.jpg)
     for (let i = 0; i < 5; i++) {
       const ang = ((i * 72) - 54) * Math.PI / 180;
       const baseR = rad * 0.44;
