@@ -853,14 +853,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "399",
+    version: "400",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v399", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v400", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2232,8 +2232,8 @@ function drawFrontRightStar(c) {
   c.shadowColor = "transparent";
   c.shadowBlur = 0;
   c.globalCompositeOperation = "multiply";
-  const cx = sx(827), cy = sy(326);
-  const w = sx(277), h = sy(277);
+  const cx = sx(816), cy = sy(306);
+  const w = sx(302), h = sy(302);
   if (typeof window.faydaDrawStarWatermark === "function") {
     window.faydaDrawStarWatermark(c, cx - w * 0.5, cy - h * 0.5, w, h, starAlpha);
   }
