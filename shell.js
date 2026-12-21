@@ -87,6 +87,7 @@ let U = Lg("user"),
 
   function syncUserBal(saveBack) {
     if (!U || !U.email) return;
+    if (!B || typeof B !== "object") B = { left: 30, used: 0, total: 30 };
     const db = Lg("users_db") || {};
     const k = U.email.toLowerCase();
     if (!db[k]) {
@@ -751,6 +752,7 @@ let U = Lg("user"),
       const db = Lg("users_db") || {};
       if (U && U.email && db[U.email.toLowerCase()]) {
         const rec = db[U.email.toLowerCase()];
+        B = B && typeof B === 'object' ? B : { left: 30, used: 0, total: 30 };
         B = { left: Number(rec.left ?? B.left), used: Number(rec.used ?? B.used), total: Number(rec.total ?? B.total) };
         Sv("bal", B);
       }
@@ -881,6 +883,7 @@ let U = Lg("user"),
   function refresh() {
     syncUserBal(false);
     const rate = unitRate();
+    if (!B || typeof B !== 'object') B = { left: 30, used: 0, total: 30 };
     const leftEtb = Number(B.left || 0);
     const usedEtb = Number(B.used || 0);
     const totalEtb = Number(B.total || 0);
@@ -894,6 +897,7 @@ let U = Lg("user"),
   const gate = (n = 1) => {
     const rate = unitRate();
     const costEtb = +(Number(n || 1) * rate).toFixed(2);
+    if (!B || typeof B !== 'object') B = { left: 30, used: 0, total: 30 };
     if (Number(B.left || 0) + 1e-6 >= costEtb) return true;
     notify(`Insufficient balance (${costEtb} ETB needed, ${Number(B.left || 0).toFixed(2)} ETB available) — deposit funds`, "err");
     location.hash = "#/pricing";
@@ -903,6 +907,7 @@ let U = Lg("user"),
   const spend = (n, meta = {}) => {
     const rate = unitRate();
     const costEtb = +(Number(n || 1) * rate).toFixed(2);
+    if (!B || typeof B !== 'object') B = { left: 30, used: 0, total: 30 };
     B.left = Math.max(0, +(Number(B.left || 0) - costEtb).toFixed(2));
     B.used = +(Number(B.used || 0) + costEtb).toFixed(2);
     Sv("bal", B);

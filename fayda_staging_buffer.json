@@ -207,7 +207,7 @@
     "highContrastClarity": true,
     "matchTemplateBackground": true,
     "shadowRemoved": true,
-    "blendAlpha": 0.85.82
+    "blendAlpha": 0.82
   },
   "telebirrVerification": {
     "beneficiaryName": "Ermias",
@@ -263,16 +263,6 @@
   },
   "templatesUpdated": {
     "count": 12,
-    "starReplacedOnAll12": true,
-    "starHighVisibility": true,
-    "starMaxOpacity": 1.0,
-    "pvcPrintBold": true,
-    "animatedOverlay": true,
-    "syncedMessaging": true,
-    "syncedStarOpacityControl": false, "starScaleOneIs30Pct": true,
-    "starLiveRedraw": true,
-    "starDetectionEnabled": true,
-    "starSource": "1000077695.png",
     "sourceImage": "image_e23ee5.jpg",
     "customTemplatesAllowedAtAdmin": true,
     "bridgeSync": {
