@@ -853,14 +853,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "391",
+    version: "393",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v391", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v393", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2241,7 +2241,20 @@ function drawFrontRightStar(c) {
 }
 /* Draw Ethiopian Flag (Top-Left of Front, with crisp white frame & star rays) */
 function drawEthiopiaFlag(c, x, y, w, h) {
+  let flagAlpha = 0.30;
+  try {
+    if (typeof window.FAYDA_FLAG_OPACITY === "number" && Number.isFinite(window.FAYDA_FLAG_OPACITY)) {
+      flagAlpha = Math.max(0, Math.min(1, window.FAYDA_FLAG_OPACITY));
+    } else {
+      const cfg = JSON.parse(localStorage.getItem("app_cfg") || "null");
+      if (cfg && cfg.flagOpacity !== undefined && Number.isFinite(Number(cfg.flagOpacity))) {
+        flagAlpha = Math.max(0, Math.min(1, Number(cfg.flagOpacity)));
+      }
+    }
+  } catch (_) {}
+  if (flagAlpha <= 0.002) return;
   c.save();
+  c.globalAlpha = c.globalAlpha * flagAlpha;
   c.fillStyle = "#ffffff";
   c.fillRect(x - 3, y - 3, w + 6, h + 6);
   const sh = h / 3;
@@ -2298,8 +2311,27 @@ function drawNationalIdBadge(c, cx, cy, r) {
 
 /* Draw Custom Geometric Metallic Gold "ፋይዳ" Logotype (matches official Fayda emblem) */
 function drawFaydaWordmark(c, x, y, w, h, bw) {
-  if (window.faydaDrawExactMark && window.faydaDrawExactMark(c, x, y, w, h, bw)) return;
+  let faydaAlpha = 0.30;
+  try {
+    if (typeof window.FAYDA_LOGO_OPACITY === "number" && Number.isFinite(window.FAYDA_LOGO_OPACITY)) {
+      faydaAlpha = Math.max(0, Math.min(1, window.FAYDA_LOGO_OPACITY));
+    } else {
+      const cfg = JSON.parse(localStorage.getItem("app_cfg") || "null");
+      if (cfg && cfg.faydaOpacity !== undefined && Number.isFinite(Number(cfg.faydaOpacity))) {
+        faydaAlpha = Math.max(0, Math.min(1, Number(cfg.faydaOpacity)));
+      }
+    }
+  } catch (_) {}
+  if (faydaAlpha <= 0.002) return;
+  if (window.faydaDrawExactMark) {
+    c.save();
+    c.globalAlpha = c.globalAlpha * faydaAlpha;
+    const drewExact = window.faydaDrawExactMark(c, x, y, w, h, bw);
+    c.restore();
+    if (drewExact) return;
+  }
   c.save();
+  c.globalAlpha = c.globalAlpha * faydaAlpha;
   c.translate(x, y);
   const scX = w / 210, scY = h / 78;
   c.scale(scX, scY);
@@ -4460,8 +4492,8 @@ window.faydaApplyStarToAllTemplates = function() { return; /* v383: star waterma
     const star = cfg.starOpacity !== undefined
       ? clamp01(cfg.starOpacity, 0.30)
       : (rawStar !== null && rawStar !== "" ? clamp01(rawStar, 0.30) : 0.30);
-    const fayda = cfg.faydaOpacity !== undefined ? clamp01(cfg.faydaOpacity, 1.0) : 1.0;
-    const flag  = cfg.flagOpacity  !== undefined ? clamp01(cfg.flagOpacity,  1.0) : 1.0;
+    const fayda = cfg.faydaOpacity !== undefined ? clamp01(cfg.faydaOpacity, 0.30) : 0.30;
+    const flag  = cfg.flagOpacity  !== undefined ? clamp01(cfg.flagOpacity,  0.30) : 0.30;
     return { star, fayda, flag };
   }
 
