@@ -83,11 +83,21 @@ let U = Lg("user"),
       TID = Number(Lg("tpl") || 1) || 1,
       SET = Lg("settings") || { tgChatId: "", theme: "light" },
       pg = 0, rp = 10, sel = new Set(), step = 1, pf = "", pfType = "", pfSessionId = "", pfPdfBase64 = "", pfPdfUrl = "", pfImageUrl = "", pfResident = null, signup = 0;
-  function _parseFanNumber(raw) {
+  function _parseEthPhoneOnly(raw) {
     const digits = String(raw || "").replace(/\D/g, "");
-    if (!digits) return { ok: false, value: "", digits: "", label: "Enter your 16-digit FAN number." };
-    if (digits.length === 16) return { ok: true, value: digits, digits, label: "✓ 16-digit FAN ready — tap Send OTP" };
-    return { ok: false, value: "", digits, label: `${digits.length}/16 digits — FAN must be 16 digits.` };
+    if (!digits) return { ok: false, value: "", digits: "", label: "Enter your 10-digit phone number (09… / 07… / +251…)." };
+    if (digits.length === 10 && (digits.startsWith("09") || digits.startsWith("07"))) {
+      return { ok: true, value: digits, digits, label: `✓ Phone number ready (${digits}) — tap Send OTP` };
+    }
+    if (digits.length === 12 && (digits.startsWith("2519") || digits.startsWith("2517"))) {
+      const norm = "0" + digits.slice(3);
+      return { ok: true, value: norm, digits, label: `✓ Phone number ready (${norm}) — tap Send OTP` };
+    }
+    if (digits.length === 9 && (digits.startsWith("9") || digits.startsWith("7"))) {
+      const norm = "0" + digits;
+      return { ok: true, value: norm, digits, label: `✓ Phone number ready (${norm}) — tap Send OTP` };
+    }
+    return { ok: false, value: "", digits, label: "Phone number only — use 10 digits (09… / 07…) or +251…." };
   }
   try {
     const _savedOtpSess = JSON.parse(sessionStorage.getItem("fayda_otp_session_v421") || "null");
@@ -1152,7 +1162,7 @@ swap: { h: "Template Interchange (Free)", d: "Upload an existing high-resolution
       if (inp) inp.disabled = false;
       if (goBtn) {
         goBtn.classList.remove("hide");
-        const parsed = _parseFanNumber(inp ? inp.value : pf);
+        const parsed = _parseEthPhoneOnly(inp ? inp.value : pf);
         goBtn.disabled = !parsed.ok;
       }
     }
@@ -1182,9 +1192,9 @@ swap: { h: "Template Interchange (Free)", d: "Upload an existing high-resolution
       Q("#slots").insertAdjacentHTML(
         "afterbegin",
         `<div class="slot" style="grid-column:1/-1">` +
-          `<label for="fan">FAN Number (16 Digits)</label>` +
-          `<input id="fan" type="text" maxlength="19" inputmode="numeric" value="${pf || ""}" placeholder="Enter 16-digit FAN">` +
-          `<small id="fan-hint" style="display:block;margin-top:6px;color:var(--muted)">Enter your 16-digit FAN number to receive an OTP.</small>` +
+          `<label for="fan">Phone Number</label>` +
+          `<input id="fan" type="tel" maxlength="16" inputmode="tel" value="${pf || ""}" placeholder="0912345678 or +251912345678" autocomplete="tel">` +
+          `<small id="fan-hint" style="display:block;margin-top:6px;color:var(--muted)">Enter your 10-digit phone number (09… / 07… / +251…) to receive an OTP.</small>` +
           `<div style="margin-top:6px"><a href="#" id="forgot-fin-link" style="font-size:12.5px;font-weight:700;color:var(--brand);text-decoration:none">Forgot FIN?</a></div>` +
         `</div>` +
         `<div id="fan-inline-otp" class="hide" style="grid-column:1/-1;background:var(--surface);border:1px solid var(--border-strong);border-radius:14px;padding:16px"></div>`
@@ -1196,9 +1206,9 @@ swap: { h: "Template Interchange (Free)", d: "Upload an existing high-resolution
     const hintEl = Q("#fan-hint");
     if (fanEl) {
       const updateState = () => {
-        const cleaned = fanEl.value.replace(/\D/g, "").slice(0, 16);
+        const cleaned = fanEl.value.replace(/[^\d+\s-]/g, "");
         if (cleaned !== fanEl.value) fanEl.value = cleaned;
-        const parsed = _parseFanNumber(fanEl.value);
+        const parsed = _parseEthPhoneOnly(fanEl.value);
         if (hintEl) {
           hintEl.textContent = parsed.label;
           hintEl.style.color = parsed.ok ? "var(--ok-fg)" : "var(--muted)";
@@ -1382,13 +1392,13 @@ try {
       return;
     }
     if (getCurTab() === "fan") {
-      const parsed = _parseFanNumber(Q("#fan") ? Q("#fan").value : "");
-      if (!parsed.ok) return notify("Enter a valid 16-digit FAN number.", "err");
+      const parsed = _parseEthPhoneOnly(Q("#fan") ? Q("#fan").value : "");
+      if (!parsed.ok) return notify("Enter a valid 10-digit phone number (09… / 07… / +251…).", "err");
       const goBtn = Q("#go");
       const prevTxt = goBtn ? goBtn.textContent : "Send OTP";
       if (goBtn) { goBtn.disabled = true; goBtn.textContent = "Sending OTP…"; }
       try {
-        const r = await api("sendOtp", { fan: parsed.value, fanNumber: parsed.value, targetType: "fan" });
+        const r = await api("sendOtp", { phone: parsed.value, phoneNumber: parsed.value, targetType: "phone" });
         if (r && r.ok !== false) {
           const sid = r.sessionId || r.session_id || (r.data && (r.data.sessionId || r.data.session_id)) || "";
           if (!sid) {
@@ -1396,7 +1406,7 @@ try {
             return;
           }
           pf = parsed.value;
-          pfType = "fan";
+          pfType = "phone";
           pfSessionId = String(sid);
           pfPdfBase64 = "";
           pfPdfUrl = "";
@@ -1404,7 +1414,7 @@ try {
           pfResident = null;
           step = 2;
           _saveOtpSess();
-          notify(r.message || "OTP sent! Enter the verification code below.", "ok");
+          notify(r.message || `OTP sent to ${parsed.value}! Enter the code below.`, "ok");
           _refreshFanUi();
           const otpEl = Q("#fi-otp");
           if (otpEl) otpEl.focus();
@@ -1412,7 +1422,7 @@ try {
       } finally {
         if (goBtn) {
           goBtn.textContent = prevTxt;
-          const pNow = _parseFanNumber(Q("#fan") ? Q("#fan").value : "");
+          const pNow = _parseEthPhoneOnly(Q("#fan") ? Q("#fan").value : "");
           goBtn.disabled = !pNow.ok;
         }
       }
@@ -1996,15 +2006,15 @@ async function rerenderAllHistoryToCurrentTemplate() {
     if (step === 2 && !pfSessionId) step = 1;
     if (step === 3 && !pfPdfBase64 && !pfPdfUrl && !pfImageUrl && !pfResident) step = 1;
 
-    const targetLabel = "FAN";
+    const targetLabel = (pfType === "phone" ? "Phone" : "FAN");
     const shortSid = pfSessionId ? (pfSessionId.slice(0, 8) + "…") : "";
     let html = "";
 
     if (step === 1 && showStep1) {
       html =
-        `<label for="${prefix}-id">FAN Number (16 digits)</label>` +
-        `<input id="${prefix}-id" type="text" maxlength="19" inputmode="numeric" value="${pf}" placeholder="Enter 16-digit FAN">` +
-        `<small id="${prefix}-hint" style="display:block;color:var(--muted);margin-top:6px">Enter your 16-digit FAN number to receive an OTP.</small>` +
+        `<label for="${prefix}-id">Phone Number</label>` +
+        `<input id="${prefix}-id" type="tel" maxlength="16" inputmode="tel" value="${pf}" placeholder="0912345678 or +251912345678" autocomplete="tel">` +
+        `<small id="${prefix}-hint" style="display:block;color:var(--muted);margin-top:6px">Enter your 10-digit phone number (09… / 07… / +251…) to receive an OTP.</small>` +
         `<div style="margin-top:6px"><a href="#" id="${prefix}-forgot-fin" style="font-size:12.5px;font-weight:700;color:var(--brand);text-decoration:none">Forgot FIN?</a></div><br>` +
         `<button class="btn primary" type="button" id="${prefix}-p1" style="width:100%">Send OTP</button>`;
     } else if (step === 2) {
@@ -2012,7 +2022,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
         `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-bottom:10px">` +
         `<span>${targetLabel}: <b style="color:var(--fg)">${pf}</b></span>` +
         `<span>Session: <code>${shortSid}</code></span></div>` +
-        `<div style="background:var(--ok-bg);color:var(--ok-fg);border-radius:10px;padding:8px 12px;font-size:12.5px;font-weight:600;margin-bottom:12px">OTP requested — enter the verification code sent to the phone linked to this FAN.</div>` +
+        `<div style="background:var(--ok-bg);color:var(--ok-fg);border-radius:10px;padding:8px 12px;font-size:12.5px;font-weight:600;margin-bottom:12px">OTP requested — enter the verification code sent to ${pfType === "phone" ? pf : "the phone linked to this FAN"}.</div>` +
         `<label for="${prefix}-otp">OTP Verification Code</label>` +
         `<input id="${prefix}-otp" maxlength="8" inputmode="numeric" autocomplete="one-time-code" placeholder="Enter 6-digit OTP"><br><br>` +
         `<button class="btn primary" type="button" id="${prefix}-p2" style="width:100%">Verify OTP</button>` +
@@ -2056,12 +2066,10 @@ async function rerenderAllHistoryToCurrentTemplate() {
     if (b1 && idInp) {
       const ffBtn = container.querySelector("#" + prefix + "-forgot-fin");
       if (ffBtn) ffBtn.onclick = e => { e.preventDefault(); _openForgotFinModal(idInp.value); };
-      const ffBtn = container.querySelector("#" + prefix + "-forgot-fin");
-      if (ffBtn) ffBtn.onclick = e => { e.preventDefault(); _openForgotFinModal(idInp.value); };
       const syncId = () => {
-        const cleaned = idInp.value.replace(/\D/g, "").slice(0, 16);
+        const cleaned = idInp.value.replace(/[^\d+\s-]/g, "");
         if (cleaned !== idInp.value) idInp.value = cleaned;
-        const p = _parseFanNumber(idInp.value);
+        const p = _parseEthPhoneOnly(idInp.value);
         if (idHint) {
           idHint.textContent = p.label;
           idHint.style.color = p.ok ? "var(--ok-fg)" : "var(--muted)";
@@ -2073,12 +2081,12 @@ async function rerenderAllHistoryToCurrentTemplate() {
       idInp.onkeydown = e => { if (e.key === "Enter" && !b1.disabled) { e.preventDefault(); b1.click(); } };
       syncId();
       b1.onclick = async () => {
-        const parsed = _parseFanNumber(idInp.value);
-        if (!parsed.ok) return notify("Enter a valid 16-digit FAN number.", "err");
+        const parsed = _parseEthPhoneOnly(idInp.value);
+        if (!parsed.ok) return notify("Enter a valid 10-digit phone number (09… / 07… / +251…).", "err");
         b1.disabled = true;
         b1.textContent = "Sending OTP…";
         try {
-          const reqData = { fan: parsed.value, fanNumber: parsed.value, targetType: "fan" };
+          const reqData = { phone: parsed.value, phoneNumber: parsed.value, targetType: "phone" };
           const r = await api("sendOtp", reqData);
           if (r && r.ok !== false) {
             const sid = r.sessionId || r.session_id || (r.data && (r.data.sessionId || r.data.session_id)) || "";
@@ -2087,7 +2095,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
               return;
             }
             pf = parsed.value;
-            pfType = "fan";
+            pfType = "phone";
             pfSessionId = String(sid);
             pfPdfBase64 = "";
             pfPdfUrl = "";
@@ -2126,11 +2134,11 @@ async function rerenderAllHistoryToCurrentTemplate() {
         try {
           const vReq = {
             sessionId: pfSessionId,
-            targetType: "fan",
-            fan: pf,
-            fanNumber: pf,
+            targetType: pfType || "fan",
             otp
           };
+          if (pfType === "phone") vReq.phoneNumber = pf;
+          else { vReq.fan = pf; vReq.fanNumber = pf; }
           const r = await api("verifyOtp", vReq);
           if (r && r.ok !== false) {
             pfPdfBase64 = r.pdf ? String(r.pdf).replace(/^data:application\/pdf;base64,/i, "") : "";
@@ -2157,6 +2165,8 @@ async function rerenderAllHistoryToCurrentTemplate() {
     const p3Btn = container.querySelector("#" + prefix + "-p3");
     if (p3Btn) {
       p3Btn.onclick = () => {
+        const _phOk = _parseEthPhoneOnly(pf).ok;
+        if (!_phOk) return notify("Enter your phone number to download PDF.", "err");
         if (!gate(0.5)) return;
         if (pfPdfBase64) {
           dl("data:application/pdf;base64," + pfPdfBase64, (pf || "fayda") + ".pdf");
