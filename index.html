@@ -623,6 +623,12 @@
 [data-theme="dark"] .set-dm-btn .dm-lbl b { color: #f0fdfa; }
 [data-theme="dark"] .set-dm-btn .dm-lbl small,
 [data-theme="dark"] .set-dm-btn .dm-chev { color: #5eead4; }
+
+/* v418: Clean mobile History table spacing */
+@media(max-width:740px){
+  #p-history table th,#p-history table td{padding:10px 8px;font-size:12.5px}
+  #p-history table td:nth-child(2){min-width:130px;max-width:185px;word-break:break-word;overflow-wrap:anywhere}
+}
 </style>
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 
@@ -998,9 +1004,6 @@
             <button class="btn o" id="pr-a4" type="button">🖨 Print A4</button>
             <button class="btn o" id="toggle-profile-bw" type="button">◑ Profile: Color / B&amp;W</button>
             <button class="btn o" id="toggle-photo-halo" type="button">✦ Bg: Clean / White Halo</button>
-            <button class="btn o" id="cycle-bg-strength" type="button" title="Adjust background removal aggressiveness">✦ Cutout: Auto</button>
-            <button class="btn o" id="cycle-bg-engine" type="button" title="Switch AI engine: Auto (MultiClass) / MODNet / RMBG-1.4 / ONNX / Offline CIELAB">✦ AI: Auto</button>
-            <button class="btn o" id="open-clean-photo" type="button" title="Open Magic Eraser / Brush / Restore Photo Studio">✎ Clean Photo</button>
           </div>
         </section>
 
@@ -1194,10 +1197,10 @@
       }
     });
   </script>
-  <script src="app.js?v=415" onerror="window.__APP_JS_MISSING__=true"></script>
-  <script src="fayda-bridge.js?v=415"></script>
+  <script src="app.js?v=418" onerror="window.__APP_JS_MISSING__=true"></script>
+  <script src="fayda-bridge.js?v=418"></script>
   <script>window.DEFAULT_PAY=window.DEFAULT_PAY||[["Telebirr — Ermias Firew (Primary)","Ermias Firew Mulugeta","0902682361","Pay using Telebirr mobile money"],["Telebirr — Ermias Firew (Secondary)","Ermias Firew Mulugeta","0920889688","Pay using Telebirr mobile money"]];</script>
-<script src="shell.js?v=415"></script>
+<script src="shell.js?v=418"></script>
 <script>
   window.addEventListener("load", function () {
     if (document.querySelector("section.pg:not(.hide)")) return;

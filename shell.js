@@ -33,9 +33,53 @@
   };
 let U = Lg("user"),
       B = Lg("bal") || { left: CFG.free, used: 0, total: CFG.free },
-      H = Lg("hist") || [],
+      _normTs = (rec) => {
+        if (typeof window.parseFaydaTs === "function") return window.parseFaydaTs(rec);
+        const raw = rec && typeof rec === "object" ? (rec.t ?? rec.ts ?? rec.date ?? rec.created_at ?? rec.createdAt ?? rec.timestamp ?? rec.approvedAt ?? rec.updated_at) : rec;
+        if (raw === null || raw === undefined || raw === "") return NaN;
+        if (typeof raw === "number") return Number.isFinite(raw) && raw > 0 ? (raw < 1e11 ? Math.round(raw * 1000) : Math.round(raw)) : NaN;
+        const s = String(raw).trim();
+        if (/^\d{9,16}(?:\.\d+)?$/.test(s)) { const n = Number(s); return Number.isFinite(n) && n > 0 ? (n < 1e11 ? Math.round(n * 1000) : Math.round(n)) : NaN; }
+        const direct = Date.parse(s);
+        if (Number.isFinite(direct)) return direct;
+        const iso = s.replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)/, "$1T$2")
+                     .replace(/([+-]\d{2})$/, "$1:00")
+                     .replace(/([+-]\d{2})(\d{2})$/, "$1:$2");
+        const p = Date.parse(iso);
+        return Number.isFinite(p) ? p : NaN;
+      },
+      _fmtHistDate = (rec) => {
+        if (typeof window.fmtFaydaDateParts === "function") {
+          const pts = window.fmtFaydaDateParts(rec);
+          if (pts) return `<span style="white-space:nowrap">${pts.date}</span> <br><small style="color:var(--muted);white-space:nowrap">${pts.time}</small>`;
+        }
+        const ms = _normTs(rec);
+        if (!Number.isFinite(ms)) return `<span style="color:var(--muted)">—</span>`;
+        const d = new Date(ms);
+        if (isNaN(d.getTime())) return `<span style="color:var(--muted)">—</span>`;
+        const ds = d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+        const ts = d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+        return `<span style="white-space:nowrap">${ds}</span> <br><small style="color:var(--muted);white-space:nowrap">${ts}</small>`;
+      },
+      _fmtShortDate = (rec) => {
+        if (typeof window.fmtFaydaDateParts === "function") {
+          const pts = window.fmtFaydaDateParts(rec);
+          if (pts) return pts.shortDate;
+        }
+        const ms = _normTs(rec);
+        if (!Number.isFinite(ms)) return "—";
+        const d = new Date(ms);
+        return isNaN(d.getTime()) ? "—" : d.toLocaleDateString();
+      },
+      _repairHist = (arr) => (Array.isArray(arr) ? arr.map(r => {
+        if (!r || typeof r !== "object") return r;
+        const ms = _normTs(r);
+        if (Number.isFinite(ms) && (r.t !== ms || r.ts !== ms)) return { ...r, t: ms, ts: ms };
+        return r;
+      }) : []),
+      H = _repairHist(Lg("hist") || []),
       _rawHistPurged = false,
-      P = Lg("purch") || [],
+      P = _repairHist(Lg("purch") || []),
       TID = Number(Lg("tpl") || 1) || 1,
       SET = Lg("settings") || { tgChatId: "", theme: "light" },
       pg = 0, rp = 10, sel = new Set(), step = 1, pf = "", signup = 0;
@@ -782,6 +826,20 @@ let U = Lg("user"),
         Sv("bal", B);
       }
       if (typeof refresh === "function") refresh();
+      const _syncedH = Lg("hist");
+      if (Array.isArray(_syncedH) && _syncedH.length) {
+        const rep = _repairHist(_syncedH);
+        if (H.length === 0 || rep.length >= H.length) {
+          const merged = rep.map(r => {
+            if (!r || (r.img && r.snap)) return r;
+            const localMatch = H.find(lh => lh && lh.fcn === r.fcn && lh.file === r.file && lh.img);
+            if (!localMatch) return r;
+            return { ...r, img: r.img || localMatch.img, snap: r.snap || localMatch.snap };
+          });
+          H.length = 0;
+          merged.forEach(x => H.push(x));
+        }
+      }
       if (location.hash.startsWith("#/pricing") && typeof pricing === "function") pricing();
       if (location.hash.startsWith("#/history") && typeof hist === "function") hist();
     });
@@ -1253,6 +1311,8 @@ try {
     try {
       const compact = H.map((rec, idx) => {
         if (!rec) return rec;
+        const _ms = _normTs(rec);
+        if (Number.isFinite(_ms)) { rec = Object.assign({}, rec, { t: _ms, ts: _ms }); }
         // Keep full img on the 6 most recent records so localStorage stays under quota
         if (idx < Math.max(0, H.length - 6) && rec.img && rec.img.length > 180000) {
           const copy = Object.assign({}, rec);
@@ -1340,10 +1400,13 @@ async function rerenderAllHistoryToCurrentTemplate() {
         await render(window._lastRenderData, window._bwProfile);
         if (typeof saveH === "function") {
           const f = typeof get === "function" ? get() : window._lastRenderData;
+          const _bwNow = Date.now();
           H.unshift({
+            email: (U && U.email) || "guest",
             fcn: f.fan_number || "—",
-            file: (f.full_name_en ? f.full_name_en.replace(/[^a-z0-9]+/gi, "_") : (Date.now() % 1e9) + "_pair") + (window._bwProfile ? "_bw_profile" : "_color_profile"),
-            t: Date.now(),
+            file: (f.full_name_en ? f.full_name_en.replace(/[^a-z0-9]+/gi, "_") : (_bwNow % 1e9) + "_pair") + (window._bwProfile ? "_bw_profile" : "_color_profile"),
+            t: _bwNow,
+            ts: _bwNow,
             img: Q("#out").toDataURL("image/jpeg", 0.92)
           });
           saveH();
@@ -1376,6 +1439,13 @@ async function rerenderAllHistoryToCurrentTemplate() {
   window._histRevealed = window._histRevealed || new Set();
 
   function hist() {
+    for (let _hi = 0; _hi < H.length; _hi++) {
+      const _rec = H[_hi];
+      if (_rec && typeof _rec === "object") {
+        const _ms = _normTs(_rec);
+        if (Number.isFinite(_ms) && (_rec.t !== _ms || _rec.ts !== _ms)) { _rec.t = _ms; _rec.ts = _ms; }
+      }
+    }
     Q("#ht").textContent = H.length;
     rp = +Q("#rp").value;
     const maxPg = Math.max(0, Math.ceil(H.length / rp) - 1);
@@ -1392,7 +1462,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
       const previewBox = (h.img && isShown)
         ? `<div style="margin-top:6px"><img src="${h.img}" alt="${h.fcn}" style="max-width:210px;width:100%;border-radius:8px;border:1px solid var(--border);display:block"></div>`
         : "";
-      return `<tr><td><label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="checkbox" data-k="${k}" ${sel.has(k) ? "checked" : ""} style="width:auto"><b>#${k + 1}</b>${rowBadge}</label></td><td><b>${h.fcn}</b><br><small>${h.file}</small>${previewBox}</td><td>${new Date(h.t).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })}</td><td><span class="ok">Completed</span></td><td>${h.img ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><a href="#" data-d="${k}" style="color:var(--brand);font-weight:700;text-decoration:none">↓ JPG</a><button class="btn o" style="padding:4px 8px;font-size:11.5px" data-bw="${k}" type="button">◑ B&amp;W</button>${eyeBtn}</div>` : "-"}</td></tr>`;
+      return `<tr><td><label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="checkbox" data-k="${k}" ${sel.has(k) ? "checked" : ""} style="width:auto"><b>#${k + 1}</b>${rowBadge}</label></td><td style="word-break:break-word;overflow-wrap:anywhere"><b>${h.fcn}</b><br><small>${h.file}</small>${previewBox}</td><td>${_fmtHistDate(h)}</td><td><span class="ok">Completed</span></td><td>${h.img ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><a href="#" data-d="${k}" style="color:var(--brand);font-weight:700;text-decoration:none">↓ JPG</a><button class="btn o" style="padding:4px 8px;font-size:11.5px" data-bw="${k}" type="button">◑ B&amp;W</button>${eyeBtn}</div>` : "-"}</td></tr>`;
     }).join("") : `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:28px">No conversions yet.</td></tr>`;
     Q("#hp").textContent = `Page ${pg + 1} of ${Math.max(1, Math.ceil(H.length / rp))}`;
     Q("#sl").innerHTML = `Selected: <b>${sel.size}</b>/5 (automatically placed in Rows 1 → 5 on Mirrored A4)`;
@@ -1569,7 +1639,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
   function pricing() {
     drawDepositBox();
     Q("#pur").innerHTML = P.length
-      ? P.map(x => `<div class="top" style="padding:6px 0;border-bottom:1px solid var(--border)"><span><b>${x.method || "Deposit"}</b> · <code>${x.ref || ""}</code></span><span><b>${Number(x.etb || 0) > 0 ? Number(x.etb).toFixed(2) + " ETB" : "Pending amount"}</b> · ${new Date(x.t).toLocaleDateString()} · <span class="${x.st === "rejected" ? "err" : "ok"}">${x.st || "approved"}</span></span></div>`).join("")
+      ? P.map(x => `<div class="top" style="padding:6px 0;border-bottom:1px solid var(--border)"><span><b>${x.method || "Deposit"}</b> · <code>${x.ref || ""}</code></span><span><b>${Number(x.etb || 0) > 0 ? Number(x.etb).toFixed(2) + " ETB" : "Pending amount"}</b> · ${_fmtShortDate(x)} · <span class="${x.st === "rejected" ? "err" : "ok"}">${x.st || "approved"}</span></span></div>`).join("")
       : "<span class='d'>No deposits yet.</span>";
   }
   if (Q("#dep-bm")) {

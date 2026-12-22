@@ -787,14 +787,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "415",
+    version: "418",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v415", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v418", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2743,11 +2743,11 @@ window._bgCleanStrength = (typeof window._bgCleanStrength === "number" && Number
   ? window._bgCleanStrength
   : 1.0;
 
-try {
-  window._bgAiEngine = localStorage.getItem("fayda_bg_engine") || window._bgAiEngine || "auto";
-} catch (_) {
-  window._bgAiEngine = window._bgAiEngine || "auto";
-}
+// v417: Always run silent automatic background removal (ignore stale button selection)
+try { localStorage.removeItem("fayda_bg_engine"); } catch (_) {}
+window._bgAiEngine = (typeof window.FAYDA_FORCE_BG_ENGINE === "string" && window.FAYDA_FORCE_BG_ENGINE.trim())
+  ? window.FAYDA_FORCE_BG_ENGINE.trim().toLowerCase()
+  : "auto";
 try {
   const _savedApi = localStorage.getItem("fayda_cutout_api");
   if (_savedApi && !window.FAYDA_CUTOUT_API) window.FAYDA_CUTOUT_API = _savedApi;
@@ -3401,7 +3401,6 @@ async function runModnetPortraitCutoutAsync(srcCv, strength, rawRef) {
   if (!cvIn || !cvIn.width || !cvIn.height || !navigator.onLine) return null;
   try {
     if (!window._faydaModnetPipe) {
-      if (typeof toast === "function") toast("Loading MODNet AI model (first run only)…", "");
       const tf = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers");
       if (tf.env) tf.env.allowLocalModels = false;
       const device = (typeof navigator !== "undefined" && navigator.gpu) ? "webgpu" : "wasm";
@@ -3456,7 +3455,6 @@ async function runRmbg14CutoutAsync(srcCv, strength, rawRef) {
   if (!cvIn || !cvIn.width || !cvIn.height || !navigator.onLine) return null;
   try {
     if (!window._faydaRmbg14Pipe) {
-      if (typeof toast === "function") toast("Loading RMBG-1.4 AI model (first run only)…", "");
       const tf = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers");
       if (tf.env) tf.env.allowLocalModels = false;
       window._faydaRmbg14Pipe = await tf.pipeline("image-segmentation", "briaai/RMBG-1.4");
@@ -3893,11 +3891,8 @@ async function render(rawF, bw) {
   if (rawForCutout) {
     const curStrength = (typeof window._bgCleanStrength === "number" && Number.isFinite(window._bgCleanStrength)) ? window._bgCleanStrength : 1.0;
     const curEngine = String(window._bgAiEngine || "auto").toLowerCase();
-    const manual = window._faydaManualCutout;
     const cache = window._faydaCutoutCache;
-    if (!keepWhite && manual && manual.src === rawForCutout && manual.canvas) {
-      activePortrait = manual.canvas;
-    } else if (cache && cache.src === rawForCutout && cache.strength === curStrength && cache.engine === curEngine && cache.keepWhite === keepWhite && cache.canvas) {
+    if (cache && cache.src === rawForCutout && cache.strength === curStrength && cache.engine === curEngine && cache.keepWhite === keepWhite && cache.canvas) {
       activePortrait = cache.canvas;
     } else {
       const srcCv = ensurePortraitCanvas(rawForCutout);
@@ -4011,16 +4006,16 @@ async function render(rawF, bw) {
     cb.restore();
   };
 
-  /* Left Column Details (x = 55) — Labels + Values */
-  txb("ስልክ | Phone Number", 55, 66, 21, lc, "800", "left", 580);
-  txb(v("phone_number"), 55, 100, 29, INK, "800", "left", 580);
+  /* Left Column Details (x = 55) — Labels + Values (clamped safely left of QR white box at x=448) */
+  txb("ስልክ | Phone Number", 55, 66, 21, lc, "800", "left", 384);
+  txb(v("phone_number"), 55, 100, 29, INK, "800", "left", 384);
 
-  txb("ዜግነት | Nationality", 55, 134, 21, lc, "800", "left", 580);
-  txb("(በተገለጸው መሰረት | Self Declared)", 55, 155, 15.5, lc, "800", "left", 580);
+  txb("ዜግነት | Nationality", 55, 134, 21, lc, "800", "left", 384);
+  txb("(በተገለጸው መሰረት | Self Declared)", 55, 155, 15.5, lc, "800", "left", 384);
   const rawNat = v("nationality") || "Ethiopian";
   const natLabel = /^ethiopia$/i.test(rawNat) ? "Ethiopian" : rawNat;
   const natAm = /ethiopia/i.test(natLabel) ? "ኢትዮጵያዊ" : (v("nationality_am") || natLabel);
-  txb(`${natAm} | ${natLabel}`, 55, 187, 27, INK, "800", "left", 580);
+  txb(`${natAm} | ${natLabel}`, 55, 187, 27, INK, "800", "left", 384);
 
   /* 1. Large QR Code White Box (Right Half) — drawn FIRST with ZERO mask */
   roundRectPath(cb, sx(448), sy(28), sx(518), sy(518), 12);
@@ -4056,34 +4051,163 @@ async function render(rawF, bw) {
 
 
 
-  /* 2. Address Text — drawn AFTER the QR code in plain black font (zero mask, zero white stroke, no wrapping) */
-  txb("አድራሻ | Address", 55, 224, 21, lc, "800", "left", 580);
-  let y = 256;
-  const cleanAddrStr = (s) => String(s || "").replace(/[!:;~^*]+$/g, "").trim();
-  [["region_am", "region"], ["zone_am", "zone"], ["woreda_am", "woreda"]].forEach(([a, e], idx) => {
-    const amRaw = cleanAddrStr(v(a));
-    if (amRaw) {
-      cb.save();
-      cb.textAlign = "left";
-      cb.textBaseline = "alphabetic";
-      cb.font = `800 ${sy(25.5)}px "Noto Sans Ethiopic","Abyssinica SIL","Inter","Segoe UI",sans-serif`;
-      cb.fillStyle = INK;
-      cb.fillText(amRaw, sx(55), sy(y));
-      cb.restore();
-      y += 27;
+  /* 2. Address Text — auto-wraps long lines cleanly after any hyphen (- / – / —) or word boundary so text stays left of the QR code */
+  txb("አድራሻ | Address", 55, 224, 21, lc, "800", "left", 384);
+  const cleanAddrStr = (s) => String(s || "").replace(/[!:;~^*]+$/g, "").replace(/\s+/g, " ").trim();
+  const maxAddrW = sx(384); // 55 + 384 = 439 -> 9u clear left of QR white box (448), 21u left of QR modules (460)
+  const addrFontStack = '"Noto Sans Ethiopic","Abyssinica SIL","Inter","Segoe UI",sans-serif';
+
+  // Breaks an oversized segment into word-boundary lines (char-break fallback for unbroken super-long tokens)
+  const wrapByWordOrChar = (ctx2, text, maxWpx) => {
+    const t = String(text || "").trim();
+    if (!t) return [];
+    if (ctx2.measureText(t).width <= maxWpx) return [t];
+    const words = t.split(/\s+/);
+    const out = [];
+    let cur = "";
+    for (let i = 0; i < words.length; i++) {
+      const wd = words[i];
+      const cand = cur ? (cur + " " + wd) : wd;
+      if (ctx2.measureText(cand).width <= maxWpx) {
+        cur = cand;
+      } else {
+        if (cur) out.push(cur);
+        if (ctx2.measureText(wd).width <= maxWpx) {
+          cur = wd;
+        } else {
+          let part = "";
+          for (const ch of [...wd]) {
+            const pCand = part + ch;
+            if (part && ctx2.measureText(pCand).width > maxWpx) {
+              out.push(part);
+              part = ch;
+            } else {
+              part = pCand;
+            }
+          }
+          cur = part;
+        }
+      }
     }
-    const enRaw = cleanAddrStr(v(e));
-    if (enRaw) {
-      cb.save();
-      cb.textAlign = "left";
-      cb.textBaseline = "alphabetic";
-      cb.font = `800 ${sy(25.5)}px "Noto Sans Ethiopic","Abyssinica SIL","Inter","Segoe UI",sans-serif`;
-      cb.fillStyle = INK;
-      cb.fillText(enRaw, sx(55), sy(y));
-      cb.restore();
-      y += (idx < 2 ? 44 : 34);
+    if (cur) out.push(cur);
+    return out;
+  };
+
+  // Priority: if text exceeds maxWpx and contains a hyphen (- / – / —), split right after the hyphen so everything after drops down
+  const wrapAfterHyphenOrWord = (ctx2, rawText, maxWpx) => {
+    const t = cleanAddrStr(rawText);
+    if (!t) return [];
+    if (ctx2.measureText(t).width <= maxWpx) return [t];
+
+    const hasHyphen = /[-–—]/.test(t);
+    if (!hasHyphen) {
+      return wrapByWordOrChar(ctx2, t, maxWpx);
     }
+
+    const segs = [];
+    let buf = "";
+    for (let i = 0; i < t.length; i++) {
+      const ch = t[i];
+      buf += ch;
+      if (ch === "-" || ch === "–" || ch === "—") {
+        let trail = "";
+        while (i + 1 < t.length && /\s/.test(t[i + 1])) {
+          trail += t[++i];
+        }
+        segs.push({ text: buf.trim(), join: trail });
+        buf = "";
+      }
+    }
+    if (buf.trim()) segs.push({ text: buf.trim(), join: "" });
+
+    if (segs.length <= 1) {
+      return wrapByWordOrChar(ctx2, t, maxWpx);
+    }
+
+    const lines = [];
+    let cur = "";
+    let prevJoin = "";
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i];
+      const cand = cur ? (cur + prevJoin + seg.text) : seg.text;
+      if (cur && ctx2.measureText(cand).width <= maxWpx) {
+        cur = cand;
+        prevJoin = seg.join;
+      } else {
+        if (cur) {
+          lines.push(...wrapByWordOrChar(ctx2, cur, maxWpx));
+        }
+        cur = seg.text;
+        prevJoin = seg.join;
+      }
+    }
+    if (cur) {
+      lines.push(...wrapByWordOrChar(ctx2, cur, maxWpx));
+    }
+    return lines;
+  };
+
+  const addrPairs = [["region_am", "region"], ["zone_am", "zone"], ["woreda_am", "woreda"]].map(([a, e]) => ({
+    am: cleanAddrStr(v(a)),
+    en: cleanAddrStr(v(e))
+  }));
+
+  const buildAddrLayout = (fontSz, wrapStep, amEnStep, pairGap) => {
+    cb.save();
+    cb.font = `800 ${sy(fontSz)}px ${addrFontStack}`;
+    const items = [];
+    let curY = 256;
+    let lastY = 256;
+    addrPairs.forEach((pair, idx) => {
+      const amLines = pair.am ? wrapAfterHyphenOrWord(cb, pair.am, maxAddrW) : [];
+      const enLines = pair.en ? wrapAfterHyphenOrWord(cb, pair.en, maxAddrW) : [];
+      if (amLines.length) {
+        amLines.forEach((ln, li) => {
+          items.push({ text: ln, y: curY });
+          lastY = curY;
+          curY += (li < amLines.length - 1) ? wrapStep : amEnStep;
+        });
+      }
+      if (enLines.length) {
+        enLines.forEach((ln, li) => {
+          items.push({ text: ln, y: curY });
+          lastY = curY;
+          if (li < enLines.length - 1) {
+            curY += wrapStep;
+          } else {
+            curY += (idx < 2 ? pairGap : 34);
+          }
+        });
+      } else if (amLines.length) {
+        curY += (idx < 2 ? (pairGap - amEnStep) : 0);
+      }
+    });
+    cb.restore();
+    return { items, lastY, fontSz };
+  };
+
+  const MAX_ADDR_Y = 492; // Leaves 18u clear margin above FIN white box at sy(510)
+  let addrLayout = buildAddrLayout(25.5, 25.5, 27, 44);
+  if (addrLayout.lastY > MAX_ADDR_Y) {
+    addrLayout = buildAddrLayout(25.5, 22.5, 24, 34);
+  }
+  if (addrLayout.lastY > MAX_ADDR_Y) {
+    for (const fsz of [24, 22.5, 21, 19.5, 18.5]) {
+      const candidate = buildAddrLayout(fsz, fsz * 0.96, fsz * 1.04, fsz * 1.38);
+      addrLayout = candidate;
+      if (candidate.lastY <= MAX_ADDR_Y) break;
+    }
+  }
+
+  cb.save();
+  cb.textAlign = "left";
+  cb.textBaseline = "alphabetic";
+  cb.font = `800 ${sy(addrLayout.fontSz)}px ${addrFontStack}`;
+  cb.fillStyle = INK;
+  addrLayout.items.forEach(({ text, y: lineY }) => {
+    cb.fillText(text, sx(55), sy(lineY), maxAddrW);
   });
+  cb.restore();
 
   /* FIN White Box (Bottom-Left) */
   roundRectPath(cb, sx(55), sy(510), sx(292), sy(40), 7);
@@ -4395,81 +4519,19 @@ window.renderSnapshotToDataUrl = async function(snap, targetTpl = null) {
     } catch (_) {}
   });
 
-  const bgLevels = [
-    { label: "Auto", val: 1.0 },
-    { label: "Strong", val: 1.3 },
-    { label: "Max", val: 1.6 },
-    { label: "Gentle", val: 0.8 }
-  ];
-  document.addEventListener("click", async function (ev) {
-    const btn = ev.target && ev.target.closest ? ev.target.closest("#cycle-bg-strength") : null;
-    if (!btn) return;
-    ev.preventDefault();
-    const curVal = (typeof window._bgCleanStrength === "number" && Number.isFinite(window._bgCleanStrength)) ? window._bgCleanStrength : 1.0;
-    let idx = bgLevels.findIndex(x => Math.abs(x.val - curVal) < 0.05);
-    idx = (idx + 1) % bgLevels.length;
-    const next = bgLevels[idx];
-    window._bgCleanStrength = next.val;
-    window._faydaManualCutout = null;
-    window._faydaCutoutCache = null;
-    btn.textContent = "✦ Cutout: " + next.label;
-    try {
-      const data = window._lastRenderData || (typeof get === "function" ? get() : {});
-      if (typeof render === "function") await render(data, Boolean(window._bwProfile));
-      if (typeof toast === "function") {
-        const info = window._faydaLastCutoutInfo || {};
-        toast("Strength: " + next.label + " (" + next.val.toFixed(1) + "×) • " + (info.engine || "Done") + " (" + (info.removedPct || 0) + "% removed)", "ok");
-      }
-    } catch (_) {}
-  });
-
-  const aiEngines = [
-    { key: "auto", label: "Auto" },
-    { key: "modnet", label: "MODNet" },
-    { key: "rmbg14", label: "RMBG-1.4" },
-    { key: "imgly", label: "ONNX" },
-    { key: "cielab", label: "Offline" }
-  ];
-  document.addEventListener("click", async function (ev) {
-    const btn = ev.target && ev.target.closest ? ev.target.closest("#cycle-bg-engine") : null;
-    if (!btn) return;
-    ev.preventDefault();
-    const cur = String(window._bgAiEngine || "auto").toLowerCase();
-    let idx = aiEngines.findIndex(x => x.key === cur);
-    idx = (idx + 1) % aiEngines.length;
-    const next = aiEngines[idx];
-    window._bgAiEngine = next.key;
-    try { localStorage.setItem("fayda_bg_engine", next.key); } catch (_) {}
-    window._faydaManualCutout = null;
-    window._faydaCutoutCache = null;
-    btn.textContent = "✦ AI: " + next.label;
-    try {
-      const data = window._lastRenderData || (typeof get === "function" ? get() : {});
-      if (typeof render === "function") await render(data, Boolean(window._bwProfile));
-      if (typeof toast === "function") {
-        const info = window._faydaLastCutoutInfo || {};
-        toast("Engine: " + (info.engine || next.label) + " (" + (info.removedPct || 0) + "% background removed)", "ok");
-      }
-    } catch (_) {}
-  });
-
-  document.addEventListener("click", function (ev) {
-    const btn = ev.target && ev.target.closest ? ev.target.closest("#open-clean-photo") : null;
-    if (!btn) return;
-    ev.preventDefault();
-    if (typeof window.openPhotoCleanModal === "function") window.openPhotoCleanModal();
-  });
-
+  // v417: Silently warm up the automatic segmentation model in the background when online
   try {
-    const syncAiLbl = () => {
-      const b = document.getElementById("cycle-bg-engine");
-      if (!b) return;
-      const cur = String(window._bgAiEngine || "auto").toLowerCase();
-      const found = aiEngines.find(x => x.key === cur);
-      if (found) b.textContent = "✦ AI: " + found.label;
+    const warmUpCutout = () => {
+      if (!navigator.onLine) return;
+      if (navigator.connection && navigator.connection.saveData) return;
+      if (typeof getMediaPipeTasksSegmenter === "function") {
+        setTimeout(() => {
+          try { getMediaPipeTasksSegmenter().catch(() => {}); } catch (_) {}
+        }, 1800);
+      }
     };
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", syncAiLbl);
-    else syncAiLbl();
+    if (document.readyState === "complete") warmUpCutout();
+    else window.addEventListener("load", warmUpCutout, { once: true });
   } catch (_) {}
 })();
 
@@ -4647,7 +4709,6 @@ window.runCanvaGradeCutoutAsync = async function(srcCanvas, keepWhite, strengthO
   if ((mode === "imgly" || window.FAYDA_USE_IMGLY_ONNX) && navigator.onLine) {
     try {
       if (!window._faydaImglyRemoveBg) {
-        if (typeof toast === "function") toast("Loading ONNX cutout model (first run only)…", "");
         const mod = await import("https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.7.0/+esm");
         window._faydaImglyRemoveBg = mod && (mod.removeBackground || mod.default);
       }
@@ -4680,268 +4741,6 @@ window.runCanvaGradeCutoutAsync = async function(srcCanvas, keepWhite, strengthO
   }
 
   return runAiPersonCutoutAsync(cvIn, false, strength, rawRef);
-};
-
-/* ---------- v414: Pixel-Aligned Clean Photo Studio + Custom Cutout API Setting ---------- */
-window.openPhotoCleanModal = function () {
-  const raw = window._rawPortraitImg || portraitImg;
-  if (!raw) {
-    if (typeof toast === "function") toast("Upload or generate a card photo first", "err");
-    return;
-  }
-  const existing = document.getElementById("fayda-clean-modal");
-  if (existing) existing.remove();
-
-  const H = window._faydaLabHelpers;
-  const rawCvFull = H.stripFrameBorders(ensurePortraitCanvas(raw));
-
-  let curUncropped = null;
-  if (window._faydaManualCutout && window._faydaManualCutout.src === raw && window._faydaManualCutout.uncropped) {
-    curUncropped = window._faydaManualCutout.uncropped;
-  } else if (window._faydaLastCutoutUncropped && window._faydaLastCutoutUncropped.src === raw && window._faydaLastCutoutUncropped.canvas) {
-    curUncropped = window._faydaLastCutoutUncropped.canvas;
-  } else {
-    runPrecisionPersonCutout(rawCvFull, false, window._bgCleanStrength || 1.0, raw);
-    curUncropped = (window._faydaLastCutoutUncropped && window._faydaLastCutoutUncropped.canvas) || rawCvFull;
-  }
-
-  const maxD = 560;
-  const sc = Math.max(rawCvFull.width, rawCvFull.height) > maxD ? (maxD / Math.max(rawCvFull.width, rawCvFull.height)) : 1;
-  const ew = Math.max(120, Math.round(rawCvFull.width * sc));
-  const eh = Math.max(120, Math.round(rawCvFull.height * sc));
-
-  const origEd = document.createElement("canvas");
-  origEd.width = ew; origEd.height = eh;
-  const oCtx = origEd.getContext("2d");
-  applyHighQualitySmoothing(oCtx);
-  oCtx.drawImage(rawCvFull, 0, 0, ew, eh);
-  const origData = oCtx.getImageData(0, 0, ew, eh).data;
-
-  const workEd = document.createElement("canvas");
-  workEd.width = ew; workEd.height = eh;
-  const wCtx = workEd.getContext("2d");
-  applyHighQualitySmoothing(wCtx);
-  wCtx.drawImage(curUncropped, 0, 0, ew, eh);
-
-  const undoStack = [];
-  const pushUndo = () => {
-    try {
-      undoStack.push(wCtx.getImageData(0, 0, ew, eh));
-      if (undoStack.length > 15) undoStack.shift();
-    } catch (_) {}
-  };
-  pushUndo();
-
-  const curApiVal = String(window.FAYDA_CUTOUT_API || "").split('"').join("&quot;");
-  const overlay = document.createElement("div");
-  overlay.id = "fayda-clean-modal";
-  overlay.style.cssText = "position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.72);display:flex;align-items:center;justify-content:center;padding:12px;font-family:'Plus Jakarta Sans',system-ui,sans-serif;";
-  overlay.innerHTML =
-    '<div style="background:#ffffff;color:#0f172a;border-radius:16px;max-width:680px;width:100%;max-height:94vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.35);">' +
-    '  <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:linear-gradient(135deg,#0f3d46,#0f766e);color:#fff;">' +
-    '    <div><b style="font-size:15px;">Clean Photo Studio</b><div style="font-size:11.5px;color:#ccfbf1;">Pixel-aligned Magic Eraser, Erase Brush, and Restore Brush.</div></div>' +
-    '    <button type="button" id="fcm-close" style="background:rgba(255,255,255,.16);border:0;color:#fff;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:18px;line-height:1;">×</button>' +
-    '  </div>' +
-    '  <div style="display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0;align-items:center;">' +
-    '    <button type="button" data-tool="wand" class="fcm-tool" style="padding:6px 10px;border-radius:8px;border:1px solid #0f766e;background:#0f766e;color:#fff;font-size:12px;font-weight:600;cursor:pointer;">Magic Eraser</button>' +
-    '    <button type="button" data-tool="erase" class="fcm-tool" style="padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:12px;font-weight:600;cursor:pointer;">Erase Brush</button>' +
-    '    <button type="button" data-tool="restore" class="fcm-tool" style="padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:12px;font-weight:600;cursor:pointer;">Restore Brush</button>' +
-    '    <label style="font-size:11.5px;color:#334155;display:inline-flex;align-items:center;gap:5px;margin-left:auto;">Size <input id="fcm-size" type="range" min="4" max="56" value="18" style="width:72px;"></label>' +
-    '    <label style="font-size:11.5px;color:#334155;display:inline-flex;align-items:center;gap:5px;">Tol <input id="fcm-tol" type="range" min="6" max="50" value="18" style="width:72px;"></label>' +
-    '  </div>' +
-    '  <div style="display:flex;gap:6px;padding:7px 14px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;align-items:center;flex-wrap:wrap;">' +
-    '    <span style="font-size:11px;font-weight:600;color:#334155;">Optional rembg API URL:</span>' +
-    '    <input id="fcm-api-url" type="url" value="' + curApiVal + '" placeholder="https://your-rembg-host/api/remove" style="flex:1;min-width:180px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:11.5px;background:#fff;color:#0f172a;" />' +
-    '    <button type="button" id="fcm-save-api" style="padding:4px 10px;border-radius:6px;border:1px solid #0f766e;background:#fff;color:#0f766e;font-size:11.5px;font-weight:600;cursor:pointer;">Save API</button>' +
-    '  </div>' +
-    '  <div style="flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;padding:12px;background:#e2e8f0;">' +
-    '    <div style="background-image:linear-gradient(45deg,#cbd5e1 25%,transparent 25%),linear-gradient(-45deg,#cbd5e1 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#cbd5e1 75%),linear-gradient(-45deg,transparent 75%,#cbd5e1 75%);background-size:16px 16px;background-position:0 0,0 8px,8px -8px,-8px 0;background-color:#fff;border:1px solid #94a3b8;border-radius:8px;overflow:hidden;line-height:0;touch-action:none;">' +
-    '      <canvas id="fcm-canvas" width="' + ew + '" height="' + eh + '" style="max-width:100%;max-height:52vh;width:auto;height:auto;cursor:crosshair;touch-action:none;"></canvas>' +
-    '    </div>' +
-    '  </div>' +
-    '  <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;padding:10px 14px;background:#ffffff;border-top:1px solid #e2e8f0;">' +
-    '    <div style="display:flex;gap:8px;">' +
-    '      <button type="button" id="fcm-undo" style="padding:7px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:12px;font-weight:600;cursor:pointer;">Undo</button>' +
-    '      <button type="button" id="fcm-reset" style="padding:7px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:12px;font-weight:600;cursor:pointer;">Reset to Raw</button>' +
-    '    </div>' +
-    '    <div style="display:flex;gap:8px;">' +
-    '      <button type="button" id="fcm-cancel" style="padding:7px 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:12.5px;font-weight:600;cursor:pointer;">Cancel</button>' +
-    '      <button type="button" id="fcm-apply" style="padding:7px 16px;border-radius:8px;border:0;background:#0f766e;color:#fff;font-size:12.5px;font-weight:700;cursor:pointer;">Apply to Card</button>' +
-    '    </div>' +
-    '  </div>' +
-    '</div>';
-  document.body.appendChild(overlay);
-
-  const disp = overlay.querySelector("#fcm-canvas");
-  const dCtx = disp.getContext("2d");
-  dCtx.drawImage(workEd, 0, 0);
-
-  let tool = "wand";
-  let drawing = false;
-  const setTool = (t) => {
-    tool = t;
-    overlay.querySelectorAll(".fcm-tool").forEach(b => {
-      const on = b.dataset.tool === t;
-      b.style.background = on ? "#0f766e" : "#fff";
-      b.style.color = on ? "#fff" : "#0f172a";
-      b.style.borderColor = on ? "#0f766e" : "#cbd5e1";
-    });
-  };
-  overlay.querySelectorAll(".fcm-tool").forEach(b => b.addEventListener("click", () => setTool(b.dataset.tool)));
-
-  overlay.querySelector("#fcm-save-api").addEventListener("click", async () => {
-    const val = (overlay.querySelector("#fcm-api-url").value || "").trim();
-    const lowVal = val.toLowerCase();
-    if (val && !lowVal.startsWith("https://") && !lowVal.startsWith("http://")) {
-      if (typeof toast === "function") toast("API URL must start with http:// or https://", "err");
-      return;
-    }
-    window.FAYDA_CUTOUT_API = val;
-    try {
-      if (val) localStorage.setItem("fayda_cutout_api", val);
-      else localStorage.removeItem("fayda_cutout_api");
-    } catch (_) {}
-    window._faydaManualCutout = null;
-    window._faydaCutoutCache = null;
-    if (!val) {
-      if (typeof toast === "function") toast("Cutout API cleared", "ok");
-      return;
-    }
-    const hasPath = lowVal.includes("/api/remove") || lowVal.includes("/cutout");
-    if (typeof toast === "function") {
-      toast(hasPath ? "Cutout API saved! Re-running cutout…" : "Saved! Note: rembg-backend expects /api/remove at the end of the URL.", "ok");
-    }
-    try {
-      const data = window._lastRenderData || (typeof get === "function" ? get() : {});
-      if (typeof render === "function") await render(data, Boolean(window._bwProfile));
-      const info = window._faydaLastCutoutInfo || {};
-      if (typeof toast === "function") toast("Active engine: " + (info.engine || "Done") + " (" + (info.removedPct || 0) + "% removed)", "ok");
-    } catch (_) {}
-  });
-
-  const ptOf = (ev) => {
-    const r = disp.getBoundingClientRect();
-    const x = Math.max(0, Math.min(ew - 1, Math.round((ev.clientX - r.left) * (ew / r.width))));
-    const y = Math.max(0, Math.min(eh - 1, Math.round((ev.clientY - r.top) * (eh / r.height))));
-    return { x, y };
-  };
-
-  function applyBrush(x, y) {
-    const radius = Number(overlay.querySelector("#fcm-size").value || 18);
-    if (tool === "erase") {
-      wCtx.save();
-      wCtx.globalCompositeOperation = "destination-out";
-      wCtx.beginPath(); wCtx.arc(x, y, radius, 0, Math.PI * 2); wCtx.fill();
-      wCtx.restore();
-    } else if (tool === "restore") {
-      const imgD = wCtx.getImageData(0, 0, ew, eh);
-      const wd = imgD.data;
-      const r2 = radius * radius;
-      const x0 = Math.max(0, x - radius), x1 = Math.min(ew - 1, x + radius);
-      const y0 = Math.max(0, y - radius), y1 = Math.min(eh - 1, y + radius);
-      for (let yy = y0; yy <= y1; yy++) {
-        for (let xx = x0; xx <= x1; xx++) {
-          if ((xx - x) * (xx - x) + (yy - y) * (yy - y) <= r2) {
-            const p = (yy * ew + xx) * 4;
-            wd[p] = origData[p]; wd[p + 1] = origData[p + 1]; wd[p + 2] = origData[p + 2]; wd[p + 3] = 255;
-          }
-        }
-      }
-      wCtx.putImageData(imgD, 0, 0);
-    }
-    dCtx.clearRect(0, 0, ew, eh);
-    dCtx.drawImage(workEd, 0, 0);
-  }
-
-  function applyMagicWand(sx, sy) {
-    const tol = Number(overlay.querySelector("#fcm-tol").value || 18);
-    const imgD = wCtx.getImageData(0, 0, ew, eh);
-    const wd = imgD.data;
-    const sp = (sy * ew + sx) * 4;
-    if (wd[sp + 3] < 10) return;
-    const seedLab = H.rgbPixelToLab(wd[sp], wd[sp + 1], wd[sp + 2]);
-    const visited = new Uint8Array(ew * eh);
-    const q = new Int32Array(ew * eh);
-    let head = 0, tail = 0;
-    const sIdx = sy * ew + sx;
-    visited[sIdx] = 1; q[tail++] = sIdx;
-    while (head < tail) {
-      const idx = q[head++];
-      const p = idx * 4;
-      wd[p + 3] = 0;
-      const x = idx % ew, y = (idx / ew) | 0;
-      const tryN = (nx, ny) => {
-        if (nx < 0 || nx >= ew || ny < 0 || ny >= eh) return;
-        const ni = ny * ew + nx;
-        if (visited[ni]) return;
-        const np = ni * 4;
-        if (wd[np + 3] < 10) { visited[ni] = 1; return; }
-        const nLab = H.rgbPixelToLab(wd[np], wd[np + 1], wd[np + 2]);
-        const dL = nLab[0] - seedLab[0], dA = nLab[1] - seedLab[1], dB = nLab[2] - seedLab[2];
-        const de = Math.sqrt((dL * 0.65) ** 2 + (dA * 1.4) ** 2 + (dB * 1.4) ** 2);
-        if (de <= tol) { visited[ni] = 1; q[tail++] = ni; }
-      };
-      tryN(x - 1, y); tryN(x + 1, y); tryN(x, y - 1); tryN(x, y + 1);
-    }
-    wCtx.putImageData(imgD, 0, 0);
-    dCtx.clearRect(0, 0, ew, eh);
-    dCtx.drawImage(workEd, 0, 0);
-  }
-
-  disp.addEventListener("pointerdown", (ev) => {
-    ev.preventDefault();
-    const { x, y } = ptOf(ev);
-    pushUndo();
-    if (tool === "wand") {
-      applyMagicWand(x, y);
-    } else {
-      drawing = true;
-      disp.setPointerCapture && disp.setPointerCapture(ev.pointerId);
-      applyBrush(x, y);
-    }
-  });
-  disp.addEventListener("pointermove", (ev) => {
-    if (!drawing || tool === "wand") return;
-    ev.preventDefault();
-    const { x, y } = ptOf(ev);
-    applyBrush(x, y);
-  });
-  const endDraw = () => { drawing = false; };
-  disp.addEventListener("pointerup", endDraw);
-  disp.addEventListener("pointercancel", endDraw);
-
-  overlay.querySelector("#fcm-undo").addEventListener("click", () => {
-    if (undoStack.length <= 1) return;
-    undoStack.pop();
-    wCtx.putImageData(undoStack[undoStack.length - 1], 0, 0);
-    dCtx.clearRect(0, 0, ew, eh);
-    dCtx.drawImage(workEd, 0, 0);
-  });
-  overlay.querySelector("#fcm-reset").addEventListener("click", () => {
-    pushUndo();
-    wCtx.clearRect(0, 0, ew, eh);
-    wCtx.drawImage(origEd, 0, 0);
-    dCtx.clearRect(0, 0, ew, eh);
-    dCtx.drawImage(workEd, 0, 0);
-    setTool("wand");
-  });
-  const close = () => overlay.remove();
-  overlay.querySelector("#fcm-close").addEventListener("click", close);
-  overlay.querySelector("#fcm-cancel").addEventListener("click", close);
-  overlay.querySelector("#fcm-apply").addEventListener("click", async () => {
-    const uncroppedSnap = H.cloneCanvas(workEd);
-    const cropped = H.cropAlphaCanvas(workEd, 28);
-    window._faydaManualCutout = { src: raw, canvas: cropped, uncropped: uncroppedSnap };
-    window._faydaLastCutoutUncropped = { src: raw, canvas: uncroppedSnap };
-    window._faydaCutoutCache = { src: raw, strength: window._bgCleanStrength || 1.0, keepWhite: false, engine: "manual", canvas: cropped };
-    window._faydaLastCutoutInfo = { engine: "Manual Studio", removedPct: H.computeRemovedPct(workEd) };
-    close();
-    try {
-      const data = window._lastRenderData || (typeof get === "function" ? get() : {});
-      if (typeof render === "function") await render(data, Boolean(window._bwProfile));
-      if (typeof toast === "function") toast("Cleaned portrait applied ✓", "ok");
-    } catch (_) {}
-  });
 };
 
 /* ---------- v333: isolatePersonSubjectOnly Definition (Fixes Single & Multi Input Template Interchange) ---------- */
@@ -5006,7 +4805,15 @@ if (typeof window !== "undefined") {
   if (typeof window === "undefined" || typeof document === "undefined") return;
 
   function getLocalDayKey(d) {
-    const dt = d instanceof Date ? d : new Date(d || Date.now());
+    let dt;
+    if (d instanceof Date) {
+      dt = d;
+    } else if (typeof window.parseFaydaTs === "function") {
+      const ms = window.parseFaydaTs(d);
+      dt = Number.isFinite(ms) ? new Date(ms) : new Date(NaN);
+    } else {
+      dt = new Date(d || Date.now());
+    }
     if (isNaN(dt.getTime())) return "";
     const y = dt.getFullYear();
     const m = String(dt.getMonth() + 1).padStart(2, "0");
@@ -5016,11 +4823,10 @@ if (typeof window !== "undefined") {
 
   function isTodayEntry(item) {
     const todayKey = getLocalDayKey(new Date());
-    const raw = item && (item.date || item.created_at || item.createdAt || item.timestamp || item.ts);
-    if (!raw) return false;
-    if (typeof raw === "string") {
-      const m = raw.match(/(\d{4}-\d{2}-\d{2})/);
-      if (m) return m[1] === todayKey;
+    const raw = item && (item.t ?? item.ts ?? item.date ?? item.created_at ?? item.createdAt ?? item.timestamp);
+    if (raw === null || raw === undefined || raw === "") return false;
+    if (typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
+      return raw.trim() === todayKey;
     }
     return getLocalDayKey(raw) === todayKey;
   }
