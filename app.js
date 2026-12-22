@@ -787,14 +787,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "405",
+    version: "407",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v405", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v407", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -4229,7 +4229,7 @@ window.FAYDA_STAR_TEMPLATE_CONFIG = {
 window.faydaApplyStarToAllTemplates = function() {};
 
 
-/* ---------- v388: Live Star Opacity Sync & Login-Gated Direct Message ---------- */
+/* ---------- v406: Live Star Opacity Sync & On-Demand Professional Direct Message ---------- */
 (function () {
   if (window.FAYDA_STAR_WATERMARK_URI && !window._faydaStarImg) {
     window._faydaStarImg = new Image();
@@ -4258,71 +4258,123 @@ window.faydaApplyStarToAllTemplates = function() {};
   let lastId = 0;
   let allMsgs = [];
 
-  function ensureMsgWidget() {
-    const u = getCustUser();
+  function ensureMsgDialog() {
     let box = document.getElementById("cust-msg-box");
-    if (!u) {
-      if (box) box.style.display = "none";
-      return;
-    }
     if (!box) {
       box = document.createElement("div");
       box.id = "cust-msg-box";
-      box.style.cssText = "position:fixed;right:14px;bottom:76px;z-index:9990;width:auto;min-width:170px;max-width:calc(100vw - 24px);background:#ffffff;color:#111111;border:1px solid #cbd5e1;border-radius:999px;box-shadow:0 6px 20px rgba(0,0,0,.15);font-family:system-ui,sans-serif;overflow:hidden;";
+      box.setAttribute("role", "dialog");
+      box.setAttribute("aria-label", "Direct Message Support");
+      box.style.cssText = "display:none;position:fixed;right:20px;bottom:20px;z-index:9995;width:360px;max-width:calc(100vw - 24px);background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;border-radius:16px;box-shadow:0 20px 50px rgba(15,23,42,.22);font-family:'Plus Jakarta Sans',system-ui,sans-serif;overflow:hidden;";
       box.innerHTML =
-        '<div id="cust-box-hdr" style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#111827;color:#ffffff;cursor:pointer;user-select:none;">' +
-        '  <span style="font-weight:600;font-size:13px;">Direct Message <span id="cust-msg-badge" style="display:none;background:#ef4444;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;margin-left:6px;">0</span></span>' +
-        '  <button type="button" id="cust-box-toggle" style="background:transparent;border:0;color:#fff;font-size:16px;font-weight:700;cursor:pointer;line-height:1;">+</button>' +
+        '<div id="cust-box-hdr" style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;background:linear-gradient(135deg,#0f3d46 0%,#0f766e 100%);color:#ffffff;user-select:none;">' +
+        '  <div style="display:flex;align-items:center;gap:10px;min-width:0;">' +
+        '    <span style="width:34px;height:34px;border-radius:10px;background:rgba(255,255,255,0.16);display:inline-flex;align-items:center;justify-content:center;flex:none;">' +
+        '      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>' +
+        '    </span>' +
+        '    <div style="line-height:1.25;min-width:0;">' +
+        '      <div style="font-weight:700;font-size:14px;display:flex;align-items:center;gap:6px;">Direct Message <span id="cust-msg-badge" style="display:none;background:#ef4444;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;">0</span></div>' +
+        '      <div style="font-size:11.5px;color:#ccfbf1;opacity:0.95;">Support Team • Online</div>' +
+        '    </div>' +
+        '  </div>' +
+        '  <button type="button" id="cust-box-close" aria-label="Close Direct Message" style="width:30px;height:30px;border-radius:8px;background:rgba(255,255,255,0.14);border:0;color:#ffffff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;">' +
+        '    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
+        '  </button>' +
         '</div>' +
-        '<div id="cust-box-body" style="display:none;padding:10px;background:#f9fafb;">' +
-        '  <div id="cust-msg-list" style="height:200px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin-bottom:8px;font-size:13px;"></div>' +
-        '  <div style="display:flex;gap:6px;">' +
-        '    <input id="cust-msg-inp" type="text" placeholder="Write to Admin..." style="flex:1;padding:7px 10px;border:1px solid #d1d5db;border-radius:8px;font-size:13px;background:#fff;color:#111;" />' +
-        '    <button type="button" id="cust-msg-send" style="padding:7px 12px;border:0;border-radius:8px;background:#111827;color:#fff;font-weight:600;font-size:12px;cursor:pointer;">Send</button>' +
+        '<div id="cust-box-body" style="display:block;padding:12px;background:#f8fafc;">' +
+        '  <div id="cust-msg-list" style="height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px;padding:2px 2px 4px;font-size:13px;"></div>' +
+        '  <div style="display:flex;gap:8px;align-items:center;">' +
+        '    <input id="cust-msg-inp" type="text" placeholder="Type your message to support..." style="flex:1;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:13px;background:#ffffff;color:#0f172a;outline:none;" />' +
+        '    <button type="button" id="cust-msg-send" style="display:inline-flex;align-items:center;gap:6px;padding:10px 14px;border:0;border-radius:10px;background:#0f766e;color:#ffffff;font-weight:600;font-size:13px;cursor:pointer;flex:none;">' +
+        '      <span>Send</span>' +
+        '      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>' +
+        '    </button>' +
         '  </div>' +
         '</div>';
       document.body.appendChild(box);
 
-      const toggle = () => {
-        msgOpen = !msgOpen;
-        const b = document.getElementById("cust-msg-box");
-        if (b) {
-          b.style.width = msgOpen ? "320px" : "auto";
-          b.style.borderRadius = msgOpen ? "12px" : "999px";
-        }
-        const body = document.getElementById("cust-box-body");
-        const btn = document.getElementById("cust-box-toggle");
-        if (body) body.style.display = msgOpen ? "block" : "none";
-        if (btn) btn.textContent = msgOpen ? "−" : "+";
-        if (msgOpen) pollCustMsgs(true);
-      };
-      document.getElementById("cust-box-hdr").addEventListener("click", toggle);
+      document.getElementById("cust-box-close").addEventListener("click", closeFaydaChat);
       document.getElementById("cust-msg-send").addEventListener("click", sendCustMsg);
       document.getElementById("cust-msg-inp").addEventListener("keydown", function (e) {
         if (e.key === "Enter") { e.preventDefault(); sendCustMsg(); }
       });
     }
-    box.style.display = "block";
+    return box;
   }
+
+  function setUnreadIndicators(unread) {
+    const n = Number(unread || 0);
+    const show = n > 0 && !msgOpen;
+    const badge = document.getElementById("cust-msg-badge");
+    if (badge) { badge.textContent = String(n); badge.style.display = show ? "inline-block" : "none"; }
+    const menuBadge = document.getElementById("dm-menu-badge");
+    if (menuBadge) { menuBadge.textContent = String(n); menuBadge.style.display = show ? "inline-block" : "none"; }
+    const avDot = document.getElementById("av-dm-dot");
+    if (avDot) { avDot.style.display = show ? "block" : "none"; }
+  }
+
+  function openFaydaChat() {
+    const u = getCustUser();
+    if (!u) {
+      if (typeof window.notify === "function") window.notify("Please sign in to send a Direct Message", "err");
+      return;
+    }
+    const box = ensureMsgDialog();
+    msgOpen = true;
+    box.style.display = "block";
+    renderCustMsgs();
+    setUnreadIndicators(0);
+    pollCustMsgs(true);
+    setTimeout(() => {
+      const inp = document.getElementById("cust-msg-inp");
+      if (inp) inp.focus();
+    }, 60);
+  }
+
+  function closeFaydaChat() {
+    msgOpen = false;
+    const box = document.getElementById("cust-msg-box");
+    if (box) box.style.display = "none";
+  }
+
+  window.openFaydaChat = openFaydaChat;
+  window.closeFaydaChat = closeFaydaChat;
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && msgOpen) closeFaydaChat();
+  });
 
   function renderCustMsgs() {
     const list = document.getElementById("cust-msg-list");
     if (!list) return;
     if (!allMsgs.length) {
-      list.innerHTML = '<div style="color:#6b7280;text-align:center;margin-top:40px;">No messages yet.</div>';
+      list.innerHTML =
+        '<div style="color:#64748b;text-align:center;margin:auto;padding:24px 12px;">' +
+        '<div style="font-weight:600;color:#334155;margin-bottom:4px;">Start a conversation</div>' +
+        '<div style="font-size:12px;">Send a direct message to the admin support team.</div>' +
+        '</div>';
       return;
     }
     list.innerHTML = allMsgs.map(m => {
       const mine = m.from === "user";
       const safe = String(m.text || "").replace(/[&<>"]/g, ch => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[ch]));
-      return '<div style="align-self:' + (mine ? "flex-end" : "flex-start") + ';max-width:85%;padding:7px 10px;border-radius:10px;background:' + (mine ? "#111827" : "#e5e7eb") + ';color:' + (mine ? "#fff" : "#111") + ';">' + safe + '</div>';
+      return (
+        '<div style="align-self:' + (mine ? "flex-end" : "flex-start") + ';max-width:84%;padding:9px 12px;border-radius:' + (mine ? "12px 12px 3px 12px" : "12px 12px 12px 3px") + ';background:' + (mine ? "#0f766e" : "#ffffff") + ';color:' + (mine ? "#ffffff" : "#0f172a") + ';border:' + (mine ? "none" : "1px solid #e2e8f0") + ';box-shadow:0 1px 2px rgba(15,23,42,.05);line-height:1.4;word-break:break-word;">' +
+        safe +
+        '</div>'
+      );
     }).join("");
     list.scrollTop = list.scrollHeight;
   }
 
   async function pollCustMsgs(markRead) {
     const u = getCustUser();
-    if (!u || !window.FaydaBridge || typeof window.FaydaBridge.rpc !== "function") return;
+    if (!u) {
+      if (msgOpen) closeFaydaChat();
+      setUnreadIndicators(0);
+      return;
+    }
+    if (!window.FaydaBridge || typeof window.FaydaBridge.rpc !== "function") return;
     try {
       const res = await window.FaydaBridge.rpc("fayda_msg_list", { p_token: u.token, p_since: lastId, p_open: !!markRead });
       if (res && Array.isArray(res.messages) && res.messages.length) {
@@ -4330,14 +4382,9 @@ window.faydaApplyStarToAllTemplates = function() {};
           if (!allMsgs.some(x => x.id === m.id)) allMsgs.push(m);
           if (m.id > lastId) lastId = m.id;
         });
-        renderCustMsgs();
+        if (msgOpen) renderCustMsgs();
       }
-      const badge = document.getElementById("cust-msg-badge");
-      if (badge) {
-        const unread = Number((res && res.unread) || 0);
-        badge.textContent = String(unread);
-        badge.style.display = unread > 0 && !msgOpen ? "inline-block" : "none";
-      }
+      setUnreadIndicators(Number((res && res.unread) || 0));
     } catch (_) {}
   }
 
@@ -4358,15 +4405,12 @@ window.faydaApplyStarToAllTemplates = function() {};
     } catch (_) {}
   }
 
+  // Keep widget hidden by default; only poll unread badges quietly in background
   setInterval(() => {
-    ensureMsgWidget();
-    if (!document.hidden && getCustUser()) pollCustMsgs(msgOpen);
-  }, 4000);
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", ensureMsgWidget);
-  } else {
-    ensureMsgWidget();
-  }
+    const u = getCustUser();
+    if (!u && msgOpen) closeFaydaChat();
+    if (!document.hidden && u) pollCustMsgs(msgOpen);
+  }, 5000);
 })();
 
 
