@@ -787,14 +787,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "418",
+    version: "422",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v418", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v422", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2475,7 +2475,7 @@ function drawPortrait(c, img, x, y, w, h, bw, keepWhite, preCut) {
   if (!iw || !ih) return;
 
   const isMini = (w <= 140 && h <= 160);
-  const isBw = Boolean(bw || window._bwProfile);
+  const isBw = (typeof bw === "boolean") ? bw : Boolean(window._bwProfile);
 
   const pCv = document.createElement("canvas");
   pCv.width = Math.max(1, Math.round(w));
@@ -3766,7 +3766,7 @@ async function render(rawF, bw) {
   const staged = stageFaydaDataToJson(collected, (window.TPL && window.TPL.id) || 1);
   const f = mapStagedJsonToTemplate(staged, window.TPL || null);
   await document.fonts.load('700 28px "Noto Sans Ethiopic"');
-  const profileBw = Boolean(bw || window._bwProfile);
+  const profileBw = (typeof bw === "boolean") ? bw : Boolean(window._bwProfile);
   window._bwProfile = profileBw;
   window._lastRenderData = { ...f };
   const keepWhite = !!(window.TPL && window.TPL.white);
@@ -3908,8 +3908,8 @@ async function render(rawF, bw) {
       window._faydaCutoutCache = { src: rawForCutout, strength: curStrength, engine: curEngine, keepWhite: keepWhite, canvas: activePortrait };
     }
   }
-  drawPortrait(cf, activePortrait, sx(68), sy(168), sx(312), sy(396), bw, keepWhite, true);
-  drawPortrait(cf, activePortrait, sx(824), sy(460), sx(94), sy(114), bw, keepWhite, true);
+  drawPortrait(cf, activePortrait, sx(68), sy(168), sx(312), sy(396), profileBw, keepWhite, true);
+  drawPortrait(cf, activePortrait, sx(824), sy(460), sx(94), sy(114), profileBw, keepWhite, true);
 
   /* Metallic gold "ፋይዳ" wordmark */
   drawFaydaWordmark(cf, sx(791), sy(382), sx(156), sy(62), false);
@@ -4412,7 +4412,7 @@ drawSlots();
 
 
 /* ---------- Full History Record Snapshot & Automatic Re-Templating ---------- */
-window.captureFullRenderSnapshot = function(fieldsOverride = null, bwOverride = null) {
+window.captureFullRenderSnapshot = function(fieldsOverride = null, bwOverride = null, whiteHaloOverride = null) {
   const base = collectAllCardData(fieldsOverride || window._lastRenderData || lastData || {});
   const isSwap = Boolean((fieldsOverride && fieldsOverride._isDirectSwap) || (window._lastRenderData && window._lastRenderData._isDirectSwap));
   let pUrl = "";
@@ -4439,6 +4439,7 @@ window.captureFullRenderSnapshot = function(fieldsOverride = null, bwOverride = 
   return {
     fields: { ...base },
     bw: typeof bwOverride === "boolean" ? bwOverride : Boolean(window._bwProfile),
+    whiteHalo: typeof whiteHaloOverride === "boolean" ? whiteHaloOverride : Boolean(window._whitePhotoHalo),
     portraitUrl: pUrl,
     qrUrl: qUrl,
     _isDirectSwap: isSwap,
@@ -4450,7 +4451,7 @@ window.captureFullRenderSnapshot = function(fieldsOverride = null, bwOverride = 
   };
 };
 
-window.renderSnapshotToDataUrl = async function(snap, targetTpl = null) {
+window.renderSnapshotToDataUrl = async function(snap, targetTpl = null, opts = null) {
   if (!snap || !snap.fields) return "";
   const prevTpl = window.TPL;
   const prevPortrait = portraitImg;
@@ -4464,6 +4465,7 @@ window.renderSnapshotToDataUrl = async function(snap, targetTpl = null) {
   const prevLastRender = window._lastRenderData;
   const prevLastData = lastData;
   const prevBw = window._bwProfile;
+  const prevHalo = window._whitePhotoHalo;
 
   try {
     if (targetTpl && typeof targetTpl === "object") window.TPL = targetTpl;
@@ -4481,9 +4483,13 @@ window.renderSnapshotToDataUrl = async function(snap, targetTpl = null) {
       _swapFinBoxUrl: snap._swapFinBoxUrl || "",
       _swapSnBoxUrl: snap._swapSnBoxUrl || ""
     };
-    await render(payload, Boolean(snap.bw));
+    const useBw = (opts && typeof opts.bw === "boolean") ? opts.bw : Boolean(snap.bw);
+    const useHalo = (opts && typeof opts.whiteHalo === "boolean") ? opts.whiteHalo : Boolean(snap.whiteHalo);
+    window._bwProfile = useBw;
+    window._whitePhotoHalo = useHalo;
+    await render(payload, useBw);
     const outCv = $("#out");
-    return outCv ? outCv.toDataURL("image/jpeg", 0.90) : "";
+    return outCv ? outCv.toDataURL("image/jpeg", 0.92) : "";
   } finally {
     window.TPL = prevTpl;
     portraitImg = prevPortrait;
@@ -4497,9 +4503,285 @@ window.renderSnapshotToDataUrl = async function(snap, targetTpl = null) {
     window._lastRenderData = prevLastRender;
     lastData = prevLastData;
     window._bwProfile = prevBw;
+    window._whitePhotoHalo = prevHalo;
   }
 };
 
+/* ---------- v419: Profile-Only 4-Mode Card Image Processor (Color / B&W / Color+Halo / B&W+Halo) ---------- */
+window.applyProfileModeToCardImage = async function(srcUrl, mode) {
+  if (!srcUrl) return "";
+  const m = String(mode || "color").toLowerCase();
+  const isBw = (m === "bw" || m === "bw-halo");
+  const hasHalo = (m === "color-halo" || m === "bw-halo");
+  if (!isBw && !hasHalo) return srcUrl;
+
+  const im = await new Promise((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = reject;
+    el.src = srcUrl;
+  });
+  const w = im.naturalWidth || im.width;
+  const h = im.naturalHeight || im.height;
+  if (!w || !h) return srcUrl;
+
+  const out = document.createElement("canvas");
+  out.width = w;
+  out.height = h;
+  const ctx = out.getContext("2d");
+  applyHighQualitySmoothing(ctx);
+  ctx.filter = "none";
+  ctx.drawImage(im, 0, 0, w, h);
+
+  // Match exact side-by-side layout (CW=2400, CH=1500, GAP=168 -> total 4968x1500)
+  const isPair = w > h * 1.4;
+  const fw = isPair ? (w * (2400 / 4968)) : w;
+  const fh = h;
+  const fx = (x) => (x / 1000) * fw;
+  const fy = (y) => (y / 624) * fh;
+
+  const mx = Math.round(fx(68)), my = Math.round(fy(168));
+  const mw = Math.max(1, Math.round(fx(312))), mh = Math.max(1, Math.round(fy(396)));
+  const gx = Math.round(fx(824)), gy = Math.round(fy(460));
+  const gw = Math.max(1, Math.round(fx(94))), gh = Math.max(1, Math.round(fy(114)));
+
+  const prevUncrop = window._faydaLastCutoutUncropped;
+  const prevInfo = window._faydaLastCutoutInfo;
+
+  function isolateAligned(x, y, bw_, bh_) {
+    const crop = document.createElement("canvas");
+    crop.width = bw_;
+    crop.height = bh_;
+    const cCtx = crop.getContext("2d");
+    applyHighQualitySmoothing(cCtx);
+    cCtx.drawImage(im, x, y, bw_, bh_, 0, 0, bw_, bh_);
+    try {
+      if (typeof runPrecisionPersonCutout === "function") {
+        runPrecisionPersonCutout(crop, false, 1.0, crop);
+        const aligned = (window._faydaLastCutoutUncropped && window._faydaLastCutoutUncropped.src === crop && window._faydaLastCutoutUncropped.canvas)
+          ? window._faydaLastCutoutUncropped.canvas
+          : null;
+        if (aligned && aligned.width > 8 && aligned.height > 8) return aligned;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  try {
+    const mainCut = isolateAligned(mx, my, mw, mh);
+
+    if (hasHalo) {
+      // Soft white halo clipped safely inside the portrait column (leaves issue dates & right text crisp)
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(fx(46), fy(138), fx(348), fy(438));
+      ctx.clip();
+      const hx = fx(224), hy = fy(345), hr = fx(192);
+      const hg = ctx.createRadialGradient(hx, hy, fx(28), hx, hy, hr);
+      hg.addColorStop(0, "rgba(255,255,255,0.96)");
+      hg.addColorStop(0.56, "rgba(255,255,255,0.82)");
+      hg.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = hg;
+      ctx.beginPath();
+      ctx.arc(hx, hy, hr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (mainCut) {
+      ctx.save();
+      applyHighQualitySmoothing(ctx);
+      ctx.filter = isBw ? "grayscale(1) contrast(1.06) brightness(1.02)" : "none";
+      ctx.drawImage(mainCut, mx, my, mw, mh);
+      ctx.restore();
+    } else if (isBw) {
+      const pCrop = document.createElement("canvas");
+      pCrop.width = mw; pCrop.height = mh;
+      const pc = pCrop.getContext("2d");
+      pc.filter = "grayscale(1) contrast(1.06)";
+      pc.drawImage(im, mx, my, mw, mh, 0, 0, mw, mh);
+      ctx.drawImage(pCrop, mx, my, mw, mh);
+    }
+
+    if (isBw) {
+      const miniCut = isolateAligned(gx, gy, gw, gh);
+      ctx.save();
+      applyHighQualitySmoothing(ctx);
+      ctx.filter = "grayscale(1) contrast(1.06) brightness(1.02)";
+      if (miniCut) {
+        ctx.drawImage(miniCut, gx, gy, gw, gh);
+      } else {
+        ctx.drawImage(im, gx, gy, gw, gh, gx, gy, gw, gh);
+      }
+      ctx.restore();
+    }
+  } finally {
+    window._faydaLastCutoutUncropped = prevUncrop;
+    window._faydaLastCutoutInfo = prevInfo;
+  }
+
+  return out.toDataURL("image/jpeg", 0.92);
+};
+
+
+/* ---------- v420: Direct FAN-OTP PDF & Resident JSON Card Render Helpers ---------- */
+window.faydaMapResidentJson = function(raw, fallbackFan) {
+  const src = (raw && typeof raw === "object")
+    ? (raw.resident || raw.profile || raw.data?.resident || raw.data?.profile || raw.data || raw)
+    : {};
+  const pick = (...keys) => {
+    for (const k of keys) {
+      const val = src[k];
+      if (val !== undefined && val !== null && String(val).trim() !== "") return String(val).trim();
+    }
+    return "";
+  };
+  const addr = (src.address && typeof src.address === "object") ? src.address : {};
+  const addrStr = (typeof src.address === "string") ? src.address : "";
+
+  const _fbDigits = String(fallbackFan || "").replace(/\D/g, "");
+  const _fbIsPhone = (_fbDigits.length === 10 && (_fbDigits.startsWith("09") || _fbDigits.startsWith("07")));
+  const fan = (pick("fanNumber", "fan_number", "fan", "fcn", "fcnNumber", "individualId") || (_fbIsPhone ? "" : _fbDigits)).replace(/\D/g, "");
+  const _phoneFallback = _fbIsPhone ? _fbDigits : "";
+  const fin = pick("finNumber", "fin_number", "fin", "idNumber", "id_number", "uin");
+  const fullEn = pick("fullNameEn", "full_name_en", "nameEn", "englishName", "fullName", "name");
+  const fullAm = pick("fullNameAm", "full_name_am", "nameAm", "amharicName", "fullNameEth");
+  const sexRaw = pick("sex", "gender", "sexEn");
+  const sexNorm = /^f/i.test(sexRaw) ? "Female" : (/^m/i.test(sexRaw) ? "Male" : sexRaw);
+  const sexAm = pick("sexAm", "sex_am", "genderAm") || (sexNorm === "Female" ? "ሴት" : (sexNorm === "Male" ? "ወንድ" : ""));
+
+  const regionEn = pick("region", "regionEn", "region_en") || (addr.region || addr.regionEn || "");
+  const regionAm = pick("regionAm", "region_am", "regionEth") || (addr.regionAm || addr.region_am || "");
+  const zoneEn = pick("zone", "zoneEn", "zone_en", "subcity", "subCity", "city") || (addr.zone || addr.subcity || addr.city || "");
+  const zoneAm = pick("zoneAm", "zone_am", "subcityAm") || (addr.zoneAm || addr.subcityAm || "");
+  const woredaEn = pick("woreda", "woredaEn", "woreda_en", "kebele") || (addr.woreda || addr.kebele || "") || (addrStr || "");
+  const woredaAm = pick("woredaAm", "woreda_am", "kebeleAm") || (addr.woredaAm || addr.kebeleAm || "");
+
+  const photo = pick("photo", "portrait", "photoBase64", "image", "picture", "faceImage", "photoUrl");
+  const qr = pick("qrData", "qr_data", "qrCode", "qr", "qrBase64", "qrImage");
+
+  return {
+    fields: {
+      full_name_en: fullEn,
+      full_name_am: fullAm,
+      fan_number: fan,
+      id_number: fin,
+      date_of_birth: pick("dateOfBirth", "date_of_birth", "dob", "dobGc", "birthDate"),
+      date_of_birth_eth: pick("dateOfBirthEth", "date_of_birth_eth", "dobEc", "dobEt"),
+      sex: sexNorm,
+      sex_am: sexAm,
+      date_of_issue: pick("dateOfIssue", "date_of_issue", "issueDate", "issuedAt"),
+      date_of_issue_eth: pick("dateOfIssueEth", "date_of_issue_eth", "issueDateEc"),
+      expiry_date: pick("expiryDate", "expiry_date", "dateOfExpiry", "expiresAt"),
+      expiry_date_eth: pick("expiryDateEth", "expiry_date_eth", "expiryDateEc"),
+      phone_number: pick("phoneNumber", "phone_number", "phone", "mobile") || _phoneFallback,
+      nationality: pick("nationality", "citizenship") || "Ethiopian",
+      nationality_am: pick("nationalityAm", "nationality_am") || "ኢትዮጵያዊ",
+      region: regionEn,
+      region_am: regionAm,
+      zone: zoneEn,
+      zone_am: zoneAm,
+      woreda: woredaEn,
+      woreda_am: woredaAm,
+      serial_number: pick("serialNumber", "serial_number", "sn"),
+      qr_data: (qr && !qr.startsWith("data:image/") && !/^https?:\/\//i.test(qr) && qr.length < 1800) ? qr : ""
+    },
+    photoUrl: photo ? (photo.startsWith("data:") || /^https?:\/\//i.test(photo) ? photo : ("data:image/jpeg;base64," + photo)) : "",
+    qrUrl: (qr && (qr.startsWith("data:image/") || /^https?:\/\//i.test(qr))) ? qr : ""
+  };
+};
+
+window.faydaConvertPdfToCard = async function(pdfFile) {
+  if (!pdfFile) throw new Error("No PDF file available");
+  tab = "pdf";
+  files = [pdfFile];
+  bulkFiles = [];
+  qrImg = null;
+  portraitImg = null;
+  window._rawPortraitImg = null;
+  window._faydaCutoutCache = null;
+  window._faydaManualCutout = null;
+  window._faydaLastCutoutUncropped = null;
+  lastData = {};
+  window._lastMappedFaydaFields = {};
+  window._lastGoodPdfFields = {};
+  window._lastRenderData = null;
+
+  ov("Converting verified Fayda PDF…", 20);
+  try {
+    const f = await extractFastPDF(pdfFile);
+    fill(f);
+    ov("Generating ID card…", 88);
+    const bw = Boolean(window._bwProfile || ($("#mode") && $("#mode").value === "bw"));
+    await render(f, bw);
+    ov("Done", 100);
+    hideOv();
+    if ($("#up")) $("#up").classList.add("hide");
+    if ($("#fs")) $("#fs").classList.add("hide");
+    if ($("#rs")) {
+      $("#rs").classList.remove("hide");
+      $("#rs").scrollIntoView({ behavior: "smooth" });
+    }
+    const imgUrl = ($("#out") && typeof $("#out").toDataURL === "function") ? $("#out").toDataURL("image/jpeg", 0.88) : "";
+    const snap = typeof window.captureFullRenderSnapshot === "function"
+      ? window.captureFullRenderSnapshot(f, bw, Boolean(window._whitePhotoHalo))
+      : null;
+    toast("ID card generated from OTP PDF ✓", "ok");
+    return { fields: f, img: imgUrl, snap, bw };
+  } catch (err) {
+    hideOv();
+    throw err;
+  }
+};
+
+window.faydaRenderResidentJson = async function(rawResident, fallbackFan) {
+  const mapped = window.faydaMapResidentJson(rawResident, fallbackFan);
+  const f = mapped.fields;
+  tab = "pdf";
+  files = [];
+  bulkFiles = [];
+  qrImg = null;
+  portraitImg = null;
+  window._rawPortraitImg = null;
+  window._faydaCutoutCache = null;
+  window._faydaManualCutout = null;
+  window._faydaLastCutoutUncropped = null;
+  lastData = {};
+  window._lastMappedFaydaFields = {};
+  window._lastGoodPdfFields = {};
+  window._lastRenderData = null;
+
+  ov("Rendering resident record…", 45);
+  try {
+    if (mapped.photoUrl) {
+      portraitImg = await loadDataImg(mapped.photoUrl);
+      window._rawPortraitImg = portraitImg;
+    }
+    if (mapped.qrUrl) {
+      qrImg = await loadDataImg(mapped.qrUrl);
+    }
+    fill(f);
+    const bw = Boolean(window._bwProfile || ($("#mode") && $("#mode").value === "bw"));
+    await render(f, bw);
+    ov("Done", 100);
+    hideOv();
+    if ($("#up")) $("#up").classList.add("hide");
+    if ($("#fs")) $("#fs").classList.add("hide");
+    if ($("#rs")) {
+      $("#rs").classList.remove("hide");
+      $("#rs").scrollIntoView({ behavior: "smooth" });
+    }
+    const imgUrl = ($("#out") && typeof $("#out").toDataURL === "function") ? $("#out").toDataURL("image/jpeg", 0.88) : "";
+    const snap = typeof window.captureFullRenderSnapshot === "function"
+      ? window.captureFullRenderSnapshot(f, bw, Boolean(window._whitePhotoHalo))
+      : null;
+    toast("ID card rendered from resident data ✓", "ok");
+    return { fields: f, img: imgUrl, snap, bw };
+  } catch (err) {
+    hideOv();
+    throw err;
+  }
+};
 
 (function () {
   if (window.__faydaHaloBtnBound) return;
