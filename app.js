@@ -787,14 +787,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "411",
+    version: "415",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v411", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v415", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1121,11 +1121,20 @@ async function extractDigitalCardDocument(sourceInput, hintRole = "card") {
 
   if (hintRole === "profile") {
     portraitImg = pgCv;
+    window._rawPortraitImg = pgCv;
+    window._faydaManualCutout = null;
+    window._faydaLastCutoutUncropped = null;
+    window._faydaCutoutCache = null;
   } else if (!portraitImg) {
     const isTall = frontCv.height > frontCv.width * 1.15;
-    portraitImg = isTall
+    const rawCrop = isTall
       ? cropCanvas(frontCv, 0.24, 0.145, 0.52, 0.355)
       : cropCanvas(frontCv, 0.068, 0.269, 0.312, 0.635);
+    portraitImg = rawCrop;
+    window._rawPortraitImg = rawCrop;
+    window._faydaManualCutout = null;
+    window._faydaLastCutoutUncropped = null;
+    window._faydaCutoutCache = null;
   }
 
   if (hintRole !== "profile" && !qrImg) {
@@ -1373,6 +1382,10 @@ async function extractFastPDF(file) {
   await page.render({ canvasContext: pgCv.getContext("2d"), viewport: vp }).promise;
 
   portraitImg = cropCanvas(pgCv, 0.0904, 0.1184, 0.1428, 0.1396);
+  window._rawPortraitImg = portraitImg;
+  window._faydaManualCutout = null;
+  window._faydaLastCutoutUncropped = null;
+  window._faydaCutoutCache = null;
   qrImg = cropCanvas(pgCv, 0.1848, 0.4882, 0.2755, 0.1924);
   try {
     const qCtx = qrImg.getContext("2d");
@@ -1559,6 +1572,10 @@ async function extractScreenshots(list) {
 
   if (profileFile) {
     portraitImg = await loadImg(profileFile);
+    window._rawPortraitImg = portraitImg;
+    window._faydaManualCutout = null;
+    window._faydaLastCutoutUncropped = null;
+    window._faydaCutoutCache = null;
   }
 
   const pdfPrimary = await wrapImageAsPdfFile(primaryCardFile, "screenshot_primary.pdf");
@@ -1600,7 +1617,12 @@ async function extractExistingCard(cardFile) {
     const rawPort = frontCv.height > frontCv.width * 1.15
       ? cropCanvas(frontCv, 0.24, 0.145, 0.52, 0.355)
       : cropCanvas(frontCv, 0.068, 0.269, 0.312, 0.635);
-    portraitImg = isolatePersonSubjectOnly(enhanceImageLuminosityForExtraction(rawPort) || rawPort);
+    const liftedPort = enhanceImageLuminosityForExtraction(rawPort) || rawPort;
+    portraitImg = liftedPort;
+    window._rawPortraitImg = liftedPort;
+    window._faydaManualCutout = null;
+    window._faydaLastCutoutUncropped = null;
+    window._faydaCutoutCache = null;
   }
     // Template Interchange dedicated scannable QR cropper on back/full card
   const rawSwapQrFallback = qrImg || (
@@ -1746,6 +1768,10 @@ async function run() {
   if (!list.length) return false;
   qrImg = null;
   portraitImg = null;
+  window._rawPortraitImg = null;
+  window._faydaCutoutCache = null;
+  window._faydaManualCutout = null;
+  window._faydaLastCutoutUncropped = null;
   try {
     ov("Processing…", 10);
     let f;
@@ -1761,6 +1787,10 @@ async function run() {
         // Isolate per-template state so data from one input never leaks into another output
         qrImg = null;
         portraitImg = null;
+        window._rawPortraitImg = null;
+        window._faydaCutoutCache = null;
+        window._faydaManualCutout = null;
+        window._faydaLastCutoutUncropped = null;
         lastData = {};
         window._lastMappedFaydaFields = {};
         window._lastGoodPdfFields = {};
@@ -1855,6 +1885,10 @@ async function runBulkPdfBatch(bw = false, onEachGenerated = null) {
       ov(`Processing ${ordWord} template (${idx + 1}/${orders.length}): ${ord.label}…`, pct);
       qrImg = null;
       portraitImg = null;
+      window._rawPortraitImg = null;
+      window._faydaCutoutCache = null;
+      window._faydaManualCutout = null;
+      window._faydaLastCutoutUncropped = null;
       lastData = {};
       window._lastMappedFaydaFields = {};
       window._lastGoodPdfFields = {};
@@ -2414,13 +2448,29 @@ function refineScannableQrCrop(srcCanvas, fallbackCanvas) {
 }
 window.refineScannableQrCrop = refineScannableQrCrop;
 
-function keyOutWhiteBg(img, keepWhite) {
-  return runPrecisionPersonCutout(img, Boolean(keepWhite));
+function ensurePortraitCanvas(src) {
+  if (!src) return null;
+  if (src.tagName && src.tagName.toLowerCase() === "canvas") return src;
+  const sw = src.naturalWidth || src.width || 0;
+  const sh = src.naturalHeight || src.height || 0;
+  if (!sw || !sh) return null;
+  const cv = document.createElement("canvas");
+  cv.width = sw;
+  cv.height = sh;
+  const ctx = cv.getContext("2d");
+  applyHighQualitySmoothing(ctx);
+  ctx.drawImage(src, 0, 0, sw, sh);
+  return cv;
 }
 
-function drawPortrait(c, img, x, y, w, h, bw, keepWhite) {
+function keyOutWhiteBg(img, keepWhite) {
+  const str = (typeof window._bgCleanStrength === "number" && Number.isFinite(window._bgCleanStrength)) ? window._bgCleanStrength : 1.0;
+  return runPrecisionPersonCutout(img, Boolean(keepWhite), str);
+}
+
+function drawPortrait(c, img, x, y, w, h, bw, keepWhite, preCut) {
   if (!img) return;
-  const clean = keyOutWhiteBg(img, keepWhite);
+  const clean = preCut ? img : keyOutWhiteBg(img, keepWhite);
   const iw = clean.width, ih = clean.height;
   if (!iw || !ih) return;
 
@@ -2464,7 +2514,7 @@ function drawPortrait(c, img, x, y, w, h, bw, keepWhite) {
   let sx0 = 0, sy0 = 0, sw = iw, sh = ih;
   if (ih / iw > tr) {
     const nh = iw * tr;
-    sy0 = Math.max(0, Math.min(ih - nh, (ih - nh) * 0.14));
+    sy0 = Math.max(0, Math.min(ih - nh, (ih - nh) * 0.06));
     sh = nh;
   } else {
     const nw = ih / tr;
@@ -2476,7 +2526,7 @@ function drawPortrait(c, img, x, y, w, h, bw, keepWhite) {
   const drawW = Math.max(1, pCv.width - insetX * 2);
   pCtx.drawImage(clean, sx0, sy0, sw, sh, insetX, 0, drawW, pCv.height);
 
-  if (!keepWhite) {
+  if (!keepWhite && !preCut) {
     try {
       const pImg = pCtx.getImageData(0, 0, pCv.width, pCv.height);
       const pd = pImg.data;
@@ -2688,53 +2738,801 @@ async function getMediaPipeSelfieSegmenter() {
   return window._faydaAiSegLoading;
 }
 
-async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
-  if (!srcCanvas || !srcCanvas.width || !srcCanvas.height) return srcCanvas;
-  if (keepWhite) return runPrecisionPersonCutout(srcCanvas, true);
+/* ---------- v414: Universal Any-Background 6-Tier AI + Neural + Adaptive CIELAB Engine ---------- */
+window._bgCleanStrength = (typeof window._bgCleanStrength === "number" && Number.isFinite(window._bgCleanStrength))
+  ? window._bgCleanStrength
+  : 1.0;
+
+try {
+  window._bgAiEngine = localStorage.getItem("fayda_bg_engine") || window._bgAiEngine || "auto";
+} catch (_) {
+  window._bgAiEngine = window._bgAiEngine || "auto";
+}
+try {
+  const _savedApi = localStorage.getItem("fayda_cutout_api");
+  if (_savedApi && !window.FAYDA_CUTOUT_API) window.FAYDA_CUTOUT_API = _savedApi;
+} catch (_) {}
+window._faydaLastCutoutInfo = window._faydaLastCutoutInfo || { engine: "ready", removedPct: 0 };
+window._faydaLastCutoutUncropped = window._faydaLastCutoutUncropped || null;
+
+window._faydaLabHelpers = (function () {
+  function srgbToLin(c) {
+    const v = c / 255;
+    return v <= 0.04045 ? (v / 12.92) : Math.pow((v + 0.055) / 1.055, 2.4);
+  }
+  function fLab(t) {
+    return t > 0.008856 ? Math.cbrt(t) : (7.787 * t + 16 / 116);
+  }
+  function rgbBufferToLab(rgba, w, h) {
+    const nPx = w * h;
+    const L = new Float32Array(nPx);
+    const A = new Float32Array(nPx);
+    const B = new Float32Array(nPx);
+    for (let i = 0; i < nPx; i++) {
+      const p = i * 4;
+      const r = srgbToLin(rgba[p]);
+      const g = srgbToLin(rgba[p + 1]);
+      const b = srgbToLin(rgba[p + 2]);
+      const X = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047;
+      const Y = (0.2126729 * r + 0.7151522 * g + 0.0721750 * b);
+      const Z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883;
+      const fx = fLab(X), fy = fLab(Y), fz = fLab(Z);
+      L[i] = 116 * fy - 16;
+      A[i] = 500 * (fx - fy);
+      B[i] = 200 * (fy - fz);
+    }
+    return { L, A, B };
+  }
+  function rgbPixelToLab(r8, g8, b8) {
+    const r = srgbToLin(r8), g = srgbToLin(g8), b = srgbToLin(b8);
+    const X = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047;
+    const Y = (0.2126729 * r + 0.7151522 * g + 0.0721750 * b);
+    const Z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883;
+    const fx = fLab(X), fy = fLab(Y), fz = fLab(Z);
+    return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+  }
+  function stripFrameBorders(srcCv) {
+    const w = srcCv.width, h = srcCv.height;
+    if (w < 32 || h < 32) return srcCv;
+    try {
+      const ctx = srcCv.getContext("2d");
+      const data = ctx.getImageData(0, 0, w, h).data;
+      const maxT = Math.min(18, Math.floor(h * 0.045));
+      const maxS = Math.min(14, Math.floor(w * 0.035));
+      const maxB = Math.min(10, Math.floor(h * 0.025));
+
+      function rowStats(y, x0, x1) {
+        let sr = 0, sg = 0, sb = 0, sL = 0, sL2 = 0, n = 0;
+        for (let x = x0; x < x1; x += 2) {
+          const p = (y * w + x) * 4;
+          const r = data[p], g = data[p + 1], b = data[p + 2];
+          const l = (r + g + b) / 3;
+          sr += r; sg += g; sb += b; sL += l; sL2 += l * l; n++;
+        }
+        if (!n) return { mr: 0, mg: 0, mb: 0, ml: 0, sd: 0 };
+        const ml = sL / n;
+        const sd = Math.sqrt(Math.max(0, sL2 / n - ml * ml));
+        return { mr: sr / n, mg: sg / n, mb: sb / n, ml, sd };
+      }
+      function colStats(x, y0, y1) {
+        let sr = 0, sg = 0, sb = 0, sL = 0, sL2 = 0, n = 0;
+        for (let y = y0; y < y1; y += 2) {
+          const p = (y * w + x) * 4;
+          const r = data[p], g = data[p + 1], b = data[p + 2];
+          const l = (r + g + b) / 3;
+          sr += r; sg += g; sb += b; sL += l; sL2 += l * l; n++;
+        }
+        if (!n) return { mr: 0, mg: 0, mb: 0, ml: 0, sd: 0 };
+        const ml = sL / n;
+        const sd = Math.sqrt(Math.max(0, sL2 / n - ml * ml));
+        return { mr: sr / n, mg: sg / n, mb: sb / n, ml, sd };
+      }
+      function isBorderStats(st, ref) {
+        if (st.ml > 244 && st.sd < 12) return true;
+        if (st.ml < 52 && st.sd < 28) return true;
+        const d = Math.hypot(st.mr - ref.mr, st.mg - ref.mg, st.mb - ref.mb);
+        return (d > 26 && st.sd < 24);
+      }
+
+      const refTop = rowStats(Math.min(h - 1, maxT + 4), maxS, w - maxS);
+      let top = 0;
+      for (let y = 0; y < maxT; y++) {
+        if (isBorderStats(rowStats(y, maxS, w - maxS), refTop)) top = y + 1;
+      }
+      const refLeft = colStats(Math.min(w - 1, maxS + 4), top, Math.floor(h * 0.60));
+      let left = 0;
+      for (let x = 0; x < maxS; x++) {
+        if (isBorderStats(colStats(x, top, Math.floor(h * 0.60)), refLeft)) left = x + 1;
+      }
+      const refRight = colStats(Math.max(0, w - 1 - maxS - 4), top, Math.floor(h * 0.60));
+      let right = w;
+      for (let x = w - 1; x >= w - maxS; x--) {
+        if (isBorderStats(colStats(x, top, Math.floor(h * 0.60)), refRight)) right = x;
+      }
+      let bot = h;
+      for (let y = h - 1; y >= h - maxB; y--) {
+        const st = rowStats(y, left, right);
+        if ((st.ml > 248 && st.sd < 8) || (st.ml < 34 && st.sd < 18)) bot = y;
+        else break;
+      }
+
+      if (top > maxT || left > maxS || (w - right) > maxS || (right - left) < w * 0.85 || (bot - top) < h * 0.85) {
+        return srcCv;
+      }
+      if (top === 0 && left === 0 && right === w && bot === h) return srcCv;
+      const out = document.createElement("canvas");
+      out.width = right - left;
+      out.height = bot - top;
+      out.getContext("2d").drawImage(srcCv, left, top, out.width, out.height, 0, 0, out.width, out.height);
+      return out;
+    } catch (_) {
+      return srcCv;
+    }
+  }
+  function blur3x3(src, w, h) {
+    const out = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const ym = y > 0 ? y - 1 : 0;
+      const yp = y < h - 1 ? y + 1 : h - 1;
+      for (let x = 0; x < w; x++) {
+        const xm = x > 0 ? x - 1 : 0;
+        const xp = x < w - 1 ? x + 1 : w - 1;
+        out[y * w + x] = (
+          src[ym * w + xm] + 2 * src[ym * w + x] + src[ym * w + xp] +
+          2 * src[y * w + xm] + 4 * src[y * w + x] + 2 * src[y * w + xp] +
+          src[yp * w + xm] + 2 * src[yp * w + x] + src[yp * w + xp]
+        ) * 0.0625;
+      }
+    }
+    return out;
+  }
+  function computeSobelLabGrad(Ls, As, Bs, w, h) {
+    const grad = new Float32Array(w * h);
+    for (let y = 1; y < h - 1; y++) {
+      const r0 = (y - 1) * w, r1 = y * w, r2 = (y + 1) * w;
+      for (let x = 1; x < w - 1; x++) {
+        const gxL = (Ls[r0 + x + 1] + 2 * Ls[r1 + x + 1] + Ls[r2 + x + 1] - Ls[r0 + x - 1] - 2 * Ls[r1 + x - 1] - Ls[r2 + x - 1]) * 0.25;
+        const gyL = (Ls[r2 + x - 1] + 2 * Ls[r2 + x] + Ls[r2 + x + 1] - Ls[r0 + x - 1] - 2 * Ls[r0 + x] - Ls[r0 + x + 1]) * 0.25;
+        const gxA = (As[r0 + x + 1] + 2 * As[r1 + x + 1] + As[r2 + x + 1] - As[r0 + x - 1] - 2 * As[r1 + x - 1] - As[r2 + x - 1]) * 0.25;
+        const gyA = (As[r2 + x - 1] + 2 * As[r2 + x] + As[r2 + x + 1] - As[r0 + x - 1] - 2 * As[r0 + x] - As[r0 + x + 1]) * 0.25;
+        const gxB = (Bs[r0 + x + 1] + 2 * Bs[r1 + x + 1] + Bs[r2 + x + 1] - Bs[r0 + x - 1] - 2 * Bs[r1 + x - 1] - Bs[r2 + x - 1]) * 0.25;
+        const gyB = (Bs[r2 + x - 1] + 2 * Bs[r2 + x] + Bs[r2 + x + 1] - Bs[r0 + x - 1] - 2 * Bs[r0 + x] - Bs[r0 + x + 1]) * 0.25;
+        grad[r1 + x] = Math.sqrt(gxL * gxL + gyL * gyL + 2.4 * (gxA * gxA + gyA * gyA + gxB * gxB + gyB * gyB));
+      }
+    }
+    return grad;
+  }
+  function medianOf(arr) {
+    if (!arr.length) return 0;
+    const copy = arr.slice().sort((a, b) => a - b);
+    const mid = copy.length >> 1;
+    return (copy.length & 1) ? copy[mid] : 0.5 * (copy[mid - 1] + copy[mid]);
+  }
+  function percentileOf(arr, p) {
+    if (!arr.length) return 0;
+    const copy = arr.slice().sort((a, b) => a - b);
+    const idx = Math.max(0, Math.min(copy.length - 1, Math.floor((p / 100) * (copy.length - 1))));
+    return copy[idx];
+  }
+  function buildWallPlaneModel(Ls, As, Bs, w, h) {
+    const strip = Math.max(2, Math.floor(Math.min(w, h) * 0.04));
+    const samples = [];
+    for (let y = 0; y < Math.min(h, strip + 3); y++) {
+      for (let x = 0; x < w; x += 2) {
+        const i = y * w + x;
+        samples.push({ l: Ls[i], a: As[i], b: Bs[i], x, y });
+      }
+    }
+    const maxBorderY = Math.min(h, Math.floor(h * 0.72));
+    for (let y = 0; y < maxBorderY; y += 2) {
+      for (let x = 0; x < Math.min(w, strip); x++) {
+        const i = y * w + x;
+        samples.push({ l: Ls[i], a: As[i], b: Bs[i], x, y });
+      }
+      for (let x = Math.max(0, w - strip); x < w; x++) {
+        const i = y * w + x;
+        samples.push({ l: Ls[i], a: As[i], b: Bs[i], x, y });
+      }
+    }
+    if (!samples.length) {
+      const nPx = w * h;
+      const eL = new Float32Array(nPx), eA = new Float32Array(nPx), eB = new Float32Array(nPx);
+      eL.fill(92); eA.fill(0); eB.fill(0);
+      return { bgL: 92, bgA: 0, bgB: 0, sigL: 6, sigA: 2.5, sigB: 2.5, chromaSpread: 3.5, isSmoothWall: true, expL: eL, expA: eA, expB: eB };
+    }
+    const medL = medianOf(samples.map(s => s.l));
+    const medA = medianOf(samples.map(s => s.a));
+    const medB = medianOf(samples.map(s => s.b));
+    const cds = samples.map(s => Math.hypot(s.a - medA, s.b - medB));
+    const lds = samples.map(s => Math.abs(s.l - medL));
+    const cdCut = percentileOf(cds, 75) + 4.0;
+    const ldCut = percentileOf(lds, 80) + 12.0;
+    let inliers = samples.filter((_, idx) => cds[idx] <= cdCut && lds[idx] <= ldCut);
+    if (inliers.length < 12) inliers = samples;
+
+    const bgL = medianOf(inliers.map(s => s.l));
+    const bgA = medianOf(inliers.map(s => s.a));
+    const bgB = medianOf(inliers.map(s => s.b));
+    const madL = medianOf(inliers.map(s => Math.abs(s.l - bgL))) * 1.4826;
+    const madA = medianOf(inliers.map(s => Math.abs(s.a - bgA))) * 1.4826;
+    const madB = medianOf(inliers.map(s => Math.abs(s.b - bgB))) * 1.4826;
+    const sigL = Math.max(4.8, Math.min(24.0, madL));
+    const sigA = Math.max(1.8, Math.min(10.0, madA));
+    const sigB = Math.max(1.8, Math.min(10.0, madB));
+    const chromaSpread = Math.hypot(sigA, sigB);
+    const isSmoothWall = chromaSpread < 6.5 && (inliers.length / samples.length) >= 0.52;
+
+    function binMed(list, fb) {
+      if (list.length < 5) return fb;
+      const d = list.map(s => Math.hypot(s.a - bgA, s.b - bgB));
+      const cut = Math.max(6.0, percentileOf(d, 70) + 2.0);
+      const sub = list.filter((_, idx) => d[idx] < cut);
+      if (sub.length < 3) return fb;
+      return [
+        medianOf(sub.map(s => s.l)),
+        medianOf(sub.map(s => s.a)),
+        medianOf(sub.map(s => s.b))
+      ];
+    }
+    const gFb = [bgL, bgA, bgB];
+    const bgTop = binMed(samples.filter(s => s.y < strip + 3), gFb);
+    const bgLT = binMed(samples.filter(s => s.x < strip && s.y < h * 0.35), bgTop);
+    const bgLM = binMed(samples.filter(s => s.x < strip && s.y >= h * 0.35 && s.y < h * 0.72), bgLT);
+    const bgRT = binMed(samples.filter(s => s.x >= w - strip && s.y < h * 0.35), bgTop);
+    const bgRM = binMed(samples.filter(s => s.x >= w - strip && s.y >= h * 0.35 && s.y < h * 0.72), bgRT);
+
+    const nPx = w * h;
+    const expL = new Float32Array(nPx);
+    const expA = new Float32Array(nPx);
+    const expB = new Float32Array(nPx);
+    const denomY = Math.max(1, h * 0.65);
+    const denomX = Math.max(1, w - 1);
+    for (let y = 0; y < h; y++) {
+      const ty = Math.min(1, y / denomY);
+      const lL = (1 - ty) * bgLT[0] + ty * bgLM[0];
+      const rL = (1 - ty) * bgRT[0] + ty * bgRM[0];
+      const lA = (1 - ty) * bgLT[1] + ty * bgLM[1];
+      const rA = (1 - ty) * bgRT[1] + ty * bgRM[1];
+      const lB = (1 - ty) * bgLT[2] + ty * bgLM[2];
+      const rB = (1 - ty) * bgRT[2] + ty * bgRM[2];
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const tx = x / denomX;
+        expL[row + x] = (1 - tx) * lL + tx * rL;
+        expA[row + x] = (1 - tx) * lA + tx * rA;
+        expB[row + x] = (1 - tx) * lB + tx * rB;
+      }
+    }
+    return { bgL, bgA, bgB, sigL, sigA, sigB, chromaSpread, isSmoothWall, expL, expA, expB };
+  }
+  function cloneCanvas(cv) {
+    const out = document.createElement("canvas");
+    out.width = cv.width; out.height = cv.height;
+    out.getContext("2d").drawImage(cv, 0, 0);
+    return out;
+  }
+  function saveUncropped(rawRef, uncroppedCv) {
+    try {
+      window._faydaLastCutoutUncropped = { src: rawRef, canvas: cloneCanvas(uncroppedCv) };
+    } catch (_) {}
+  }
+  function decontaminateAndFeather(rgba, fgMask, w, h) {
+    const nPx = w * h;
+    const outAlpha = new Uint8Array(nPx);
+    for (let i = 0; i < nPx; i++) outAlpha[i] = fgMask[i] ? 255 : 0;
+    const origR = new Uint8Array(nPx);
+    const origG = new Uint8Array(nPx);
+    const origB = new Uint8Array(nPx);
+    for (let i = 0; i < nPx; i++) {
+      const p = i * 4;
+      origR[i] = rgba[p]; origG[i] = rgba[p + 1]; origB[i] = rgba[p + 2];
+    }
+    for (let y = 1; y < h - 1; y++) {
+      const row = y * w;
+      for (let x = 1; x < w - 1; x++) {
+        const i = row + x;
+        if (!fgMask[i]) continue;
+        const nBg = (!fgMask[i - 1] ? 1 : 0) + (!fgMask[i + 1] ? 1 : 0) + (!fgMask[i - w] ? 1 : 0) + (!fgMask[i + w] ? 1 : 0);
+        if (nBg === 0) continue;
+        let sr = 0, sg = 0, sb = 0, cnt = 0;
+        for (let dy = -2; dy <= 2; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= h) continue;
+          const nr = ny * w;
+          for (let dx = -2; dx <= 2; dx++) {
+            const nx = x + dx;
+            if (nx < 0 || nx >= w) continue;
+            const ni = nr + nx;
+            if (!fgMask[ni]) continue;
+            const deep = (nx > 0 && nx < w - 1 && ny > 0 && ny < h - 1 &&
+              fgMask[ni - 1] && fgMask[ni + 1] && fgMask[ni - w] && fgMask[ni + w]);
+            if (deep) { sr += origR[ni]; sg += origG[ni]; sb += origB[ni]; cnt++; }
+          }
+        }
+        const p = i * 4;
+        if (cnt > 0) {
+          const mix = y < h * 0.80 ? 0.62 : 0.25;
+          rgba[p]     = Math.round(origR[i] * (1 - mix) + (sr / cnt) * mix);
+          rgba[p + 1] = Math.round(origG[i] * (1 - mix) + (sg / cnt) * mix);
+          rgba[p + 2] = Math.round(origB[i] * (1 - mix) + (sb / cnt) * mix);
+        }
+        if (y < h * 0.82) {
+          outAlpha[i] = nBg >= 3 ? 84 : (nBg === 2 ? 148 : 202);
+        }
+      }
+    }
+    for (let i = 0; i < nPx; i++) rgba[i * 4 + 3] = outAlpha[i];
+  }
+  function keepPrimaryAndFillHoles(fgMask, w, h) {
+    const nPx = w * h;
+    const q = new Int32Array(nPx);
+    const labels = new Int32Array(nPx);
+    let curLbl = 0, bestLbl = 0, bestArea = 0;
+    for (let i = 0; i < nPx; i++) {
+      if (!fgMask[i] || labels[i]) continue;
+      curLbl++;
+      let lh = 0, lt = 0;
+      labels[i] = curLbl; q[lt++] = i;
+      while (lh < lt) {
+        const idx = q[lh++];
+        const x = idx % w, y = (idx / w) | 0;
+        if (x > 0 && fgMask[idx - 1] && !labels[idx - 1]) { labels[idx - 1] = curLbl; q[lt++] = idx - 1; }
+        if (x < w - 1 && fgMask[idx + 1] && !labels[idx + 1]) { labels[idx + 1] = curLbl; q[lt++] = idx + 1; }
+        if (y > 0 && fgMask[idx - w] && !labels[idx - w]) { labels[idx - w] = curLbl; q[lt++] = idx - w; }
+        if (y < h - 1 && fgMask[idx + w] && !labels[idx + w]) { labels[idx + w] = curLbl; q[lt++] = idx + w; }
+      }
+      if (lt > bestArea) { bestArea = lt; bestLbl = curLbl; }
+    }
+    const coreIdx = Math.min(h - 1, Math.floor(h * 0.48)) * w + Math.min(w - 1, Math.floor(w * 0.50));
+    const anchorLbl = labels[coreIdx] || bestLbl;
+    for (let i = 0; i < nPx; i++) fgMask[i] = (labels[i] === anchorLbl && anchorLbl > 0) ? 1 : 0;
+
+    const seenBg = new Uint8Array(nPx);
+    const maxHole = Math.floor(nPx * 0.008);
+    for (let i = 0; i < nPx; i++) {
+      if (fgMask[i] || seenBg[i]) continue;
+      let lh = 0, lt = 0, touches = false;
+      seenBg[i] = 1; q[lt++] = i;
+      while (lh < lt) {
+        const idx = q[lh++];
+        const x = idx % w, y = (idx / w) | 0;
+        if (x === 0 || y === 0 || x === w - 1 || y === h - 1) touches = true;
+        if (x > 0 && !fgMask[idx - 1] && !seenBg[idx - 1]) { seenBg[idx - 1] = 1; q[lt++] = idx - 1; }
+        if (x < w - 1 && !fgMask[idx + 1] && !seenBg[idx + 1]) { seenBg[idx + 1] = 1; q[lt++] = idx + 1; }
+        if (y > 0 && !fgMask[idx - w] && !seenBg[idx - w]) { seenBg[idx - w] = 1; q[lt++] = idx - w; }
+        if (y < h - 1 && !fgMask[idx + w] && !seenBg[idx + w]) { seenBg[idx + w] = 1; q[lt++] = idx + w; }
+      }
+      if (!touches && lt < maxHole) {
+        for (let k = 0; k < lt; k++) fgMask[q[k]] = 1;
+      }
+    }
+  }
+  function pruneWallRimPixels(fgMask, wallScore, dCPlane, w, h, wallThr, chromaHard) {
+    const toDrop = [];
+    const maxY = Math.floor(h * 0.80);
+    for (let y = 1; y < maxY; y++) {
+      const row = y * w;
+      for (let x = 1; x < w - 1; x++) {
+        const i = row + x;
+        if (!fgMask[i]) continue;
+        if (fgMask[i - 1] && fgMask[i + 1] && fgMask[i - w] && fgMask[i + w]) continue;
+        if (wallScore[i] < wallThr * 0.92 && dCPlane[i] < chromaHard * 0.78) {
+          toDrop.push(i);
+        }
+      }
+    }
+    for (let k = 0; k < toDrop.length; k++) fgMask[toDrop[k]] = 0;
+  }
+  function computeRemovedPct(cv) {
+    try {
+      const w = cv.width, h = cv.height;
+      const d = cv.getContext("2d").getImageData(0, 0, w, h).data;
+      let bg = 0, total = 0;
+      const step = Math.max(1, Math.floor((w * h) / 4000));
+      for (let i = 0; i < w * h; i += step) {
+        total++;
+        if (d[i * 4 + 3] < 40) bg++;
+      }
+      return total ? Math.round((bg / total) * 100) : 0;
+    } catch (_) { return 0; }
+  }
+  function refineMaskWithLab(cvIn, probArr, strength, engineTag, rawRef) {
+    const w = cvIn.width, h = cvIn.height, nPx = w * h;
+    const outCv = document.createElement("canvas");
+    outCv.width = w; outCv.height = h;
+    const oCtx = outCv.getContext("2d");
+    applyHighQualitySmoothing(oCtx);
+    oCtx.drawImage(cvIn, 0, 0, w, h);
+    const outImg = oCtx.getImageData(0, 0, w, h);
+    const od = outImg.data;
+
+    const lab = rgbBufferToLab(od, w, h);
+    const Ls = blur3x3(lab.L, w, h);
+    const As = blur3x3(lab.A, w, h);
+    const Bs = blur3x3(lab.B, w, h);
+    const grad = computeSobelLabGrad(Ls, As, Bs, w, h);
+    const wall = buildWallPlaneModel(Ls, As, Bs, w, h);
+    const sigLw = wall.sigL * 2.15;
+    const sigC = Math.max(2.6, wall.chromaSpread * 1.45);
+
+    const wallScore = new Float32Array(nPx);
+    const dCPlane = new Float32Array(nPx);
+    const dLPlane = new Float32Array(nPx);
+    for (let i = 0; i < nPx; i++) {
+      const dL = Math.abs(Ls[i] - wall.expL[i]);
+      const dC = Math.hypot(As[i] - wall.expA[i], Bs[i] - wall.expB[i]);
+      dLPlane[i] = dL;
+      dCPlane[i] = dC;
+      wallScore[i] = Math.sqrt((dL / sigLw) ** 2 + (dC / sigC) ** 2);
+    }
+
+    const wallThr = 1.68 * strength;
+    const chromaHard = 6.1 * strength;
+    const lumaHard = 34.0 * strength;
+    const gradBar = 9.0 * strength;
+    const smoothWall = wall.isSmoothWall;
+
+    const bgFlood = new Uint8Array(nPx);
+    const q = new Int32Array(nPx);
+    let head = 0, tail = 0;
+
+    const isOuterBg = (idx) => {
+      const x = idx % w, y = (idx / w) | 0;
+      const prob = probArr[idx];
+      if (y >= h * 0.34 && y <= h * 0.58 && x >= w * 0.36 && x <= w * 0.64) return false;
+      if (!smoothWall) return prob < 0.42;
+
+      const matchesWall = (wallScore[idx] < wallThr && dCPlane[idx] < chromaHard && dLPlane[idx] < lumaHard);
+      const strongWall = (wallScore[idx] < wallThr * 0.85 && dCPlane[idx] < chromaHard * 0.78);
+      if (y >= h * 0.68 && (prob >= 0.45 && !strongWall)) return false;
+      if (prob < 0.32) return true;
+      if (strongWall && prob < 0.88 && grad[idx] < gradBar * 1.15) return true;
+      const inFlank = (y >= h * 0.14 && y <= h * 0.82 && (x < w * 0.37 || x > w * 0.63));
+      if (inFlank && matchesWall && prob < 0.80 && grad[idx] < gradBar) return true;
+      return matchesWall && prob < 0.62 && grad[idx] < gradBar * 0.95;
+    };
+
+    for (let x = 0; x < w; x++) {
+      for (const y of [0, 1, 2]) {
+        const idx = y * w + x;
+        if (!bgFlood[idx] && isOuterBg(idx)) { bgFlood[idx] = 1; q[tail++] = idx; }
+      }
+    }
+    for (let y = 0; y < Math.floor(h * 0.90); y++) {
+      for (const x of [0, 1, 2, w - 3, w - 2, w - 1]) {
+        if (x < 0 || x >= w) continue;
+        const idx = y * w + x;
+        if (!bgFlood[idx] && isOuterBg(idx)) { bgFlood[idx] = 1; q[tail++] = idx; }
+      }
+    }
+    while (head < tail) {
+      const idx = q[head++];
+      const x = idx % w, y = (idx / w) | 0;
+      if (x > 0) { const ni = idx - 1; if (!bgFlood[ni] && isOuterBg(ni)) { bgFlood[ni] = 1; q[tail++] = ni; } }
+      if (x < w - 1) { const ni = idx + 1; if (!bgFlood[ni] && isOuterBg(ni)) { bgFlood[ni] = 1; q[tail++] = ni; } }
+      if (y > 0) { const ni = idx - w; if (!bgFlood[ni] && isOuterBg(ni)) { bgFlood[ni] = 1; q[tail++] = ni; } }
+      if (y < h - 1) { const ni = idx + w; if (!bgFlood[ni] && isOuterBg(ni)) { bgFlood[ni] = 1; q[tail++] = ni; } }
+    }
+
+    const fgMask = new Uint8Array(nPx);
+    for (let i = 0; i < nPx; i++) {
+      if (!bgFlood[i] && probArr[i] >= 0.36) fgMask[i] = 1;
+    }
+
+    keepPrimaryAndFillHoles(fgMask, w, h);
+    if (smoothWall) pruneWallRimPixels(fgMask, wallScore, dCPlane, w, h, wallThr, chromaHard);
+    decontaminateAndFeather(od, fgMask, w, h);
+    oCtx.putImageData(outImg, 0, 0);
+    saveUncropped(rawRef || window._rawPortraitImg || portraitImg, outCv);
+    const pct = computeRemovedPct(outCv);
+    window._faydaLastCutoutInfo = { engine: engineTag || "AI+CIELAB", removedPct: pct };
+    return cropAlphaCanvas(outCv, 28);
+  }
+  function cropAlphaCanvas(cv, alphaThr) {
+    const w = cv.width, h = cv.height;
+    const d = cv.getContext("2d").getImageData(0, 0, w, h).data;
+    const nPx = w * h;
+    let minX = w, minY = h, maxX = 0, maxY = 0;
+    for (let i = 0; i < nPx; i++) {
+      if (d[i * 4 + 3] > (alphaThr || 28)) {
+        const x = i % w, y = (i / w) | 0;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+    if (maxX > minX + 4 && maxY > minY + 4) {
+      const padX = Math.max(2, Math.round((maxX - minX) * 0.025));
+      const padTop = Math.max(4, Math.round((maxY - minY) * 0.055));
+      const padBot = Math.max(2, Math.round((maxY - minY) * 0.015));
+      const sx = Math.max(0, minX - padX);
+      const sy = Math.max(0, minY - padTop);
+      const sw = Math.min(w - sx, (maxX - minX) + padX * 2);
+      const sh = Math.min(h - sy, (maxY - minY) + padTop + padBot);
+      const out = document.createElement("canvas");
+      out.width = sw;
+      out.height = sh;
+      out.getContext("2d").drawImage(cv, sx, sy, sw, sh, 0, 0, sw, sh);
+      return out;
+    }
+    return cv;
+  }
+  return {
+    rgbBufferToLab, rgbPixelToLab, stripFrameBorders, blur3x3,
+    computeSobelLabGrad, buildWallPlaneModel, decontaminateAndFeather,
+    keepPrimaryAndFillHoles, pruneWallRimPixels, computeRemovedPct,
+    refineMaskWithLab, cropAlphaCanvas, saveUncropped, cloneCanvas
+  };
+})();
+
+window._faydaMpTasksSeg = null;
+window._faydaMpTasksLoading = null;
+
+async function getMediaPipeTasksSegmenter() {
+  if (window._faydaMpTasksSeg) return window._faydaMpTasksSeg;
+  if (window._faydaMpTasksLoading) return window._faydaMpTasksLoading;
+  window._faydaMpTasksLoading = (async () => {
+    try {
+      const mod = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/vision_bundle.mjs");
+      const FilesetResolver = mod.FilesetResolver;
+      const ImageSegmenter = mod.ImageSegmenter;
+      if (!FilesetResolver || !ImageSegmenter) return null;
+      const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm");
+      const modelUrls = [
+        "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite",
+        "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite"
+      ];
+      for (const mUrl of modelUrls) {
+        try {
+          const segmenter = await ImageSegmenter.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: mUrl, delegate: "CPU" },
+            runningMode: "IMAGE",
+            outputCategoryMask: true,
+            outputConfidenceMasks: true
+          });
+          window._faydaMpTasksSeg = segmenter;
+          return segmenter;
+        } catch (_) {}
+      }
+      return null;
+    } catch (_) {
+      return null;
+    } finally {
+      window._faydaMpTasksLoading = null;
+    }
+  })();
+  return window._faydaMpTasksLoading;
+}
+
+async function runMediaPipeMultiClassCutoutAsync(srcCv, strength, rawRef) {
+  const H = window._faydaLabHelpers;
+  const cvIn = H.stripFrameBorders(ensurePortraitCanvas(srcCv));
+  if (!cvIn || !cvIn.width || !cvIn.height) return null;
+  const seg = await getMediaPipeTasksSegmenter();
+  if (!seg) return null;
+
+  const w = cvIn.width, h = cvIn.height, nPx = w * h;
+
+  function extractPersonProb(result, mirrored) {
+    try {
+      if (result.confidenceMasks && result.confidenceMasks.length > 0) {
+        const bgMask = result.confidenceMasks[0];
+        const mw = bgMask.width, mh = bgMask.height;
+        const bgArr = bgMask.getAsFloat32Array();
+        const mCv = document.createElement("canvas");
+        mCv.width = mw; mCv.height = mh;
+        const mCtx = mCv.getContext("2d");
+        const imgD = mCtx.createImageData(mw, mh);
+        for (let i = 0; i < mw * mh; i++) {
+          const p = Math.max(0, Math.min(255, Math.round((1 - bgArr[i]) * 255)));
+          imgD.data[i * 4] = p; imgD.data[i * 4 + 1] = p; imgD.data[i * 4 + 2] = p; imgD.data[i * 4 + 3] = 255;
+        }
+        mCtx.putImageData(imgD, 0, 0);
+        const sCv = document.createElement("canvas");
+        sCv.width = w; sCv.height = h;
+        const sCtx = sCv.getContext("2d");
+        applyHighQualitySmoothing(sCtx);
+        if (mirrored) { sCtx.translate(w, 0); sCtx.scale(-1, 1); }
+        sCtx.drawImage(mCv, 0, 0, w, h);
+        const sd = sCtx.getImageData(0, 0, w, h).data;
+        const out = new Float32Array(nPx);
+        for (let i = 0; i < nPx; i++) out[i] = sd[i * 4] / 255;
+        return out;
+      }
+      if (result.categoryMask) {
+        const cat = result.categoryMask;
+        const mw = cat.width, mh = cat.height;
+        const cArr = cat.getAsUint8Array();
+        const mCv = document.createElement("canvas");
+        mCv.width = mw; mCv.height = mh;
+        const mCtx = mCv.getContext("2d");
+        const imgD = mCtx.createImageData(mw, mh);
+        for (let i = 0; i < mw * mh; i++) {
+          const v = cArr[i] === 0 ? 0 : 255;
+          imgD.data[i * 4] = v; imgD.data[i * 4 + 1] = v; imgD.data[i * 4 + 2] = v; imgD.data[i * 4 + 3] = 255;
+        }
+        mCtx.putImageData(imgD, 0, 0);
+        const sCv = document.createElement("canvas");
+        sCv.width = w; sCv.height = h;
+        const sCtx = sCv.getContext("2d");
+        applyHighQualitySmoothing(sCtx);
+        if (mirrored) { sCtx.translate(w, 0); sCtx.scale(-1, 1); }
+        sCtx.drawImage(mCv, 0, 0, w, h);
+        const sd = sCtx.getImageData(0, 0, w, h).data;
+        const out = new Float32Array(nPx);
+        for (let i = 0; i < nPx; i++) out[i] = sd[i * 4] / 255;
+        return out;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  let r1 = null, r2 = null;
+  try {
+    r1 = seg.segment(cvIn);
+    const p1 = r1 ? extractPersonProb(r1, false) : null;
+    if (r1 && typeof r1.close === "function") r1.close();
+    if (!p1) return null;
+
+    const flipCv = document.createElement("canvas");
+    flipCv.width = w; flipCv.height = h;
+    const fCtx = flipCv.getContext("2d");
+    fCtx.translate(w, 0); fCtx.scale(-1, 1);
+    fCtx.drawImage(cvIn, 0, 0, w, h);
+    r2 = seg.segment(flipCv);
+    const p2 = r2 ? extractPersonProb(r2, true) : null;
+    if (r2 && typeof r2.close === "function") r2.close();
+
+    const fused = new Float32Array(nPx);
+    for (let i = 0; i < nPx; i++) fused[i] = p2 ? (p1[i] * 0.62 + p2[i] * 0.38) : p1[i];
+    return H.refineMaskWithLab(cvIn, fused, strength, "MultiClass AI", rawRef);
+  } catch (_) {
+    try { if (r1 && typeof r1.close === "function") r1.close(); } catch (__) {}
+    try { if (r2 && typeof r2.close === "function") r2.close(); } catch (__) {}
+    return null;
+  }
+}
+
+window._faydaModnetPipe = null;
+async function runModnetPortraitCutoutAsync(srcCv, strength, rawRef) {
+  const H = window._faydaLabHelpers;
+  const cvIn = H.stripFrameBorders(ensurePortraitCanvas(srcCv));
+  if (!cvIn || !cvIn.width || !cvIn.height || !navigator.onLine) return null;
+  try {
+    if (!window._faydaModnetPipe) {
+      if (typeof toast === "function") toast("Loading MODNet AI model (first run only)…", "");
+      const tf = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers");
+      if (tf.env) tf.env.allowLocalModels = false;
+      const device = (typeof navigator !== "undefined" && navigator.gpu) ? "webgpu" : "wasm";
+      try {
+        window._faydaModnetPipe = await tf.pipeline("background-removal", "Xenova/modnet", { device, dtype: "fp32" });
+      } catch (_) {
+        window._faydaModnetPipe = await tf.pipeline("background-removal", "Xenova/modnet", { device: "wasm", dtype: "fp32" });
+      }
+    }
+    const url = cvIn.toDataURL("image/png");
+    const out = await window._faydaModnetPipe(url);
+    const imgItem = Array.isArray(out) ? out[0] : out;
+    if (!imgItem) return null;
+    const rawOutCv = (typeof imgItem.toCanvas === "function") ? imgItem.toCanvas() : null;
+    if (!rawOutCv || !rawOutCv.width) return null;
+
+    const w = cvIn.width, h = cvIn.height;
+    const mCv = document.createElement("canvas");
+    mCv.width = w; mCv.height = h;
+    const mCtx = mCv.getContext("2d");
+    applyHighQualitySmoothing(mCtx);
+    mCtx.drawImage(rawOutCv, 0, 0, w, h);
+    const md = mCtx.getImageData(0, 0, w, h).data;
+    let hasAlpha = false;
+    for (let i = 3; i < md.length; i += 64) { if (md[i] < 245) { hasAlpha = true; break; } }
+    if (hasAlpha) {
+      const outCv = document.createElement("canvas");
+      outCv.width = w; outCv.height = h;
+      const oCtx = outCv.getContext("2d");
+      applyHighQualitySmoothing(oCtx);
+      oCtx.drawImage(cvIn, 0, 0, w, h);
+      oCtx.globalCompositeOperation = "destination-in";
+      oCtx.drawImage(mCv, 0, 0, w, h);
+      oCtx.globalCompositeOperation = "source-over";
+      H.saveUncropped(rawRef || window._rawPortraitImg || portraitImg, outCv);
+      window._faydaLastCutoutInfo = { engine: "MODNet AI", removedPct: H.computeRemovedPct(outCv) };
+      return H.cropAlphaCanvas(outCv, 28);
+    }
+    const prob = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) prob[i] = md[i * 4] / 255;
+    return H.refineMaskWithLab(cvIn, prob, strength, "MODNet AI", rawRef);
+  } catch (_) {
+    return null;
+  }
+}
+window.runModnetPortraitCutoutAsync = runModnetPortraitCutoutAsync;
+
+window._faydaRmbg14Pipe = null;
+async function runRmbg14CutoutAsync(srcCv, strength, rawRef) {
+  const H = window._faydaLabHelpers;
+  const cvIn = H.stripFrameBorders(ensurePortraitCanvas(srcCv));
+  if (!cvIn || !cvIn.width || !cvIn.height || !navigator.onLine) return null;
+  try {
+    if (!window._faydaRmbg14Pipe) {
+      if (typeof toast === "function") toast("Loading RMBG-1.4 AI model (first run only)…", "");
+      const tf = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers");
+      if (tf.env) tf.env.allowLocalModels = false;
+      window._faydaRmbg14Pipe = await tf.pipeline("image-segmentation", "briaai/RMBG-1.4");
+    }
+    const url = cvIn.toDataURL("image/png");
+    const out = await window._faydaRmbg14Pipe(url);
+    const first = Array.isArray(out) ? out[0] : out;
+    const maskObj = first && (first.mask || first);
+    if (!maskObj || typeof maskObj.toCanvas !== "function") return null;
+    const rawMaskCv = maskObj.toCanvas();
+    if (!rawMaskCv || !rawMaskCv.width) return null;
+
+    const w = cvIn.width, h = cvIn.height;
+    const mCv = document.createElement("canvas");
+    mCv.width = w; mCv.height = h;
+    const mCtx = mCv.getContext("2d");
+    applyHighQualitySmoothing(mCtx);
+    mCtx.drawImage(rawMaskCv, 0, 0, w, h);
+    const md = mCtx.getImageData(0, 0, w, h).data;
+    const prob = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) prob[i] = md[i * 4] / 255;
+    return H.refineMaskWithLab(cvIn, prob, strength, "RMBG-1.4 AI", rawRef);
+  } catch (_) {
+    return null;
+  }
+}
+window.runRmbg14CutoutAsync = runRmbg14CutoutAsync;
+
+async function runAiPersonCutoutAsync(srcCanvas, keepWhite, strengthOverride, rawRef) {
+  const rawCv = ensurePortraitCanvas(srcCanvas);
+  if (!rawCv || !rawCv.width || !rawCv.height) return srcCanvas;
+  const strength = (typeof strengthOverride === "number" && Number.isFinite(strengthOverride))
+    ? strengthOverride
+    : ((typeof window._bgCleanStrength === "number" && Number.isFinite(window._bgCleanStrength)) ? window._bgCleanStrength : 1.0);
+  if (keepWhite) return runPrecisionPersonCutout(rawCv, true, strength, rawRef);
+
+  const H = window._faydaLabHelpers;
+  const cvIn = H.stripFrameBorders(rawCv);
+  const ref = rawRef || window._rawPortraitImg || portraitImg;
+
+  if (navigator.onLine) {
+    const mcRes = await runMediaPipeMultiClassCutoutAsync(cvIn, strength, ref);
+    if (mcRes) return mcRes;
+  }
+
   try {
     const seg = await getMediaPipeSelfieSegmenter();
-    if (!seg) return runPrecisionPersonCutout(srcCanvas, false);
-
-    const w = srcCanvas.width, h = srcCanvas.height;
-
-    // Multi-pass Sensei-style subject segmentation:
-    // Pass 1: primary portrait mask; Pass 2: mirrored/zoomed shoulder & garment pass
+    if (!seg) return runPrecisionPersonCutout(cvIn, false, strength, ref);
+    const w = cvIn.width, h = cvIn.height, nPx = w * h;
     const runSegPass = (canvasInput) => new Promise((resolve) => {
       let settled = false;
-      const guard = setTimeout(() => {
-        if (!settled) { settled = true; resolve(null); }
-      }, 6500);
+      const guard = setTimeout(() => { if (!settled) { settled = true; resolve(null); } }, 6500);
       seg.onResults((results) => {
         if (settled) return;
-        settled = true;
-        clearTimeout(guard);
+        settled = true; clearTimeout(guard);
         resolve(results && results.segmentationMask ? results.segmentationMask : null);
       });
       try {
-        seg.send({ image: canvasInput }).catch(() => {
-          if (!settled) { settled = true; clearTimeout(guard); resolve(null); }
-        });
+        seg.send({ image: canvasInput }).catch(() => { if (!settled) { settled = true; clearTimeout(guard); resolve(null); } });
       } catch (_) {
         if (!settled) { settled = true; clearTimeout(guard); resolve(null); }
       }
     });
 
-    const mask1 = await runSegPass(srcCanvas);
-    if (!mask1) return runPrecisionPersonCutout(srcCanvas, false);
+    const mask1 = await runSegPass(cvIn);
+    if (!mask1) return runPrecisionPersonCutout(cvIn, false, strength, ref);
 
-    // Mirrored pass for symmetric hair/hijab/shoulder edge consensus
     const flipCv = document.createElement("canvas");
-    flipCv.width = w;
-    flipCv.height = h;
+    flipCv.width = w; flipCv.height = h;
     const fCtx = flipCv.getContext("2d");
-    fCtx.translate(w, 0);
-    fCtx.scale(-1, 1);
-    fCtx.drawImage(srcCanvas, 0, 0, w, h);
+    fCtx.translate(w, 0); fCtx.scale(-1, 1);
+    fCtx.drawImage(cvIn, 0, 0, w, h);
     const mask2 = await runSegPass(flipCv);
 
     const mCv = document.createElement("canvas");
-    mCv.width = w;
-    mCv.height = h;
+    mCv.width = w; mCv.height = h;
     const mCtx = mCv.getContext("2d");
     applyHighQualitySmoothing(mCtx);
     mCtx.drawImage(mask1, 0, 0, w, h);
@@ -2743,441 +3541,185 @@ async function runAiPersonCutoutAsync(srcCanvas, keepWhite) {
     let d2 = null;
     if (mask2) {
       const mCv2 = document.createElement("canvas");
-      mCv2.width = w;
-      mCv2.height = h;
+      mCv2.width = w; mCv2.height = h;
       const mCtx2 = mCv2.getContext("2d");
       applyHighQualitySmoothing(mCtx2);
-      mCtx2.translate(w, 0);
-      mCtx2.scale(-1, 1);
+      mCtx2.translate(w, 0); mCtx2.scale(-1, 1);
       mCtx2.drawImage(mask2, 0, 0, w, h);
       d2 = mCtx2.getImageData(0, 0, w, h).data;
     }
 
-    const outCv = document.createElement("canvas");
-    outCv.width = w;
-    outCv.height = h;
-    const oCtx = outCv.getContext("2d");
-    applyHighQualitySmoothing(oCtx);
-    oCtx.drawImage(srcCanvas, 0, 0, w, h);
-    const outImg = oCtx.getImageData(0, 0, w, h);
-    const od = outImg.data;
-    const nPx = w * h;
-
-    // Fused AI probability map (mProb)
     const mProb = new Float32Array(nPx);
     for (let i = 0; i < nPx; i++) {
       const p1 = d1[i * 4] / 255;
       const p2 = d2 ? (d2[i * 4] / 255) : p1;
-      mProb[i] = p1 * 0.65 + p2 * 0.35;
+      mProb[i] = p1 * 0.62 + p2 * 0.38;
     }
-
-    // Sample border/corner backdrop color (supports white, beige, grey, or tinted ID backdrops)
-    const bRs = [], bGs = [], bBs = [];
-    for (let x = 0; x < w; x += 2) {
-      for (const y of [0, 1, 2, h - 2, h - 1]) {
-        const p = (y * w + x) * 4;
-        bRs.push(od[p]); bGs.push(od[p + 1]); bBs.push(od[p + 2]);
-      }
-    }
-    bRs.sort((a, b) => a - b); bGs.sort((a, b) => a - b); bBs.sort((a, b) => a - b);
-    const bMid = bRs.length >> 1;
-    const borderR = bRs.length ? bRs[bMid] : 240;
-    const borderG = bGs.length ? bGs[bMid] : 240;
-    const borderB = bBs.length ? bBs[bMid] : 240;
-
-    // GrabCut-style foreground/background color histograms (RGB) inside vs outside core AI mask
-    const fgHist = new Float32Array(4096);
-    const bgHist = new Float32Array(4096);
-    let fgCount = 1, bgCount = 1;
-    const rgbBin = (r, g, b) => ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
-
-    for (let i = 0; i < nPx; i++) {
-      const p = i * 4;
-      const bin = rgbBin(od[p], od[p + 1], od[p + 2]);
-      if (mProb[i] >= 0.72) { fgHist[bin] += 1; fgCount += 1; }
-      else if (mProb[i] <= 0.12) { bgHist[bin] += 1; bgCount += 1; }
-    }
-
-    // Compute gradient magnitude (Sobel-like edge energy) for Photoshop-style edge snapping
-    const grad = new Float32Array(nPx);
-    const lumArr = new Float32Array(nPx);
-    for (let i = 0; i < nPx; i++) {
-      const p = i * 4;
-      lumArr[i] = 0.299 * od[p] + 0.587 * od[p + 1] + 0.114 * od[p + 2];
-    }
-    for (let y = 1; y < h - 1; y++) {
-      const row = y * w;
-      for (let x = 1; x < w - 1; x++) {
-        const i = row + x;
-        const gx = lumArr[i + 1] - lumArr[i - 1];
-        const gy = lumArr[i + w] - lumArr[i - w];
-        grad[i] = Math.hypot(gx, gy);
-      }
-    }
-
-    // Combined foreground score (AI matte + GrabCut likelihood + edge awareness)
-    const fgScore = new Float32Array(nPx);
-    const personMask = new Uint8Array(nPx);
-    for (let i = 0; i < nPx; i++) {
-      const p = i * 4;
-      const bin = rgbBin(od[p], od[p + 1], od[p + 2]);
-      const pFg = fgHist[bin] / fgCount;
-      const pBg = bgHist[bin] / bgCount;
-      const gcRatio = (pFg + 1e-4) / (pFg + pBg + 2e-4);
-      const score = mProb[i] * 0.78 + gcRatio * 0.22;
-      fgScore[i] = score;
-      if (score >= 0.42 || mProb[i] >= 0.36) personMask[i] = 1;
-    }
-
-    // Outer-border flood-fill (removes any-color backdrop connected to edges + neck side pockets)
-    const bgFlood = new Uint8Array(nPx);
-    const q = new Int32Array(nPx);
-    let head = 0, tail = 0;
-    const isOuterBg = (idx) => {
-      const x = idx % w, y = (idx / w) | 0;
-      const p = idx * 4;
-      const r = od[p], g = od[p + 1], b = od[p + 2];
-      const lum = lumArr[idx];
-      const sat = Math.max(r, g, b) - Math.min(r, g, b);
-      const prob = mProb[idx];
-
-      // Neck/jaw side-pocket white/neutral removal (preserves lower torso shirts/jackets)
-      // Protect full shirt/shoulders/white t-shirt body below the collar line
-      const inShirtBody = (y >= h * 0.62 && (prob >= 0.30 || fgScore[idx] >= 0.36));
-      if (inShirtBody) return false;
-      // Remove white/neutral background triangles beside the neck & above the collar (red X areas)
-      const inNeckFlank = (y >= h * 0.34 && y <= h * 0.72 && (x < w * 0.38 || x > w * 0.62));
-      if (inNeckFlank && lum > 202 && sat < 28 && prob < 0.66) return true;
-
-      if (personMask[idx] && prob >= 0.52) return false;
-      if (prob >= 0.56) return false;
-      const bin = rgbBin(r, g, b);
-      const borderDist = Math.hypot(r - borderR, g - borderG, b - borderB);
-      const isTintedBackdrop = (borderDist < 34 && prob < 0.68 && !(y >= h * 0.62 && prob >= 0.30));
-      const isBgColor = isTintedBackdrop || ((bgHist[bin] / bgCount) > (fgHist[bin] / fgCount) * 1.45);
-      return (prob < 0.24) || (isBgColor && prob < 0.46 && grad[idx] < 24);
-    };
-
-    for (let x = 0; x < w; x++) {
-      for (const y of [0, 1, 2, h - 2, h - 1]) {
-        const idx = y * w + x;
-        if (!bgFlood[idx] && isOuterBg(idx)) { bgFlood[idx] = 1; q[tail++] = idx; }
-      }
-    }
-    for (let y = 0; y < h; y++) {
-      for (const x of [0, 1, 2, w - 3, w - 2, w - 1]) {
-        const idx = y * w + x;
-        if (!bgFlood[idx] && isOuterBg(idx)) { bgFlood[idx] = 1; q[tail++] = idx; }
-      }
-    }
-    while (head < tail) {
-      const idx = q[head++];
-      const x = idx % w, y = (idx / w) | 0;
-      for (let dy = -1; dy <= 1; dy++) {
-        const ny = y + dy;
-        if (ny < 0 || ny >= h) continue;
-        for (let dx = -1; dx <= 1; dx++) {
-          if (dx === 0 && dy === 0) continue;
-          const nx = x + dx;
-          if (nx < 0 || nx >= w) continue;
-          const nIdx = ny * w + nx;
-          if (!bgFlood[nIdx] && isOuterBg(nIdx)) {
-            bgFlood[nIdx] = 1;
-            q[tail++] = nIdx;
-          }
-        }
-      }
-    }
-
-    // Refine Edge Matte with smooth hair/hijab alpha feathering
-    for (let i = 0; i < nPx; i++) {
-      const prob = mProb[i];
-      const x = i % w, y = (i / w) | 0;
-      const p = i * 4;
-      const r = od[p], g = od[p + 1], b = od[p + 2];
-      const lum = lumArr[i];
-      const sat = Math.max(r, g, b) - Math.min(r, g, b);
-      const inNeckPocket = (y >= h * 0.34 && y <= h * 0.72 && (x < w * 0.38 || x > w * 0.62) && lum > 204 && sat < 26 && prob < 0.62);
-
-      if (bgFlood[i] || inNeckPocket) {
-        od[p + 3] = 0;
-      } else if (personMask[i] && (prob >= 0.45 || (y >= h * 0.62 && fgScore[i] >= 0.36))) {
-        od[p + 3] = 255;
-      } else if (prob < 0.16) {
-        od[p + 3] = 0;
-      } else {
-        const alpha = Math.min(255, Math.round(((fgScore[i] - 0.16) / 0.34) * 255));
-        od[p + 3] = Math.max(0, alpha);
-      }
-    }
-
-    // 1px color-spill & white-fringe defringe along transparent boundaries
-    const fringe = [];
-    for (let y = 1; y < h - 1; y++) {
-      const row = y * w;
-      for (let x = 1; x < w - 1; x++) {
-        const i = row + x;
-        const p = i * 4;
-        if (od[p + 3] < 40) continue;
-        const touchesBg = (od[(i - 1) * 4 + 3] === 0 || od[(i + 1) * 4 + 3] === 0 || od[(i - w) * 4 + 3] === 0 || od[(i + w) * 4 + 3] === 0);
-        if (!touchesBg) continue;
-        const lum = lumArr[i];
-        const sat = Math.max(od[p], od[p + 1], od[p + 2]) - Math.min(od[p], od[p + 1], od[p + 2]);
-        if (y < h * 0.68 && lum > 205 && sat < 25) fringe.push(i);
-      }
-    }
-    for (let k = 0; k < fringe.length; k++) od[fringe[k] * 4 + 3] = 0;
-
-    // Tight crop to the detected subject bounding box (2% margin)
-    let minX = w, minY = h, maxX = 0, maxY = 0;
-    for (let i = 0; i < nPx; i++) {
-      if (od[i * 4 + 3] > 32) {
-        const x = i % w, y = (i / w) | 0;
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
-    oCtx.putImageData(outImg, 0, 0);
-
-    if (maxX > minX && maxY > minY) {
-      const padX = Math.max(2, Math.round((maxX - minX) * 0.02));
-      const padTop = Math.max(4, Math.round((maxY - minY) * 0.06));
-      const padY = Math.max(2, Math.round((maxY - minY) * 0.02));
-      const sx = Math.max(0, minX - padX);
-      const sy = Math.max(0, minY - padTop);
-      const sw = Math.min(w - sx, (maxX - minX) + padX * 2);
-      const sh = Math.min(h - sy, (maxY - minY) + padY * 2);
-      const cropCv = document.createElement("canvas");
-      cropCv.width = sw;
-      cropCv.height = sh;
-      cropCv.getContext("2d").drawImage(outCv, sx, sy, sw, sh, 0, 0, sw, sh);
-      return cropCv;
-    }
-    return outCv;
+    return H.refineMaskWithLab(cvIn, mProb, strength, "MediaPipe+CIELAB", ref);
   } catch (_) {
-    return runPrecisionPersonCutout(srcCanvas, false);
+    return runPrecisionPersonCutout(cvIn, false, strength, ref);
   }
 }
 window.runAiPersonCutoutAsync = runAiPersonCutoutAsync;
 
-function runPrecisionPersonCutout(srcCanvas, keepWhite) {
-  if (!srcCanvas || !srcCanvas.width || !srcCanvas.height) return srcCanvas;
-  const w = srcCanvas.width, h = srcCanvas.height;
+function runPrecisionPersonCutout(srcCanvas, keepWhite, strengthOverride, rawRef) {
+  const rawCv = ensurePortraitCanvas(srcCanvas);
+  if (!rawCv || !rawCv.width || !rawCv.height) return srcCanvas;
+  const H = window._faydaLabHelpers;
+  const cvIn = keepWhite ? rawCv : H.stripFrameBorders(rawCv);
+  const origW = cvIn.width, origH = cvIn.height;
   const outCv = document.createElement("canvas");
-  outCv.width = w;
-  outCv.height = h;
-  const ctx = outCv.getContext("2d");
-  applyHighQualitySmoothing(ctx);
-  ctx.drawImage(srcCanvas, 0, 0, w, h);
+  outCv.width = origW;
+  outCv.height = origH;
+  const outCtx = outCv.getContext("2d");
+  applyHighQualitySmoothing(outCtx);
+  outCtx.drawImage(cvIn, 0, 0, origW, origH);
 
-  if (keepWhite) return outCv;
+  if (keepWhite) {
+    window._faydaLastCutoutInfo = { engine: "Original (White)", removedPct: 0 };
+    return outCv;
+  }
 
-  const img = ctx.getImageData(0, 0, w, h);
-  const d = img.data;
+  const strength = (typeof strengthOverride === "number" && Number.isFinite(strengthOverride))
+    ? strengthOverride
+    : ((typeof window._bgCleanStrength === "number" && Number.isFinite(window._bgCleanStrength)) ? window._bgCleanStrength : 1.0);
+
+  const maxDim = Math.max(origW, origH);
+  const scale = maxDim > 420 ? (380 / maxDim) : 1.0;
+  const w = Math.max(16, Math.round(origW * scale));
+  const h = Math.max(16, Math.round(origH * scale));
+
+  const workCv = document.createElement("canvas");
+  workCv.width = w; workCv.height = h;
+  const wCtx = workCv.getContext("2d");
+  applyHighQualitySmoothing(wCtx);
+  wCtx.drawImage(cvIn, 0, 0, w, h);
+  const workImg = wCtx.getImageData(0, 0, w, h);
+  const wd = workImg.data;
   const nPx = w * h;
 
-  // 1. Sample a color model of the PERSON first (face/skin + head/hair + central torso/shirt),
-  //    rather than assuming any specific background color (works on white, dark, blue, gray, yellow, coffee, etc.).
-  const fgSkin = [], fgHair = [], fgTorso = [];
-  for (let y = Math.round(h * 0.18); y < Math.round(h * 0.88); y += 2) {
-    const row = y * w;
-    for (let x = Math.round(w * 0.24); x < Math.round(w * 0.76); x += 2) {
-      const p = (row + x) * 4;
-      const r = d[p], g = d[p + 1], b = d[p + 2];
-      if (y >= h * 0.26 && y <= h * 0.56 && x >= w * 0.34 && x <= w * 0.66) {
-        fgSkin.push([r, g, b]);
-      } else if (y >= h * 0.10 && y <= h * 0.30 && x >= w * 0.34 && x <= w * 0.66) {
-        fgHair.push([r, g, b]);
-      } else if (y >= h * 0.64 && y <= h * 0.92 && x >= w * 0.22 && x <= w * 0.78) {
-        fgTorso.push([r, g, b]);
-      }
-    }
+  const lab = H.rgbBufferToLab(wd, w, h);
+  const Ls = H.blur3x3(lab.L, w, h);
+  const As = H.blur3x3(lab.A, w, h);
+  const Bs = H.blur3x3(lab.B, w, h);
+  const grad = H.computeSobelLabGrad(Ls, As, Bs, w, h);
+  const wall = H.buildWallPlaneModel(Ls, As, Bs, w, h);
+
+  const sigLw = wall.sigL * 2.15;
+  const sigC = Math.max(2.6, wall.chromaSpread * 1.45);
+  const dLPlane = new Float32Array(nPx);
+  const dCPlane = new Float32Array(nPx);
+  const wallScore = new Float32Array(nPx);
+  for (let i = 0; i < nPx; i++) {
+    const dL = Math.abs(Ls[i] - wall.expL[i]);
+    const dC = Math.hypot(As[i] - wall.expA[i], Bs[i] - wall.expB[i]);
+    dLPlane[i] = dL;
+    dCPlane[i] = dC;
+    wallScore[i] = Math.sqrt((dL / sigLw) ** 2 + (dC / sigC) ** 2);
   }
 
-  // 2. Sample outer perimeter pixels strictly to represent whatever backdrop exists (white/blue/gray/yellow/coffee/dark)
-  const bgSamples = [];
-  const sampleEdge = (x, y) => {
-    const p = (y * w + x) * 4;
-    bgSamples.push([d[p], d[p + 1], d[p + 2]]);
-  };
-  for (let x = 0; x < w; x += 2) {
-    sampleEdge(x, 0);
-    sampleEdge(x, Math.min(h - 1, 2));
-  }
-  for (let y = 0; y < Math.round(h * 0.58); y += 2) {
-    sampleEdge(0, y);
-    sampleEdge(Math.min(w - 1, 2), y);
-    sampleEdge(Math.max(0, w - 3), y);
-    sampleEdge(w - 1, y);
-  }
+  const wallThr = 1.68 * strength;
+  const chromaHard = 6.1 * strength;
+  const lumaHard = 34.0 * strength;
+  const stepThr = 5.8 * strength;
+  const gradBar = 8.8 * strength;
 
-  const avgRgb = (arr, fallback) => {
-    if (!arr.length) return fallback;
-    let sr = 0, sg = 0, sb = 0;
-    for (let i = 0; i < arr.length; i++) {
-      sr += arr[i][0]; sg += arr[i][1]; sb += arr[i][2];
-    }
-    const n = arr.length;
-    return [sr / n, sg / n, sb / n];
-  };
-
-  const bgRgb = avgRgb(bgSamples, [240, 240, 240]);
-  const skinRgb = avgRgb(fgSkin, [160, 110, 80]);
-  const colorDist = (r, g, b, c) => Math.hypot(r - c[0], g - c[1], b - c[2]);
-
-  // 3. Build an anatomical person-prior ellipse (head + neck + shoulders/torso)
-  const inPersonPrior = (x, y) => {
-    const nx = x / w, ny = y / h;
-    // Head ellipse
-    const hx = (nx - 0.50) / 0.27;
-    const hy = (ny - 0.34) / 0.26;
-    if (hx * hx + hy * hy <= 1.0) return true;
-    // Neck bridge
-    if (ny >= 0.50 && ny <= 0.68 && nx >= 0.36 && nx <= 0.64) return true;
-    // Shoulders & torso (preserves white t-shirts, patterned shirts, jackets)
-    if (ny >= 0.62 && ny <= 1.0) {
-      const halfSpan = Math.min(0.49, 0.26 + (ny - 0.62) * 0.72);
-      if (Math.abs(nx - 0.50) <= halfSpan) return true;
-    }
-    return false;
-  };
-
-  // 4. Foreground/Background RGB histogram likelihood (16^3 bins) — completely offline & fast
-  const fgHist = new Float32Array(4096);
-  const bgHist = new Float32Array(4096);
-  let fgCount = 1, bgCount = 1;
-  const rgbBin = (r, g, b) => ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
-
-  for (let i = 0; i < bgSamples.length; i++) {
-    const s = bgSamples[i];
-    bgHist[rgbBin(s[0], s[1], s[2])] += 2;
-    bgCount += 2;
-  }
-  for (let i = 0; i < fgSkin.length; i++) {
-    const s = fgSkin[i];
-    fgHist[rgbBin(s[0], s[1], s[2])] += 1.5;
-    fgCount += 1.5;
-  }
-  for (let i = 0; i < fgHair.length; i++) {
-    const s = fgHair[i];
-    fgHist[rgbBin(s[0], s[1], s[2])] += 1.2;
-    fgCount += 1.2;
-  }
-  for (let i = 0; i < fgTorso.length; i++) {
-    const s = fgTorso[i];
-    fgHist[rgbBin(s[0], s[1], s[2])] += 1.0;
-    fgCount += 1.0;
-  }
-
-  // 5. Flood-fill from outer border to strip ANY background color connected to edges
-  const isBgLike = (idx) => {
-    const x = idx % w, y = (idx / w) | 0;
-    const p = idx * 4;
-    const r = d[p], g = d[p + 1], b = d[p + 2];
-    const distBg = colorDist(r, g, b, bgRgb);
-    const distSkin = colorDist(r, g, b, skinRgb);
-    const bin = rgbBin(r, g, b);
-    const fgP = fgHist[bin] / fgCount;
-    const bgP = bgHist[bin] / bgCount;
-
-    // Never flood into the core face/head or lower shirt interior
-    if (y >= h * 0.24 && y <= h * 0.56 && x >= w * 0.34 && x <= w * 0.66) return false;
-    if (y >= h * 0.68 && x >= w * 0.20 && x <= w * 0.80 && distBg > 20) return false;
-
-    // Neck/collar side pockets: remove backdrop triangles beside the neck
-    const inNeckFlank = (y >= h * 0.34 && y <= h * 0.72 && (x < w * 0.38 || x > w * 0.62));
-    if (inNeckFlank && distBg < 36) return true;
-
-    if (distBg < 28 && !inPersonPrior(x, y)) return true;
-    if (bgP > fgP * 1.4 && distBg < 42 && distSkin > 34) return true;
-    return !inPersonPrior(x, y) && distBg < 48;
-  };
-
-  const bgFlood = new Uint8Array(nPx);
+  const bgMask = new Uint8Array(nPx);
   const q = new Int32Array(nPx);
   let head = 0, tail = 0;
 
+  const canSeed = (x, y) => {
+    if (y >= h * 0.74 && x >= w * 0.14 && x <= w * 0.86) return false;
+    const i = y * w + x;
+    return wallScore[i] < wallThr * 1.25 && dCPlane[i] < chromaHard * 1.15;
+  };
   for (let x = 0; x < w; x++) {
-    for (const y of [0, 1]) {
+    for (let y = 0; y < Math.min(3, h); y++) {
       const idx = y * w + x;
-      if (!bgFlood[idx] && isBgLike(idx)) { bgFlood[idx] = 1; q[tail++] = idx; }
+      if (!bgMask[idx] && canSeed(x, y)) { bgMask[idx] = 1; q[tail++] = idx; }
     }
   }
-  for (let y = 0; y < Math.round(h * 0.78); y++) {
-    for (const x of [0, 1, w - 2, w - 1]) {
+  const sideEnd = Math.floor(h * 0.88);
+  for (let y = 0; y < sideEnd; y++) {
+    for (const x of [0, 1, 2, w - 3, w - 2, w - 1]) {
+      if (x < 0 || x >= w) continue;
       const idx = y * w + x;
-      if (!bgFlood[idx] && isBgLike(idx)) { bgFlood[idx] = 1; q[tail++] = idx; }
+      if (!bgMask[idx] && canSeed(x, y)) { bgMask[idx] = 1; q[tail++] = idx; }
     }
   }
+
+  const faceY0 = h * 0.34, faceY1 = h * 0.58, faceX0 = w * 0.36, faceX1 = w * 0.64;
+  const tryStep = (nx, ny, pl, pa, pb) => {
+    if (nx < 0 || nx >= w || ny < 0 || ny >= h) return;
+    const ni = ny * w + nx;
+    if (bgMask[ni]) return;
+    if (ny >= faceY0 && ny <= faceY1 && nx >= faceX0 && nx <= faceX1) return;
+    if (dCPlane[ni] > chromaHard || dLPlane[ni] > lumaHard) return;
+    const dStepL = Math.abs(Ls[ni] - pl) * 0.40;
+    const dStepC = Math.hypot(As[ni] - pa, Bs[ni] - pb) * 1.85;
+    const dStep = Math.sqrt(dStepL * dStepL + dStepC * dStepC);
+    if (wallScore[ni] < wallThr && dStep < stepThr && grad[ni] < gradBar) {
+      bgMask[ni] = 1;
+      q[tail++] = ni;
+    }
+  };
 
   while (head < tail) {
     const idx = q[head++];
     const x = idx % w, y = (idx / w) | 0;
-    for (let dy = -1; dy <= 1; dy++) {
-      const ny = y + dy;
-      if (ny < 0 || ny >= h) continue;
-      for (let dx = -1; dx <= 1; dx++) {
-        if (dx === 0 && dy === 0) continue;
-        const nx = x + dx;
-        if (nx < 0 || nx >= w) continue;
-        const nIdx = ny * w + nx;
-        if (!bgFlood[nIdx] && isBgLike(nIdx)) {
-          bgFlood[nIdx] = 1;
-          q[tail++] = nIdx;
+    const pl = Ls[idx], pa = As[idx], pb = Bs[idx];
+    tryStep(x - 1, y, pl, pa, pb);
+    tryStep(x + 1, y, pl, pa, pb);
+    tryStep(x, y - 1, pl, pa, pb);
+    tryStep(x, y + 1, pl, pa, pb);
+  }
+
+  if (wall.isSmoothWall) {
+    for (let y = Math.floor(h * 0.20); y < Math.floor(h * 0.80); y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        if (x >= w * 0.32 && x <= w * 0.68) continue;
+        const i = row + x;
+        if (bgMask[i]) continue;
+        if (wallScore[i] < wallThr * 0.76 && dCPlane[i] < chromaHard * 0.68 && grad[i] < gradBar * 0.80) {
+          bgMask[i] = 1;
         }
       }
     }
   }
 
-  for (let i = 0; i < nPx; i++) {
-    if (bgFlood[i]) d[i * 4 + 3] = 0;
+  const fgMask = new Uint8Array(nPx);
+  for (let i = 0; i < nPx; i++) fgMask[i] = bgMask[i] ? 0 : 1;
+  H.keepPrimaryAndFillHoles(fgMask, w, h);
+  if (wall.isSmoothWall) H.pruneWallRimPixels(fgMask, wallScore, dCPlane, w, h, wallThr, chromaHard);
+  H.decontaminateAndFeather(wd, fgMask, w, h);
+  wCtx.putImageData(workImg, 0, 0);
+
+  if (scale < 0.999) {
+    const maskCv = document.createElement("canvas");
+    maskCv.width = origW; maskCv.height = origH;
+    const mCtx = maskCv.getContext("2d");
+    applyHighQualitySmoothing(mCtx);
+    mCtx.drawImage(workCv, 0, 0, origW, origH);
+    outCtx.globalCompositeOperation = "destination-in";
+    outCtx.drawImage(maskCv, 0, 0, origW, origH);
+    outCtx.globalCompositeOperation = "source-over";
+    const fullImg = outCtx.getImageData(0, 0, origW, origH);
+    const fd = fullImg.data;
+    const nFull = origW * origH;
+    const fullFg = new Uint8Array(nFull);
+    for (let i = 0; i < nFull; i++) fullFg[i] = fd[i * 4 + 3] > 32 ? 1 : 0;
+    H.decontaminateAndFeather(fd, fullFg, origW, origH);
+    outCtx.putImageData(fullImg, 0, 0);
+  } else {
+    outCtx.clearRect(0, 0, origW, origH);
+    outCtx.drawImage(workCv, 0, 0);
   }
 
-  // 6. Soft 1px alpha feather on outer boundary pixels to avoid jagged cutouts
-  for (let y = 1; y < h - 1; y++) {
-    const row = y * w;
-    for (let x = 1; x < w - 1; x++) {
-      const i = row + x;
-      const p = i * 4;
-      if (d[p + 3] === 0) continue;
-      const touchesBg = (d[(i - 1) * 4 + 3] === 0 || d[(i + 1) * 4 + 3] === 0 || d[(i - w) * 4 + 3] === 0 || d[(i + w) * 4 + 3] === 0);
-      if (touchesBg && y < h * 0.72) {
-        d[p + 3] = Math.round(d[p + 3] * 0.72);
-      }
-    }
-  }
-
-  ctx.putImageData(img, 0, 0);
-
-  // Tight crop to the detected person bounding box with headroom preserved
-  let minX = w, minY = h, maxX = 0, maxY = 0;
-  for (let i = 0; i < nPx; i++) {
-    if (d[i * 4 + 3] > 28) {
-      const x = i % w, y = (i / w) | 0;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    }
-  }
-
-  if (maxX > minX && maxY > minY) {
-    const padX = Math.max(2, Math.round((maxX - minX) * 0.03));
-    const padTop = Math.max(4, Math.round((maxY - minY) * 0.06));
-    const padBot = Math.max(2, Math.round((maxY - minY) * 0.02));
-    const sx = Math.max(0, minX - padX);
-    const sy = Math.max(0, minY - padTop);
-    const sw = Math.min(w - sx, (maxX - minX) + padX * 2);
-    const sh = Math.min(h - sy, (maxY - minY) + padTop + padBot);
-    const cropCv = document.createElement("canvas");
-    cropCv.width = sw;
-    cropCv.height = sh;
-    cropCv.getContext("2d").drawImage(outCv, sx, sy, sw, sh, 0, 0, sw, sh);
-    return cropCv;
-  }
-  return outCv;
+  H.saveUncropped(rawRef || window._rawPortraitImg || portraitImg, outCv);
+  const pct = H.computeRemovedPct(outCv);
+  window._faydaLastCutoutInfo = { engine: "CIELAB (Offline)", removedPct: pct };
+  return H.cropAlphaCanvas(outCv, 28);
 }
 window.runPrecisionPersonCutout = runPrecisionPersonCutout;
 
@@ -3345,9 +3887,34 @@ async function render(rawF, bw) {
     cf.restore();
   }
 
-  /* Main Portrait (left) & Small Ghost Portrait (bottom-right) */
-  drawPortrait(cf, portraitImg, sx(68), sy(168), sx(312), sy(396), bw, keepWhite);
-  drawPortrait(cf, portraitImg, sx(824), sy(460), sx(94), sy(114), bw, keepWhite);
+  /* Main Portrait (left) & Small Ghost Portrait (bottom-right) — Cached Universal AI + CIELAB Cutout */
+  const rawForCutout = window._rawPortraitImg || portraitImg;
+  let activePortrait = portraitImg;
+  if (rawForCutout) {
+    const curStrength = (typeof window._bgCleanStrength === "number" && Number.isFinite(window._bgCleanStrength)) ? window._bgCleanStrength : 1.0;
+    const curEngine = String(window._bgAiEngine || "auto").toLowerCase();
+    const manual = window._faydaManualCutout;
+    const cache = window._faydaCutoutCache;
+    if (!keepWhite && manual && manual.src === rawForCutout && manual.canvas) {
+      activePortrait = manual.canvas;
+    } else if (cache && cache.src === rawForCutout && cache.strength === curStrength && cache.engine === curEngine && cache.keepWhite === keepWhite && cache.canvas) {
+      activePortrait = cache.canvas;
+    } else {
+      const srcCv = ensurePortraitCanvas(rawForCutout);
+      let cutCv = srcCv;
+      if (srcCv) {
+        if (!keepWhite && typeof window.runCanvaGradeCutoutAsync === "function") {
+          cutCv = await window.runCanvaGradeCutoutAsync(srcCv, false, curStrength);
+        } else {
+          cutCv = runPrecisionPersonCutout(srcCv, keepWhite, curStrength);
+        }
+      }
+      activePortrait = cutCv || srcCv;
+      window._faydaCutoutCache = { src: rawForCutout, strength: curStrength, engine: curEngine, keepWhite: keepWhite, canvas: activePortrait };
+    }
+  }
+  drawPortrait(cf, activePortrait, sx(68), sy(168), sx(312), sy(396), bw, keepWhite, true);
+  drawPortrait(cf, activePortrait, sx(824), sy(460), sx(94), sy(114), bw, keepWhite, true);
 
   /* Metallic gold "ፋይዳ" wordmark */
   drawFaydaWordmark(cf, sx(791), sy(382), sx(156), sy(62), false);
@@ -3727,11 +4294,12 @@ window.captureFullRenderSnapshot = function(fieldsOverride = null, bwOverride = 
   let pUrl = "";
   let qUrl = "";
   try {
-    if (portraitImg) {
+    const _snapPort = window._rawPortraitImg || portraitImg;
+    if (_snapPort) {
       const pc = document.createElement("canvas");
-      pc.width = portraitImg.naturalWidth || portraitImg.width || 312;
-      pc.height = portraitImg.naturalHeight || portraitImg.height || 396;
-      const _pSrc = (typeof window.faydaSanitizePortraitCanvas === "function") ? window.faydaSanitizePortraitCanvas(portraitImg) : portraitImg; pc.getContext("2d").drawImage(_pSrc, 0, 0, pc.width, pc.height);
+      pc.width = _snapPort.naturalWidth || _snapPort.width || 312;
+      pc.height = _snapPort.naturalHeight || _snapPort.height || 396;
+      const _pSrc = (typeof window.faydaSanitizePortraitCanvas === "function") ? window.faydaSanitizePortraitCanvas(_snapPort) : _snapPort; pc.getContext("2d").drawImage(_pSrc, 0, 0, pc.width, pc.height);
       pUrl = pc.toDataURL("image/png");
     }
   } catch (_) {}
@@ -3762,6 +4330,10 @@ window.renderSnapshotToDataUrl = async function(snap, targetTpl = null) {
   if (!snap || !snap.fields) return "";
   const prevTpl = window.TPL;
   const prevPortrait = portraitImg;
+  const prevRawPortrait = window._rawPortraitImg;
+  const prevCutoutCache = window._faydaCutoutCache;
+  const prevManualCut = window._faydaManualCutout;
+  const prevUncropCut = window._faydaLastCutoutUncropped;
   const prevQr = qrImg;
   const prevMapped = window._lastMappedFaydaFields;
   const prevGoodPdf = window._lastGoodPdfFields;
@@ -3771,7 +4343,7 @@ window.renderSnapshotToDataUrl = async function(snap, targetTpl = null) {
 
   try {
     if (targetTpl && typeof targetTpl === "object") window.TPL = targetTpl;
-    if (snap.portraitUrl) portraitImg = await loadDataImg(snap.portraitUrl);
+    if (snap.portraitUrl) { portraitImg = await loadDataImg(snap.portraitUrl); window._rawPortraitImg = portraitImg; window._faydaCutoutCache = null; }
     if (snap.qrUrl) qrImg = await loadDataImg(snap.qrUrl);
     window._lastMappedFaydaFields = { ...snap.fields };
     window._lastGoodPdfFields = { ...snap.fields };
@@ -3791,6 +4363,10 @@ window.renderSnapshotToDataUrl = async function(snap, targetTpl = null) {
   } finally {
     window.TPL = prevTpl;
     portraitImg = prevPortrait;
+    window._rawPortraitImg = prevRawPortrait;
+    window._faydaCutoutCache = prevCutoutCache;
+    window._faydaManualCutout = prevManualCut;
+    window._faydaLastCutoutUncropped = prevUncropCut;
     qrImg = prevQr;
     window._lastMappedFaydaFields = prevMapped;
     window._lastGoodPdfFields = prevGoodPdf;
@@ -3818,6 +4394,83 @@ window.renderSnapshotToDataUrl = async function(snap, targetTpl = null) {
       }
     } catch (_) {}
   });
+
+  const bgLevels = [
+    { label: "Auto", val: 1.0 },
+    { label: "Strong", val: 1.3 },
+    { label: "Max", val: 1.6 },
+    { label: "Gentle", val: 0.8 }
+  ];
+  document.addEventListener("click", async function (ev) {
+    const btn = ev.target && ev.target.closest ? ev.target.closest("#cycle-bg-strength") : null;
+    if (!btn) return;
+    ev.preventDefault();
+    const curVal = (typeof window._bgCleanStrength === "number" && Number.isFinite(window._bgCleanStrength)) ? window._bgCleanStrength : 1.0;
+    let idx = bgLevels.findIndex(x => Math.abs(x.val - curVal) < 0.05);
+    idx = (idx + 1) % bgLevels.length;
+    const next = bgLevels[idx];
+    window._bgCleanStrength = next.val;
+    window._faydaManualCutout = null;
+    window._faydaCutoutCache = null;
+    btn.textContent = "✦ Cutout: " + next.label;
+    try {
+      const data = window._lastRenderData || (typeof get === "function" ? get() : {});
+      if (typeof render === "function") await render(data, Boolean(window._bwProfile));
+      if (typeof toast === "function") {
+        const info = window._faydaLastCutoutInfo || {};
+        toast("Strength: " + next.label + " (" + next.val.toFixed(1) + "×) • " + (info.engine || "Done") + " (" + (info.removedPct || 0) + "% removed)", "ok");
+      }
+    } catch (_) {}
+  });
+
+  const aiEngines = [
+    { key: "auto", label: "Auto" },
+    { key: "modnet", label: "MODNet" },
+    { key: "rmbg14", label: "RMBG-1.4" },
+    { key: "imgly", label: "ONNX" },
+    { key: "cielab", label: "Offline" }
+  ];
+  document.addEventListener("click", async function (ev) {
+    const btn = ev.target && ev.target.closest ? ev.target.closest("#cycle-bg-engine") : null;
+    if (!btn) return;
+    ev.preventDefault();
+    const cur = String(window._bgAiEngine || "auto").toLowerCase();
+    let idx = aiEngines.findIndex(x => x.key === cur);
+    idx = (idx + 1) % aiEngines.length;
+    const next = aiEngines[idx];
+    window._bgAiEngine = next.key;
+    try { localStorage.setItem("fayda_bg_engine", next.key); } catch (_) {}
+    window._faydaManualCutout = null;
+    window._faydaCutoutCache = null;
+    btn.textContent = "✦ AI: " + next.label;
+    try {
+      const data = window._lastRenderData || (typeof get === "function" ? get() : {});
+      if (typeof render === "function") await render(data, Boolean(window._bwProfile));
+      if (typeof toast === "function") {
+        const info = window._faydaLastCutoutInfo || {};
+        toast("Engine: " + (info.engine || next.label) + " (" + (info.removedPct || 0) + "% background removed)", "ok");
+      }
+    } catch (_) {}
+  });
+
+  document.addEventListener("click", function (ev) {
+    const btn = ev.target && ev.target.closest ? ev.target.closest("#open-clean-photo") : null;
+    if (!btn) return;
+    ev.preventDefault();
+    if (typeof window.openPhotoCleanModal === "function") window.openPhotoCleanModal();
+  });
+
+  try {
+    const syncAiLbl = () => {
+      const b = document.getElementById("cycle-bg-engine");
+      if (!b) return;
+      const cur = String(window._bgAiEngine || "auto").toLowerCase();
+      const found = aiEngines.find(x => x.key === cur);
+      if (found) b.textContent = "✦ AI: " + found.label;
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", syncAiLbl);
+    else syncAiLbl();
+  } catch (_) {}
 })();
 
 /* ---------- Photoshop-Style Click-on-Person Select & Crop Cutout (v318) ---------- */
@@ -3902,7 +4555,7 @@ window.photoshopClickSelectAndCutout = async function(srcCanvas, clickXRatio, cl
 
 /* ---------- v320: Canva/remove.bg-Grade Hybrid Cutout Pipeline ---------- */
 // Set this to your deployed free Hugging Face Space URL (e.g. "https://<user>-fayda-cutout.hf.space/cutout")
-window.FAYDA_CUTOUT_API = window.FAYDA_CUTOUT_API || "";
+window.FAYDA_CUTOUT_API = window.FAYDA_CUTOUT_API || (function(){ try { return localStorage.getItem("fayda_cutout_api") || ""; } catch (_) { return ""; } })();
 
 window.hasExistingTransparency = function(srcCanvas) {
   if (!srcCanvas || !srcCanvas.width || !srcCanvas.height) return false;
@@ -3921,49 +4574,375 @@ window.hasExistingTransparency = function(srcCanvas) {
   } catch (_) { return false; }
 };
 
-window.runCanvaGradeCutoutAsync = async function(srcCanvas, keepWhite) {
-  if (!srcCanvas || !srcCanvas.width || !srcCanvas.height) return srcCanvas;
-  if (keepWhite) return runPrecisionPersonCutout(srcCanvas, true);
+// Optional in-browser ONNX segmentation (@imgly/background-removal@1.7.0)
+window.FAYDA_USE_IMGLY_ONNX = Boolean(window.FAYDA_USE_IMGLY_ONNX);
 
-  // 1. Direct Transparent PNG Bypass: if already cut out in Canva / remove.bg, use it untouched!
-  if (window.hasExistingTransparency(srcCanvas)) return srcCanvas;
+window.runCanvaGradeCutoutAsync = async function(srcCanvas, keepWhite, strengthOverride) {
+  const rawRef = window._rawPortraitImg || portraitImg;
+  const rawCv = ensurePortraitCanvas(srcCanvas);
+  if (!rawCv || !rawCv.width || !rawCv.height) return srcCanvas;
+  const H = window._faydaLabHelpers;
+  const strength = (typeof strengthOverride === "number" && Number.isFinite(strengthOverride))
+    ? strengthOverride
+    : ((typeof window._bgCleanStrength === "number" && Number.isFinite(window._bgCleanStrength)) ? window._bgCleanStrength : 1.0);
+  if (keepWhite) return runPrecisionPersonCutout(rawCv, true, strength, rawRef);
 
-  // 2. Online Free rembg API (u2net_human_seg on Hugging Face Spaces) when configured
+  if (window.hasExistingTransparency(rawCv)) {
+    H.saveUncropped(rawRef, rawCv);
+    window._faydaLastCutoutInfo = { engine: "Pre-cut PNG", removedPct: H.computeRemovedPct(rawCv) };
+    return rawCv;
+  }
+
+  const cvIn = H.stripFrameBorders(rawCv);
+  const mode = String(window._bgAiEngine || "auto").toLowerCase();
+
+  if (mode === "cielab") {
+    return runPrecisionPersonCutout(cvIn, false, strength, rawRef);
+  }
+
   const apiUrl = (window.FAYDA_CUTOUT_API || "").trim();
   if (apiUrl && navigator.onLine) {
     try {
-      const blob = await new Promise((res) => srcCanvas.toBlob(res, "image/png"));
+      const blob = await new Promise((res) => cvIn.toBlob(res, "image/png"));
       if (blob) {
         const fd = new FormData();
         fd.append("file", blob, "portrait.png");
         const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 9000);
+        const timer = setTimeout(() => ctrl.abort(), 16000);
         const resp = await fetch(apiUrl, { method: "POST", body: fd, signal: ctrl.signal });
         clearTimeout(timer);
-        if (resp.ok) {
+        if (!resp.ok) {
+          console.warn("Fayda cutout API returned HTTP " + resp.status);
+        } else {
           const outBlob = await resp.blob();
           const url = URL.createObjectURL(outBlob);
           const img = await new Promise((resolve, reject) => {
-            const im = new Image();
-            im.onload = () => resolve(im);
-            im.onerror = reject;
-            im.src = url;
+            const im = new Image(); im.onload = () => resolve(im); im.onerror = reject; im.src = url;
           });
           URL.revokeObjectURL(url);
           const outCv = document.createElement("canvas");
-          outCv.width = img.naturalWidth || img.width || srcCanvas.width;
-          outCv.height = img.naturalHeight || img.height || srcCanvas.height;
+          outCv.width = img.naturalWidth || img.width || cvIn.width;
+          outCv.height = img.naturalHeight || img.height || cvIn.height;
           outCv.getContext("2d").drawImage(img, 0, 0, outCv.width, outCv.height);
-          return outCv;
+          H.saveUncropped(rawRef, outCv);
+          window._faydaLastCutoutInfo = { engine: "Cloud rembg API", removedPct: H.computeRemovedPct(outCv) };
+          return H.cropAlphaCanvas(outCv, 28);
         }
       }
-    } catch (_) {}
+    } catch (err) {
+      console.warn("Fayda cutout API fallback:", err && err.message ? err.message : err);
+    }
   }
 
-  // 3. Offline fallback: built-in AI + person-first cutout
-  return runAiPersonCutoutAsync(srcCanvas, false);
+  if (mode === "modnet" && navigator.onLine) {
+    const modRes = await runModnetPortraitCutoutAsync(cvIn, strength, rawRef);
+    if (modRes) return modRes;
+  }
+
+  if (mode === "rmbg14" && navigator.onLine) {
+    const rmbgRes = await runRmbg14CutoutAsync(cvIn, strength, rawRef);
+    if (rmbgRes) return rmbgRes;
+  }
+
+  if ((mode === "imgly" || window.FAYDA_USE_IMGLY_ONNX) && navigator.onLine) {
+    try {
+      if (!window._faydaImglyRemoveBg) {
+        if (typeof toast === "function") toast("Loading ONNX cutout model (first run only)…", "");
+        const mod = await import("https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.7.0/+esm");
+        window._faydaImglyRemoveBg = mod && (mod.removeBackground || mod.default);
+      }
+      if (typeof window._faydaImglyRemoveBg === "function") {
+        const inBlob = await new Promise((res) => cvIn.toBlob(res, "image/png"));
+        if (inBlob) {
+          const outBlob = await window._faydaImglyRemoveBg(inBlob, {
+            model: "isnet_quint8",
+            output: { format: "image/png", type: "foreground" }
+          });
+          if (outBlob) {
+            const url = URL.createObjectURL(outBlob);
+            const img = await new Promise((resolve, reject) => {
+              const im = new Image(); im.onload = () => resolve(im); im.onerror = reject; im.src = url;
+            });
+            URL.revokeObjectURL(url);
+            const outCv = document.createElement("canvas");
+            outCv.width = img.naturalWidth || img.width || cvIn.width;
+            outCv.height = img.naturalHeight || img.height || cvIn.height;
+            outCv.getContext("2d").drawImage(img, 0, 0, outCv.width, outCv.height);
+            H.saveUncropped(rawRef, outCv);
+            window._faydaLastCutoutInfo = { engine: "IMGLY ONNX", removedPct: H.computeRemovedPct(outCv) };
+            return H.cropAlphaCanvas(outCv, 28);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn("IMGLY ONNX fallback:", err && err.message ? err.message : err);
+    }
+  }
+
+  return runAiPersonCutoutAsync(cvIn, false, strength, rawRef);
 };
 
+/* ---------- v414: Pixel-Aligned Clean Photo Studio + Custom Cutout API Setting ---------- */
+window.openPhotoCleanModal = function () {
+  const raw = window._rawPortraitImg || portraitImg;
+  if (!raw) {
+    if (typeof toast === "function") toast("Upload or generate a card photo first", "err");
+    return;
+  }
+  const existing = document.getElementById("fayda-clean-modal");
+  if (existing) existing.remove();
+
+  const H = window._faydaLabHelpers;
+  const rawCvFull = H.stripFrameBorders(ensurePortraitCanvas(raw));
+
+  let curUncropped = null;
+  if (window._faydaManualCutout && window._faydaManualCutout.src === raw && window._faydaManualCutout.uncropped) {
+    curUncropped = window._faydaManualCutout.uncropped;
+  } else if (window._faydaLastCutoutUncropped && window._faydaLastCutoutUncropped.src === raw && window._faydaLastCutoutUncropped.canvas) {
+    curUncropped = window._faydaLastCutoutUncropped.canvas;
+  } else {
+    runPrecisionPersonCutout(rawCvFull, false, window._bgCleanStrength || 1.0, raw);
+    curUncropped = (window._faydaLastCutoutUncropped && window._faydaLastCutoutUncropped.canvas) || rawCvFull;
+  }
+
+  const maxD = 560;
+  const sc = Math.max(rawCvFull.width, rawCvFull.height) > maxD ? (maxD / Math.max(rawCvFull.width, rawCvFull.height)) : 1;
+  const ew = Math.max(120, Math.round(rawCvFull.width * sc));
+  const eh = Math.max(120, Math.round(rawCvFull.height * sc));
+
+  const origEd = document.createElement("canvas");
+  origEd.width = ew; origEd.height = eh;
+  const oCtx = origEd.getContext("2d");
+  applyHighQualitySmoothing(oCtx);
+  oCtx.drawImage(rawCvFull, 0, 0, ew, eh);
+  const origData = oCtx.getImageData(0, 0, ew, eh).data;
+
+  const workEd = document.createElement("canvas");
+  workEd.width = ew; workEd.height = eh;
+  const wCtx = workEd.getContext("2d");
+  applyHighQualitySmoothing(wCtx);
+  wCtx.drawImage(curUncropped, 0, 0, ew, eh);
+
+  const undoStack = [];
+  const pushUndo = () => {
+    try {
+      undoStack.push(wCtx.getImageData(0, 0, ew, eh));
+      if (undoStack.length > 15) undoStack.shift();
+    } catch (_) {}
+  };
+  pushUndo();
+
+  const curApiVal = String(window.FAYDA_CUTOUT_API || "").split('"').join("&quot;");
+  const overlay = document.createElement("div");
+  overlay.id = "fayda-clean-modal";
+  overlay.style.cssText = "position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.72);display:flex;align-items:center;justify-content:center;padding:12px;font-family:'Plus Jakarta Sans',system-ui,sans-serif;";
+  overlay.innerHTML =
+    '<div style="background:#ffffff;color:#0f172a;border-radius:16px;max-width:680px;width:100%;max-height:94vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.35);">' +
+    '  <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:linear-gradient(135deg,#0f3d46,#0f766e);color:#fff;">' +
+    '    <div><b style="font-size:15px;">Clean Photo Studio</b><div style="font-size:11.5px;color:#ccfbf1;">Pixel-aligned Magic Eraser, Erase Brush, and Restore Brush.</div></div>' +
+    '    <button type="button" id="fcm-close" style="background:rgba(255,255,255,.16);border:0;color:#fff;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:18px;line-height:1;">×</button>' +
+    '  </div>' +
+    '  <div style="display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0;align-items:center;">' +
+    '    <button type="button" data-tool="wand" class="fcm-tool" style="padding:6px 10px;border-radius:8px;border:1px solid #0f766e;background:#0f766e;color:#fff;font-size:12px;font-weight:600;cursor:pointer;">Magic Eraser</button>' +
+    '    <button type="button" data-tool="erase" class="fcm-tool" style="padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:12px;font-weight:600;cursor:pointer;">Erase Brush</button>' +
+    '    <button type="button" data-tool="restore" class="fcm-tool" style="padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:12px;font-weight:600;cursor:pointer;">Restore Brush</button>' +
+    '    <label style="font-size:11.5px;color:#334155;display:inline-flex;align-items:center;gap:5px;margin-left:auto;">Size <input id="fcm-size" type="range" min="4" max="56" value="18" style="width:72px;"></label>' +
+    '    <label style="font-size:11.5px;color:#334155;display:inline-flex;align-items:center;gap:5px;">Tol <input id="fcm-tol" type="range" min="6" max="50" value="18" style="width:72px;"></label>' +
+    '  </div>' +
+    '  <div style="display:flex;gap:6px;padding:7px 14px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;align-items:center;flex-wrap:wrap;">' +
+    '    <span style="font-size:11px;font-weight:600;color:#334155;">Optional rembg API URL:</span>' +
+    '    <input id="fcm-api-url" type="url" value="' + curApiVal + '" placeholder="https://your-rembg-host/api/remove" style="flex:1;min-width:180px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:11.5px;background:#fff;color:#0f172a;" />' +
+    '    <button type="button" id="fcm-save-api" style="padding:4px 10px;border-radius:6px;border:1px solid #0f766e;background:#fff;color:#0f766e;font-size:11.5px;font-weight:600;cursor:pointer;">Save API</button>' +
+    '  </div>' +
+    '  <div style="flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;padding:12px;background:#e2e8f0;">' +
+    '    <div style="background-image:linear-gradient(45deg,#cbd5e1 25%,transparent 25%),linear-gradient(-45deg,#cbd5e1 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#cbd5e1 75%),linear-gradient(-45deg,transparent 75%,#cbd5e1 75%);background-size:16px 16px;background-position:0 0,0 8px,8px -8px,-8px 0;background-color:#fff;border:1px solid #94a3b8;border-radius:8px;overflow:hidden;line-height:0;touch-action:none;">' +
+    '      <canvas id="fcm-canvas" width="' + ew + '" height="' + eh + '" style="max-width:100%;max-height:52vh;width:auto;height:auto;cursor:crosshair;touch-action:none;"></canvas>' +
+    '    </div>' +
+    '  </div>' +
+    '  <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;padding:10px 14px;background:#ffffff;border-top:1px solid #e2e8f0;">' +
+    '    <div style="display:flex;gap:8px;">' +
+    '      <button type="button" id="fcm-undo" style="padding:7px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:12px;font-weight:600;cursor:pointer;">Undo</button>' +
+    '      <button type="button" id="fcm-reset" style="padding:7px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:12px;font-weight:600;cursor:pointer;">Reset to Raw</button>' +
+    '    </div>' +
+    '    <div style="display:flex;gap:8px;">' +
+    '      <button type="button" id="fcm-cancel" style="padding:7px 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:12.5px;font-weight:600;cursor:pointer;">Cancel</button>' +
+    '      <button type="button" id="fcm-apply" style="padding:7px 16px;border-radius:8px;border:0;background:#0f766e;color:#fff;font-size:12.5px;font-weight:700;cursor:pointer;">Apply to Card</button>' +
+    '    </div>' +
+    '  </div>' +
+    '</div>';
+  document.body.appendChild(overlay);
+
+  const disp = overlay.querySelector("#fcm-canvas");
+  const dCtx = disp.getContext("2d");
+  dCtx.drawImage(workEd, 0, 0);
+
+  let tool = "wand";
+  let drawing = false;
+  const setTool = (t) => {
+    tool = t;
+    overlay.querySelectorAll(".fcm-tool").forEach(b => {
+      const on = b.dataset.tool === t;
+      b.style.background = on ? "#0f766e" : "#fff";
+      b.style.color = on ? "#fff" : "#0f172a";
+      b.style.borderColor = on ? "#0f766e" : "#cbd5e1";
+    });
+  };
+  overlay.querySelectorAll(".fcm-tool").forEach(b => b.addEventListener("click", () => setTool(b.dataset.tool)));
+
+  overlay.querySelector("#fcm-save-api").addEventListener("click", async () => {
+    const val = (overlay.querySelector("#fcm-api-url").value || "").trim();
+    const lowVal = val.toLowerCase();
+    if (val && !lowVal.startsWith("https://") && !lowVal.startsWith("http://")) {
+      if (typeof toast === "function") toast("API URL must start with http:// or https://", "err");
+      return;
+    }
+    window.FAYDA_CUTOUT_API = val;
+    try {
+      if (val) localStorage.setItem("fayda_cutout_api", val);
+      else localStorage.removeItem("fayda_cutout_api");
+    } catch (_) {}
+    window._faydaManualCutout = null;
+    window._faydaCutoutCache = null;
+    if (!val) {
+      if (typeof toast === "function") toast("Cutout API cleared", "ok");
+      return;
+    }
+    const hasPath = lowVal.includes("/api/remove") || lowVal.includes("/cutout");
+    if (typeof toast === "function") {
+      toast(hasPath ? "Cutout API saved! Re-running cutout…" : "Saved! Note: rembg-backend expects /api/remove at the end of the URL.", "ok");
+    }
+    try {
+      const data = window._lastRenderData || (typeof get === "function" ? get() : {});
+      if (typeof render === "function") await render(data, Boolean(window._bwProfile));
+      const info = window._faydaLastCutoutInfo || {};
+      if (typeof toast === "function") toast("Active engine: " + (info.engine || "Done") + " (" + (info.removedPct || 0) + "% removed)", "ok");
+    } catch (_) {}
+  });
+
+  const ptOf = (ev) => {
+    const r = disp.getBoundingClientRect();
+    const x = Math.max(0, Math.min(ew - 1, Math.round((ev.clientX - r.left) * (ew / r.width))));
+    const y = Math.max(0, Math.min(eh - 1, Math.round((ev.clientY - r.top) * (eh / r.height))));
+    return { x, y };
+  };
+
+  function applyBrush(x, y) {
+    const radius = Number(overlay.querySelector("#fcm-size").value || 18);
+    if (tool === "erase") {
+      wCtx.save();
+      wCtx.globalCompositeOperation = "destination-out";
+      wCtx.beginPath(); wCtx.arc(x, y, radius, 0, Math.PI * 2); wCtx.fill();
+      wCtx.restore();
+    } else if (tool === "restore") {
+      const imgD = wCtx.getImageData(0, 0, ew, eh);
+      const wd = imgD.data;
+      const r2 = radius * radius;
+      const x0 = Math.max(0, x - radius), x1 = Math.min(ew - 1, x + radius);
+      const y0 = Math.max(0, y - radius), y1 = Math.min(eh - 1, y + radius);
+      for (let yy = y0; yy <= y1; yy++) {
+        for (let xx = x0; xx <= x1; xx++) {
+          if ((xx - x) * (xx - x) + (yy - y) * (yy - y) <= r2) {
+            const p = (yy * ew + xx) * 4;
+            wd[p] = origData[p]; wd[p + 1] = origData[p + 1]; wd[p + 2] = origData[p + 2]; wd[p + 3] = 255;
+          }
+        }
+      }
+      wCtx.putImageData(imgD, 0, 0);
+    }
+    dCtx.clearRect(0, 0, ew, eh);
+    dCtx.drawImage(workEd, 0, 0);
+  }
+
+  function applyMagicWand(sx, sy) {
+    const tol = Number(overlay.querySelector("#fcm-tol").value || 18);
+    const imgD = wCtx.getImageData(0, 0, ew, eh);
+    const wd = imgD.data;
+    const sp = (sy * ew + sx) * 4;
+    if (wd[sp + 3] < 10) return;
+    const seedLab = H.rgbPixelToLab(wd[sp], wd[sp + 1], wd[sp + 2]);
+    const visited = new Uint8Array(ew * eh);
+    const q = new Int32Array(ew * eh);
+    let head = 0, tail = 0;
+    const sIdx = sy * ew + sx;
+    visited[sIdx] = 1; q[tail++] = sIdx;
+    while (head < tail) {
+      const idx = q[head++];
+      const p = idx * 4;
+      wd[p + 3] = 0;
+      const x = idx % ew, y = (idx / ew) | 0;
+      const tryN = (nx, ny) => {
+        if (nx < 0 || nx >= ew || ny < 0 || ny >= eh) return;
+        const ni = ny * ew + nx;
+        if (visited[ni]) return;
+        const np = ni * 4;
+        if (wd[np + 3] < 10) { visited[ni] = 1; return; }
+        const nLab = H.rgbPixelToLab(wd[np], wd[np + 1], wd[np + 2]);
+        const dL = nLab[0] - seedLab[0], dA = nLab[1] - seedLab[1], dB = nLab[2] - seedLab[2];
+        const de = Math.sqrt((dL * 0.65) ** 2 + (dA * 1.4) ** 2 + (dB * 1.4) ** 2);
+        if (de <= tol) { visited[ni] = 1; q[tail++] = ni; }
+      };
+      tryN(x - 1, y); tryN(x + 1, y); tryN(x, y - 1); tryN(x, y + 1);
+    }
+    wCtx.putImageData(imgD, 0, 0);
+    dCtx.clearRect(0, 0, ew, eh);
+    dCtx.drawImage(workEd, 0, 0);
+  }
+
+  disp.addEventListener("pointerdown", (ev) => {
+    ev.preventDefault();
+    const { x, y } = ptOf(ev);
+    pushUndo();
+    if (tool === "wand") {
+      applyMagicWand(x, y);
+    } else {
+      drawing = true;
+      disp.setPointerCapture && disp.setPointerCapture(ev.pointerId);
+      applyBrush(x, y);
+    }
+  });
+  disp.addEventListener("pointermove", (ev) => {
+    if (!drawing || tool === "wand") return;
+    ev.preventDefault();
+    const { x, y } = ptOf(ev);
+    applyBrush(x, y);
+  });
+  const endDraw = () => { drawing = false; };
+  disp.addEventListener("pointerup", endDraw);
+  disp.addEventListener("pointercancel", endDraw);
+
+  overlay.querySelector("#fcm-undo").addEventListener("click", () => {
+    if (undoStack.length <= 1) return;
+    undoStack.pop();
+    wCtx.putImageData(undoStack[undoStack.length - 1], 0, 0);
+    dCtx.clearRect(0, 0, ew, eh);
+    dCtx.drawImage(workEd, 0, 0);
+  });
+  overlay.querySelector("#fcm-reset").addEventListener("click", () => {
+    pushUndo();
+    wCtx.clearRect(0, 0, ew, eh);
+    wCtx.drawImage(origEd, 0, 0);
+    dCtx.clearRect(0, 0, ew, eh);
+    dCtx.drawImage(workEd, 0, 0);
+    setTool("wand");
+  });
+  const close = () => overlay.remove();
+  overlay.querySelector("#fcm-close").addEventListener("click", close);
+  overlay.querySelector("#fcm-cancel").addEventListener("click", close);
+  overlay.querySelector("#fcm-apply").addEventListener("click", async () => {
+    const uncroppedSnap = H.cloneCanvas(workEd);
+    const cropped = H.cropAlphaCanvas(workEd, 28);
+    window._faydaManualCutout = { src: raw, canvas: cropped, uncropped: uncroppedSnap };
+    window._faydaLastCutoutUncropped = { src: raw, canvas: uncroppedSnap };
+    window._faydaCutoutCache = { src: raw, strength: window._bgCleanStrength || 1.0, keepWhite: false, engine: "manual", canvas: cropped };
+    window._faydaLastCutoutInfo = { engine: "Manual Studio", removedPct: H.computeRemovedPct(workEd) };
+    close();
+    try {
+      const data = window._lastRenderData || (typeof get === "function" ? get() : {});
+      if (typeof render === "function") await render(data, Boolean(window._bwProfile));
+      if (typeof toast === "function") toast("Cleaned portrait applied ✓", "ok");
+    } catch (_) {}
+  });
+};
 
 /* ---------- v333: isolatePersonSubjectOnly Definition (Fixes Single & Multi Input Template Interchange) ---------- */
 function isolatePersonSubjectOnly(srcCanvas, keepWhite) {
