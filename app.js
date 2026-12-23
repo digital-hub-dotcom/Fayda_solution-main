@@ -800,14 +800,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "432",
+    version: "433",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v432", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v433", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -975,6 +975,7 @@ if ($("#newconv")) {
     window._lastBulkItems = null;
     if ($("#bulk-groups")) $("#bulk-groups").classList.add("hide");
     if ($("#dl-all-sep")) $("#dl-all-sep").classList.add("hide");
+    if ($("#dl-otp-pdf")) $("#dl-otp-pdf").classList.add("hide");
     $("#rs").classList.add("hide");
     $("#up").classList.remove("hide");
     drawSlots();
@@ -4950,17 +4951,17 @@ window.faydaMapResidentJson = function(raw, fallbackFan) {
     || pickByRegex(/(?:phone|mobile|tel|msisdn)/i, v => /(?:\+?251|0)?[79]\d{8}/.test(v.replace(/\D/g, "")))
     || _phoneFallback;
 
-  const regionEn = pick("region_en", "regionEn", "regionEnglish", "region", "state_en", "state")
+  const regionEn = pick("region_en", "regionEn", "regionEnglish", "regionName", "region_name", "regionNameEn", "residenceRegion", "region", "state_en", "state")
     || pickByRegex(/region/i, v => /[A-Za-z]{2,}/.test(v) && !/[\u1200-\u137F]/.test(v));
-  const regionAm = pick("region_am", "regionAm", "regionAmharic", "regionEth", "state_am")
+  const regionAm = pick("region_am", "regionAm", "regionAmharic", "regionNameAm", "region_name_am", "regionEth", "state_am")
     || pickByRegex(/region/i, v => /[\u1200-\u137F]{2,}/.test(v));
-  const zoneEn = pick("zone_en", "zoneEn", "zoneEnglish", "zone", "subcity_en", "subcityEn", "sub_city_en", "subcity", "subCity", "sub_city", "city_en", "city")
-    || pickByRegex(/(?:zone|sub.?city)/i, v => /[A-Za-z]{2,}/.test(v) && !/[\u1200-\u137F]/.test(v));
-  const zoneAm = pick("zone_am", "zoneAm", "zoneAmharic", "subcity_am", "subcityAm", "sub_city_am", "subCityAm")
-    || pickByRegex(/(?:zone|sub.?city)/i, v => /[\u1200-\u137F]{2,}/.test(v));
-  const woredaEn = pick("woreda_en", "woredaEn", "woredaEnglish", "woreda", "kebele_en", "kebeleEn", "kebele", "addressLine", "address_en", "address")
+  const zoneEn = pick("zone_en", "zoneEn", "zoneEnglish", "zoneName", "zone_name", "zoneNameEn", "residenceZone", "zone", "subcity_en", "subcityEn", "sub_city_en", "subcityName", "subcity_name", "subcity", "subCity", "sub_city", "city_en", "city")
+    || pickByRegex(/(?:zone|sub.?city|city)/i, v => /[A-Za-z]{2,}/.test(v) && !/[\u1200-\u137F]/.test(v));
+  const zoneAm = pick("zone_am", "zoneAm", "zoneAmharic", "zoneNameAm", "zone_name_am", "subcity_am", "subcityAm", "sub_city_am", "subCityAm", "subcityNameAm", "city_am")
+    || pickByRegex(/(?:zone|sub.?city|city)/i, v => /[\u1200-\u137F]{2,}/.test(v));
+  const woredaEn = pick("woreda_en", "woredaEn", "woredaEnglish", "woredaName", "woreda_name", "woredaNameEn", "residenceWoreda", "woreda", "kebele_en", "kebeleEn", "kebeleName", "kebele_name", "kebele", "addressLine", "address_en", "address")
     || pickByRegex(/(?:woreda|kebele)/i, v => /[A-Za-z]{2,}/.test(v) && !/[\u1200-\u137F]/.test(v));
-  const woredaAm = pick("woreda_am", "woredaAm", "woredaAmharic", "kebele_am", "kebeleAm", "address_am")
+  const woredaAm = pick("woreda_am", "woredaAm", "woredaAmharic", "woredaNameAm", "woreda_name_am", "kebele_am", "kebeleAm", "kebeleNameAm", "address_am")
     || pickByRegex(/(?:woreda|kebele)/i, v => /[\u1200-\u137F]{2,}/.test(v));
 
   const photo = pick("photo", "portrait", "photoBase64", "photo_base64", "portraitBase64", "portrait_base64", "residentPhoto", "profilePhoto", "profileImage", "faceImage", "face_image", "face", "image", "picture", "avatar", "photoUrl", "photo_url")
@@ -5037,8 +5038,8 @@ window.faydaBuildPrintablePdf = async function(rawResident, fallbackFan, fallbac
 
   const [flagImg, pImg, qrRawImg] = await Promise.all([
     typeof EMBED_FLAG !== "undefined" ? loadDataImg(EMBED_FLAG) : Promise.resolve(null),
-    mapped.photoUrl ? loadDataImg(mapped.photoUrl) : Promise.resolve(null),
-    mapped.qrUrl ? loadDataImg(mapped.qrUrl) : Promise.resolve(null)
+    mapped.photoUrl ? _loadCanvasSafeImg(mapped.photoUrl) : Promise.resolve(null),
+    mapped.qrUrl ? _loadCanvasSafeImg(mapped.qrUrl) : Promise.resolve(null)
   ]);
 
   // Helper to draw QR onto any canvas box
@@ -5510,6 +5511,59 @@ window.faydaBuildPrintablePdf = async function(rawResident, fallbackFan, fallbac
   return doc.output("blob");
 };
 
+function _isCanvasSafeImg(img) {
+  if (!img) return false;
+  try {
+    const t = document.createElement("canvas");
+    t.width = 2; t.height = 2;
+    const x = t.getContext("2d");
+    x.drawImage(img, 0, 0, 2, 2);
+    x.getImageData(0, 0, 1, 1);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function _loadCanvasSafeImg(src) {
+  if (!src) return null;
+  const s = String(src).trim();
+  if (!s) return null;
+  if (/^data:|^blob:/i.test(s)) {
+    const im = await loadDataImg(s);
+    return _isCanvasSafeImg(im) ? im : null;
+  }
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const resp = await fetch(s, { mode: "cors" });
+      if (resp.ok) {
+        const blob = await resp.blob();
+        const dataUrl = await new Promise((res) => {
+          const fr = new FileReader();
+          fr.onload = () => res(fr.result || "");
+          fr.onerror = () => res("");
+          fr.readAsDataURL(blob);
+        });
+        if (dataUrl) {
+          const im = await loadDataImg(dataUrl);
+          if (_isCanvasSafeImg(im)) return im;
+        }
+      }
+    } catch (_) {}
+    // Try direct anonymous CORS image load (never fall back to tainted image!)
+    const imCors = await new Promise((res) => {
+      const i = new Image();
+      i.crossOrigin = "anonymous";
+      i.onload = () => res(i);
+      i.onerror = () => res(null);
+      i.src = s;
+    });
+    return _isCanvasSafeImg(imCors) ? imCors : null;
+  }
+  const im = await loadDataImg(s);
+  return _isCanvasSafeImg(im) ? im : null;
+}
+
 function _clearPrevCardState() {
   qrImg = null;
   portraitImg = null;
@@ -5527,90 +5581,113 @@ function _clearPrevCardState() {
   }
 }
 
-window.faydaConvertPdfToCard = async function(pdfFile) {
-  if (!pdfFile) throw new Error("No PDF file available");
-  tab = "pdf";
-  files = [pdfFile];
+function _mergePdfAndResidentFields(pdfFields, resFields) {
+  const out = Object.assign({}, pdfFields || {});
+  const src = resFields || {};
+  // Prefer clean structured API JSON fields whenever present; keep PDF fields for anything missing in JSON
+  [
+    "full_name_en", "full_name_am", "fan_number", "id_number",
+    "date_of_birth", "date_of_birth_eth", "sex", "sex_am",
+    "date_of_issue", "date_of_issue_eth", "expiry_date", "expiry_date_eth",
+    "phone_number", "nationality", "nationality_am",
+    "region", "region_am", "zone", "zone_am", "woreda", "woreda_am",
+    "serial_number", "qr_data"
+  ].forEach(k => {
+    const rv = src[k] != null ? String(src[k]).trim() : "";
+    const pv = out[k] != null ? String(out[k]).trim() : "";
+    if (!pv && rv) {
+      out[k] = rv;
+    } else if (rv && ["full_name_en", "full_name_am", "fan_number", "id_number", "phone_number", "date_of_birth", "date_of_birth_eth", "sex", "sex_am", "region", "region_am", "zone", "zone_am", "woreda", "woreda_am"].includes(k)) {
+      // Structured API values beat OCR guesses
+      out[k] = rv;
+    }
+  });
+  return out;
+}
+
+window.faydaConvertOtpToCard = async function(pdfFile, rawResident, fallbackFan) {
+  files = pdfFile ? [pdfFile] : [];
   bulkFiles = [];
   _clearPrevCardState();
 
-  ov("Converting verified Fayda PDF…", 20);
+  const mappedRes = rawResident ? window.faydaMapResidentJson(rawResident, fallbackFan) : null;
+  let finalFields = mappedRes ? { ...mappedRes.fields } : {};
+  let pdfOk = false;
+
+  ov("Generating ID card…", 25);
   try {
-    const f = await extractFastPDF(pdfFile);
-    fill(f);
-    ov("Generating ID card…", 88);
+    if (pdfFile) {
+      try {
+        const pdfF = await extractFastPDF(pdfFile);
+        pdfOk = true;
+        finalFields = mappedRes ? _mergePdfAndResidentFields(pdfF, mappedRes.fields) : pdfF;
+      } catch (pdfErr) {
+        console.warn("OTP PDF extraction fallback to resident JSON:", pdfErr);
+        if (!mappedRes) throw pdfErr;
+      }
+    }
+
+    // Ensure crisp portrait & QR images without ever tainting the canvas
+    if (!portraitImg && mappedRes && mappedRes.photoUrl) {
+      portraitImg = await _loadCanvasSafeImg(mappedRes.photoUrl);
+      window._rawPortraitImg = portraitImg;
+    }
+    if (!qrImg && mappedRes && mappedRes.qrUrl) {
+      qrImg = await _loadCanvasSafeImg(mappedRes.qrUrl);
+    }
+
+    fill(finalFields);
+    ov("Rendering ID card…", 85);
     const bw = Boolean(window._bwProfile || ($("#mode") && $("#mode").value === "bw"));
-    await render(f, bw);
+    await render(finalFields, bw);
     ov("Done", 100);
     hideOv();
+
     if ($("#up")) $("#up").classList.add("hide");
     if ($("#fs")) $("#fs").classList.add("hide");
     if ($("#rs")) {
       $("#rs").classList.remove("hide");
       $("#rs").scrollIntoView({ behavior: "smooth" });
     }
-    const imgUrl = ($("#out") && typeof $("#out").toDataURL === "function") ? $("#out").toDataURL("image/jpeg", 0.88) : "";
+    let imgUrl = "";
+    try {
+      imgUrl = ($("#out") && typeof $("#out").toDataURL === "function") ? $("#out").toDataURL("image/jpeg", 0.88) : "";
+    } catch (e) {
+      console.warn("toDataURL warning:", e);
+    }
     const snap = typeof window.captureFullRenderSnapshot === "function"
-      ? window.captureFullRenderSnapshot(f, bw, Boolean(window._whitePhotoHalo))
+      ? window.captureFullRenderSnapshot(finalFields, bw, Boolean(window._whitePhotoHalo))
       : null;
-    toast("ID card generated from OTP PDF ✓", "ok");
-    return { fields: f, img: imgUrl, snap, bw };
+    toast(pdfOk ? "ID card generated ✓" : "ID card generated from verified record ✓", "ok");
+    return { fields: finalFields, img: imgUrl, snap, bw };
   } catch (err) {
     hideOv();
     throw err;
   }
 };
 
+window.faydaConvertPdfToCard = async function(pdfFile) {
+  return await window.faydaConvertOtpToCard(pdfFile, null, "");
+};
+
 window.faydaRenderResidentJson = async function(rawResident, fallbackFan) {
-  // If a PDF is actually embedded inside the payload, convert it via extractFastPDF directly!
+  let pdfFile = null;
   if (typeof window.faydaFindPdfInPayload === "function") {
     const embedded = window.faydaFindPdfInPayload(rawResident);
     if (embedded && embedded.pdf) {
-      const bin = atob(embedded.pdf);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      const pdfFile = new File([new Blob([bytes], { type: "application/pdf" })], (fallbackFan || "fayda") + ".pdf", { type: "application/pdf" });
-      return await window.faydaConvertPdfToCard(pdfFile);
+      try {
+        const clean = embedded.pdf.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
+        const padded = clean + "=".repeat((4 - (clean.length % 4)) % 4);
+        const bin = atob(padded);
+        if (bin.startsWith("%PDF-")) {
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          pdfFile = new File([new Blob([bytes], { type: "application/pdf" })], (fallbackFan || "fayda") + ".pdf", { type: "application/pdf" });
+        }
+      } catch (_) {}
     }
   }
-
-  const mapped = window.faydaMapResidentJson(rawResident, fallbackFan);
-  const f = mapped.fields;
-  tab = "pdf";
-  files = [];
-  bulkFiles = [];
-  _clearPrevCardState();
-
-  ov("Rendering ID card…", 45);
-  try {
-    if (mapped.photoUrl) {
-      portraitImg = await loadDataImg(mapped.photoUrl);
-      window._rawPortraitImg = portraitImg;
-    }
-    if (mapped.qrUrl) {
-      qrImg = await loadDataImg(mapped.qrUrl);
-    }
-    fill(f);
-    const bw = Boolean(window._bwProfile || ($("#mode") && $("#mode").value === "bw"));
-    await render(f, bw);
-    ov("Done", 100);
-    hideOv();
-    if ($("#up")) $("#up").classList.add("hide");
-    if ($("#fs")) $("#fs").classList.add("hide");
-    if ($("#rs")) {
-      $("#rs").classList.remove("hide");
-      $("#rs").scrollIntoView({ behavior: "smooth" });
-    }
-    const imgUrl = ($("#out") && typeof $("#out").toDataURL === "function") ? $("#out").toDataURL("image/jpeg", 0.88) : "";
-    const snap = typeof window.captureFullRenderSnapshot === "function"
-      ? window.captureFullRenderSnapshot(f, bw, Boolean(window._whitePhotoHalo))
-      : null;
-    toast("ID card generated ✓", "ok");
-    return { fields: f, img: imgUrl, snap, bw };
-  } catch (err) {
-    hideOv();
-    throw err;
-  }
+  return await window.faydaConvertOtpToCard(pdfFile, rawResident, fallbackFan);
 };
 
 (function () {
