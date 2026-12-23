@@ -1279,10 +1279,13 @@ swap: { h: "Template Interchange (Free)", d: "Upload an existing high-resolution
         Q("#m3").accept = isPdf ? ".pdf,application/pdf,*/*" : "image/*,.jpg,.jpeg,.png,.webp,*/*";
       }
     }
+    const isSwapTab = cur === "swap";
     Q("#ct").classList.toggle("hide", f);
     Q("#mbox").classList.toggle("hide", false);
+    if (Q("#mbox-tpl-sel")) Q("#mbox-tpl-sel").classList.toggle("hide", isSwapTab);
+    if (Q("#mbox-tpl-opt")) Q("#mbox-tpl-opt").classList.toggle("hide", isSwapTab);
     if (Q("#go")) {
-      Q("#go").textContent = f ? "Send OTP" : (cur === "pdf" ? "Convert PDF" : "Convert Images");
+      Q("#go").textContent = f ? "Send OTP" : (cur === "pdf" ? "Convert PDF" : (isSwapTab ? "Update Font Color & Size (Free)" : "Convert Images"));
       Q("#go").classList.toggle("hide", f && (step === 2 || step === 3));
     }
     if ((f || q) && !Q("#fan")) {
@@ -1532,22 +1535,36 @@ try {
     if (!isFreeSwap && !gate(1)) return;
     const ok = await run();
     if (ok && !Q("#rs").classList.contains("hide")) {
-      const f = typeof get === "function" ? get() : {};
-      sel.clear();
-      const snapS = typeof window.captureFullRenderSnapshot === "function" ? window.captureFullRenderSnapshot(f, Boolean(window._bwProfile)) : null;
-      const entry = {
-        email: (U && U.email) || "guest",
-        fcn: f.fan_number || f.id_number || (isFreeSwap ? "FREE-SWAP" : "—"),
-        file: isFreeSwap ? "template_swap_free" : (f.full_name_en ? f.full_name_en.replace(/[^a-z0-9]+/gi, "_") : (Date.now() % 1e9) + "_pair"),
-        seq: H.length + 1,
-        t: Date.now(),
-        img: Q("#out").toDataURL("image/jpeg", .85),
-        snap: snapS
-      };
-      H.push(entry);
-      saveH();
-      if (!isFreeSwap) {
-        spend(1, { fcn: entry.fcn, file: entry.file, kind: 'card' });
+      const alreadyBatchPushed = isFreeSwap && Array.isArray(window._lastBulkItems) && window._lastBulkItems.length > 1;
+      if (!alreadyBatchPushed) {
+        const f = typeof get === "function" ? get() : {};
+        sel.clear();
+        const snapS = (!isFreeSwap && typeof window.captureFullRenderSnapshot === "function") ? window.captureFullRenderSnapshot(f, Boolean(window._bwProfile)) : null;
+        const outEl = Q("#out");
+        let thumbImg = "";
+        if (outEl && outEl.width && outEl.height) {
+          const pCv = document.createElement("canvas");
+          const scP = Math.min(1, 1400 / outEl.width);
+          pCv.width = Math.max(1, Math.round(outEl.width * scP));
+          pCv.height = Math.max(1, Math.round(outEl.height * scP));
+          pCv.getContext("2d").drawImage(outEl, 0, 0, pCv.width, pCv.height);
+          thumbImg = pCv.toDataURL("image/jpeg", 0.85);
+        }
+        const entry = {
+          email: (U && U.email) || "guest",
+          fcn: f.fan_number || f.id_number || (isFreeSwap ? "FONT-STYLE" : "—"),
+          file: isFreeSwap ? "font_style_free" : (f.full_name_en ? f.full_name_en.replace(/[^a-z0-9]+/gi, "_") : (Date.now() % 1e9) + "_pair"),
+          seq: H.length + 1,
+          t: Date.now(),
+          ts: Date.now(),
+          img: thumbImg,
+          snap: snapS
+        };
+        H.unshift(entry);
+        saveH();
+        if (!isFreeSwap) {
+          spend(1, { fcn: entry.fcn, file: entry.file, kind: 'card' });
+        }
       }
     }
   };
@@ -1583,17 +1600,20 @@ try {
 
   window.__pushInterchangeBatchToHistory = function(items = []) {
     if (!Array.isArray(items) || !items.length) return;
-    items.forEach((it, idx) => {
-      H.push({
+    for (let idx = items.length - 1; idx >= 0; idx--) {
+      const it = items[idx];
+      const nowT = it.t || (Date.now() + idx * 200);
+      H.unshift({
         email: (U && U.email) || "guest",
-        fcn: it.fcn || "—",
-        file: it.file || "interchanged_pair",
-        seq: H.length + idx + 1,
-        t: it.t || (Date.now() + idx * 500),
+        fcn: it.fcn || "FONT-STYLE",
+        file: it.file || "font_style_pair",
+        seq: H.length + 1,
+        t: nowT,
+        ts: nowT,
         img: it.img || "",
         snap: it.snap || null
       });
-    });
+    }
     saveH();
   };
 

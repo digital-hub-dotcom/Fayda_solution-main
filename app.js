@@ -116,7 +116,7 @@ const TABS = {
   pdf: { h: "Upload Fayda PDF", d: "Instant direct conversion from official Fayda PDF to printable ID template.", s: ["Fayda PDF file"], pdf: 1 },
   bulk: { h: "Bulk PDF Converter", d: "Select multiple Fayda PDF files at once and convert them into ID cards and history automatically.", s: ["Bulk Fayda PDFs (Multiple)"], pdf: 1, bulk: 1 },
   two: { h: "Front, Back & Profile Screenshots", d: "Upload Front, Back, and Profile screenshots to stage JSON and render onto the selected template.", s: ["Front", "Back", "Profile"] },
-  swap: { h: "Template Interchange (Free)", d: "Upload 1 or multiple (5+) existing ID card images (including downloaded cards cleared from history) to apply the current template or keep as-is and export Mirrored A4 (up to 5 IDs/page) for free (0 ETB).", s: ["Existing ID Card Image(s) — Select 1 or Multiple (5+)"], freeSwap: 1, multi: 1 }
+  swap: { h: "Template Interchange (Free)", d: "Upload 1 or multiple (5+) existing ID card images to update only field label & value font color/size on the existing template (no re-rendering), or keep as-is and export Mirrored A4 (up to 5 IDs/page) for free (0 ETB).", s: ["Existing ID Card Image(s) — Select 1 or Multiple (5+)"], freeSwap: 1, multi: 1 }
 };
 
 const FIELDS = [
@@ -246,22 +246,7 @@ function pick(d, f, allFiles) {
       files[0] = bulkFiles[0];
       d.textContent = `✓ ${bulkFiles.length} ID card images selected in sequence (${bulkFiles[0].name} → ${bulkFiles[bulkFiles.length - 1].name})`;
       d.classList.add("has");
-      $("#go").textContent = `Interchange All ${bulkFiles.length} Cards to Current Template`;
-      const sets = bulkFiles.length;
-      for (let i = 0; i < perCard; i++) {
-        if (multiList[i]) {
-          files[i] = multiList[i];
-          if (drops[i]) {
-            drops[i].textContent = sets > 1
-              ? `✓ Batch ${i + 1}/${perCard}: ${multiList[i].name} (${sets} IDs queued)`
-              : `✓ ${multiList[i].name}`;
-            drops[i].classList.add("has");
-          }
-        }
-      }
-      if (sets > 1) {
-        $("#go").textContent = `Convert ${sets} IDs (${multiList.length} Screenshots)`;
-      }
+      $("#go").textContent = `Update Font Color & Size (${bulkFiles.length} Cards — Free)`;
     }
   } else {
     if (isPdf) {
@@ -800,14 +785,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "436",
+    version: "437",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v436", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v437", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -829,7 +814,92 @@ function mapStagedJsonToTemplate(bufferObj = null, targetTpl = null) {
 
 
 
-/* ---------- Keep As-Is & Mirrored A4 (Up to 5 IDs per A4 Sheet) ---------- */
+/* ---------- v437: Smooth Keep As-Is Mirrored A4 & Zero-Rerender Font Color/Size Swapper ---------- */
+const _yieldFrame = () => new Promise(res => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => res()) : setTimeout(res, 0)));
+
+function _canvasToBlobAsync(cv, mime = "image/jpeg", quality = 0.95) {
+  return new Promise((resolve, reject) => {
+    try {
+      if (cv && typeof cv.toBlob === "function") {
+        cv.toBlob(b => (b ? resolve(b) : reject(new Error("Canvas export failed"))), mime, quality);
+      } else {
+        reject(new Error("Canvas unavailable"));
+      }
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+function _downloadBlobFast(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename || "fayda_export.jpg";
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    try { a.remove(); } catch (_) {}
+    try { URL.revokeObjectURL(url); } catch (_) {}
+  }, 15000);
+}
+
+async function _decodeFileFast(fl) {
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bm = await createImageBitmap(fl);
+      return { img: bm, w: bm.width, h: bm.height, release: () => { try { bm.close(); } catch (_) {} } };
+    } catch (_) {}
+  }
+  const objUrl = URL.createObjectURL(fl);
+  return new Promise((resolve, reject) => {
+    const im = new Image();
+    im.onload = () => resolve({
+      img: im,
+      w: im.naturalWidth || im.width || 1000,
+      h: im.naturalHeight || im.height || 624,
+      release: () => { try { URL.revokeObjectURL(objUrl); } catch (_) {} }
+    });
+    im.onerror = (err) => { try { URL.revokeObjectURL(objUrl); } catch (_) {} reject(err); };
+    im.src = objUrl;
+  });
+}
+
+function _applyBwPortraitZonesOnCanvas(cv) {
+  const w = cv.width, h = cv.height;
+  if (!w || !h) return cv;
+  const ctx = cv.getContext("2d", { willReadFrequently: true });
+  const isWidePair = w > h * 1.45;
+  const zones = isWidePair
+    ? [
+        [Math.round(w * 0.028), Math.round(h * 0.19), Math.round(w * 0.162), Math.round(h * 0.74)],
+        [Math.round(w * 0.396), Math.round(h * 0.72), Math.round(w * 0.056), Math.round(h * 0.22)]
+      ]
+    : [
+        [Math.round(w * 0.056), Math.round(h * 0.19), Math.round(w * 0.326), Math.round(h * 0.74)],
+        [Math.round(w * 0.816), Math.round(h * 0.72), Math.round(w * 0.108), Math.round(h * 0.22)]
+      ];
+
+  for (const [zx, zy, zw, zh] of zones) {
+    const sx0 = Math.max(0, zx), sy0 = Math.max(0, zy);
+    const sw = Math.min(w - sx0, zw), sh = Math.min(h - sy0, zh);
+    if (sw <= 0 || sh <= 0) continue;
+    const pImg = ctx.getImageData(sx0, sy0, sw, sh);
+    const pd = pImg.data;
+    for (let i = 0; i < pd.length; i += 4) {
+      const r = pd[i], g = pd[i + 1], b = pd[i + 2];
+      const sat = Math.max(r, g, b) - Math.min(r, g, b);
+      if (g > r + 14 && g > b + 6 && sat > 18) continue;
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      const v = Math.max(0, Math.min(255, Math.round((lum - 128) * 1.16 + 136)));
+      pd[i] = v; pd[i + 1] = v; pd[i + 2] = v;
+    }
+    ctx.putImageData(pImg, sx0, sy0);
+  }
+  return cv;
+}
+
 window.convertDataUrlToBw = async function(dataUrl) {
   if (!dataUrl) return "";
   return new Promise((res) => {
@@ -839,48 +909,10 @@ window.convertDataUrlToBw = async function(dataUrl) {
         const w = img.naturalWidth || img.width || 1000;
         const h = img.naturalHeight || img.height || 624;
         const cv = document.createElement("canvas");
-        cv.width = w;
-        cv.height = h;
-        const ctx = cv.getContext("2d");
-        ctx.drawImage(img, 0, 0, w, h);
-
-        // Apply B&W only to person/portrait zones (front main portrait, front mini portrait,
-        // or tall single-portrait cards), keeping the card/background template in color.
-        const isWidePair = w > h * 1.45;
-        const zones = isWidePair
-          ? [
-              [Math.round(w * 0.031), Math.round(h * 0.25), Math.round(w * 0.156), Math.round(h * 0.65)],
-              [Math.round(w * 0.409), Math.round(h * 0.72), Math.round(w * 0.053), Math.round(h * 0.21)]
-            ]
-          : [
-              [Math.round(w * 0.062), Math.round(h * 0.25), Math.round(w * 0.324), Math.round(h * 0.66)],
-              [Math.round(w * 0.818), Math.round(h * 0.72), Math.round(w * 0.106), Math.round(h * 0.21)]
-            ];
-
-        for (const [zx, zy, zw, zh] of zones) {
-          const sx = Math.max(0, zx), sy = Math.max(0, zy);
-          const sw = Math.min(w - sx, zw), sh = Math.min(h - sy, zh);
-          if (sw <= 0 || sh <= 0) continue;
-          const pCv = document.createElement("canvas");
-          pCv.width = sw;
-          pCv.height = sh;
-          const pCtx = pCv.getContext("2d");
-          pCtx.drawImage(cv, sx, sy, sw, sh, 0, 0, sw, sh);
-          const pImg = pCtx.getImageData(0, 0, sw, sh);
-          const pd = pImg.data;
-          for (let i = 0; i < pd.length; i += 4) {
-            const r = pd[i], g = pd[i + 1], b = pd[i + 2];
-            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-            const sat = Math.max(r, g, b) - Math.min(r, g, b);
-            // Skip template guilloche/mint-green background pixels if they leaked into the zone
-            if (g > r + 14 && g > b + 6 && sat > 18) continue;
-            const v = Math.max(0, Math.min(255, (lum - 128) * 1.16 + 128 + 8));
-            pd[i] = v; pd[i + 1] = v; pd[i + 2] = v;
-          }
-          pCtx.putImageData(pImg, 0, 0);
-          ctx.drawImage(pCv, sx, sy);
-        }
-        res(cv.toDataURL("image/jpeg", 0.96));
+        cv.width = w; cv.height = h;
+        cv.getContext("2d", { willReadFrequently: true }).drawImage(img, 0, 0, w, h);
+        _applyBwPortraitZonesOnCanvas(cv);
+        res(cv.toDataURL("image/jpeg", 0.95));
       } catch (_) { res(dataUrl); }
     };
     img.onerror = () => res(dataUrl);
@@ -888,34 +920,236 @@ window.convertDataUrlToBw = async function(dataUrl) {
   });
 };
 
+// Recolor & slightly bolden ONLY text ink pixels inside a specific card zone (leaving background 100% untouched)
+function _restyleTextZoneInPlace(ctx, rx, ry, rw, rh, targetRgb, boldBoost) {
+  const cw = ctx.canvas.width, ch = ctx.canvas.height;
+  const x0 = Math.max(0, Math.floor(rx));
+  const y0 = Math.max(0, Math.floor(ry));
+  const w = Math.min(cw - x0, Math.ceil(rw));
+  const h = Math.min(ch - y0, Math.ceil(rh));
+  if (w < 6 || h < 6) return;
+
+  const img = ctx.getImageData(x0, y0, w, h);
+  const d = img.data;
+  const nPx = w * h;
+
+  const step = Math.max(1, Math.floor(nPx / 1200));
+  const samples = [];
+  for (let i = 0; i < nPx; i += step) {
+    const p = i * 4;
+    const r = d[p], g = d[p + 1], b = d[p + 2];
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    samples.push({ lum, r, g, b });
+  }
+  samples.sort((a, b) => a.lum - b.lum);
+  const sStart = Math.floor(samples.length * 0.65);
+  const sEnd = Math.max(sStart + 1, Math.floor(samples.length * 0.95));
+  let bgR = 0, bgG = 0, bgB = 0, bgCnt = 0;
+  for (let i = sStart; i < sEnd; i++) {
+    bgR += samples[i].r; bgG += samples[i].g; bgB += samples[i].b; bgCnt++;
+  }
+  if (!bgCnt) return;
+  bgR /= bgCnt; bgG /= bgCnt; bgB /= bgCnt;
+  const bgL = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
+
+  const ink = new Float32Array(nPx);
+  let inkPixels = 0;
+  for (let i = 0; i < nPx; i++) {
+    const p = i * 4;
+    const r = d[p], g = d[p + 1], b = d[p + 2];
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    const dl = bgL - lum;
+    if (dl < 14) continue;
+    const dr = r - bgR, dg = g - bgG, db = b - bgB;
+    const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+    if (dl < 24 && dist < 34) continue;
+    const score = dl * 0.92 + dist * 0.38;
+    const a = Math.max(0, Math.min(1, (score - 28) / 76));
+    if (a > 0.04) {
+      ink[i] = a;
+      if (a > 0.25) inkPixels++;
+    }
+  }
+  if (inkPixels < 6) return;
+
+  const finalInk = boldBoost > 0 ? new Float32Array(nPx) : ink;
+  if (boldBoost > 0) {
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const i = row + x;
+        let a = ink[i];
+        let mx = a;
+        if (x > 0 && ink[i - 1] > mx) mx = ink[i - 1];
+        if (x < w - 1 && ink[i + 1] > mx) mx = ink[i + 1];
+        if (y > 0 && ink[i - w] > mx) mx = ink[i - w];
+        if (y < h - 1 && ink[i + w] > mx) mx = ink[i + w];
+        const boosted = Math.max(a * 1.18, mx * boldBoost);
+        finalInk[i] = boosted > 0.08 ? Math.min(1, boosted) : 0;
+      }
+    }
+  }
+
+  const tr = targetRgb[0], tg = targetRgb[1], tb = targetRgb[2];
+  for (let i = 0; i < nPx; i++) {
+    const a = finalInk[i];
+    if (a <= 0.04) continue;
+    const p = i * 4;
+    const origA = ink[i];
+    const baseR = origA > 0.15 ? bgR : d[p];
+    const baseG = origA > 0.15 ? bgG : d[p + 1];
+    const baseB = origA > 0.15 ? bgB : d[p + 2];
+    d[p]     = Math.round(baseR * (1 - a) + tr * a);
+    d[p + 1] = Math.round(baseG * (1 - a) + tg * a);
+    d[p + 2] = Math.round(baseB * (1 - a) + tb * a);
+  }
+  ctx.putImageData(img, x0, y0);
+}
+
+// Restyle field labels (#B45E2A) & field values (#0b0f14 + crisp bold weight) on an existing card image WITHOUT re-rendering its template
+async function restyleExistingCardInPlace(file, bw = false) {
+  const dec = await _decodeFileFast(file);
+  try {
+    const LABEL_RGB = [180, 94, 42];  // Current system label color: #B45E2A
+    const VALUE_RGB = [11, 15, 20];   // Current system value ink:   #0b0f14
+    const isWidePair = dec.w > dec.h * 1.45;
+
+    const fc = document.createElement("canvas");
+    fc.width = CW; fc.height = CH;
+    const fCtx = fc.getContext("2d", { willReadFrequently: true });
+    applyHighQualitySmoothing(fCtx);
+
+    const bc = document.createElement("canvas");
+    bc.width = CW; bc.height = CH;
+    const bCtx = bc.getContext("2d", { willReadFrequently: true });
+    applyHighQualitySmoothing(bCtx);
+
+    if (isWidePair) {
+      const ratio = CW / (CW * 2 + GAP);
+      const srcCardW = Math.round(dec.w * ratio);
+      fCtx.drawImage(dec.img, 0, 0, srcCardW, dec.h, 0, 0, CW, CH);
+      bCtx.drawImage(dec.img, dec.w - srcCardW, 0, srcCardW, dec.h, 0, 0, CW, CH);
+    } else {
+      fCtx.drawImage(dec.img, 0, 0, dec.w, dec.h, 0, 0, CW, CH);
+      bCtx.fillStyle = "#ffffff";
+      bCtx.fillRect(0, 0, CW, CH);
+    }
+
+    await _yieldFrame();
+
+    const fx = v => (v / 1000) * CW;
+    const fy = v => (v / 624) * CH;
+
+    // --- FRONT CARD: Field Labels (#B45E2A) & Field Values (#0b0f14 + crisp size/weight boost) ---
+    _restyleTextZoneInPlace(fCtx, fx(12), fy(448), fx(36), fy(140), LABEL_RGB, 0.24);
+    _restyleTextZoneInPlace(fCtx, fx(12), fy(312), fx(36), fy(136), VALUE_RGB, 0.34);
+    _restyleTextZoneInPlace(fCtx, fx(12), fy(170), fx(36), fy(142), LABEL_RGB, 0.24);
+    _restyleTextZoneInPlace(fCtx, fx(12), fy(26),  fx(36), fy(144), VALUE_RGB, 0.34);
+
+    _restyleTextZoneInPlace(fCtx, fx(392), fy(126), fx(355), fy(36), LABEL_RGB, 0.24);
+    _restyleTextZoneInPlace(fCtx, fx(392), fy(162), fx(548), fy(70), VALUE_RGB, 0.38);
+    _restyleTextZoneInPlace(fCtx, fx(392), fy(232), fx(375), fy(33), LABEL_RGB, 0.24);
+    _restyleTextZoneInPlace(fCtx, fx(392), fy(265), fx(445), fy(36), VALUE_RGB, 0.38);
+    _restyleTextZoneInPlace(fCtx, fx(392), fy(301), fx(300), fy(33), LABEL_RGB, 0.24);
+    _restyleTextZoneInPlace(fCtx, fx(392), fy(334), fx(350), fy(36), VALUE_RGB, 0.38);
+    _restyleTextZoneInPlace(fCtx, fx(392), fy(370), fx(395), fy(34), LABEL_RGB, 0.24);
+    _restyleTextZoneInPlace(fCtx, fx(392), fy(404), fx(400), fy(38), VALUE_RGB, 0.38);
+    _restyleTextZoneInPlace(fCtx, fx(392), fy(474), fx(54),  fy(96), LABEL_RGB, 0.24);
+
+    if (bw) {
+      _applyBwPortraitZonesOnCanvas(fc);
+    }
+
+    await _yieldFrame();
+
+    // --- BACK CARD: Field Labels (#B45E2A) & Field Values (#0b0f14 + crisp size/weight boost) ---
+    if (isWidePair) {
+      _restyleTextZoneInPlace(bCtx, fx(46),  fy(40),  fx(392), fy(34),  LABEL_RGB, 0.24);
+      _restyleTextZoneInPlace(bCtx, fx(46),  fy(74),  fx(392), fy(36),  VALUE_RGB, 0.38);
+      _restyleTextZoneInPlace(bCtx, fx(46),  fy(110), fx(392), fy(52),  LABEL_RGB, 0.22);
+      _restyleTextZoneInPlace(bCtx, fx(46),  fy(162), fx(392), fy(36),  VALUE_RGB, 0.38);
+      _restyleTextZoneInPlace(bCtx, fx(46),  fy(198), fx(392), fy(34),  LABEL_RGB, 0.24);
+      _restyleTextZoneInPlace(bCtx, fx(46),  fy(232), fx(396), fy(268), VALUE_RGB, 0.36);
+      _restyleTextZoneInPlace(bCtx, fx(120), fy(512), fx(285), fy(44),  VALUE_RGB, 0.34);
+      _restyleTextZoneInPlace(bCtx, fx(772), fy(566), fx(46),  fy(34),  LABEL_RGB, 0.24);
+      _restyleTextZoneInPlace(bCtx, fx(816), fy(566), fx(144), fy(34),  VALUE_RGB, 0.36);
+    }
+
+    _frontCanvas = fc;
+    _backCanvas = bc;
+
+    const outCv = $("#out");
+    if (outCv) {
+      outCv.width = isWidePair ? (CW * 2 + GAP) : CW;
+      outCv.height = CH;
+      const oCtx = outCv.getContext("2d");
+      applyHighQualitySmoothing(oCtx);
+      oCtx.fillStyle = "#ffffff";
+      oCtx.fillRect(0, 0, outCv.width, outCv.height);
+      oCtx.drawImage(fc, 0, 0);
+      if (isWidePair) oCtx.drawImage(bc, CW + GAP, 0);
+    }
+
+    const pairCv = document.createElement("canvas");
+    pairCv.width = isWidePair ? (CW * 2 + GAP) : CW;
+    pairCv.height = CH;
+    const pCtx = pairCv.getContext("2d");
+    pCtx.fillStyle = "#ffffff";
+    pCtx.fillRect(0, 0, pairCv.width, pairCv.height);
+    pCtx.drawImage(fc, 0, 0);
+    if (isWidePair) pCtx.drawImage(bc, CW + GAP, 0);
+
+    return {
+      canvas: pairCv,
+      fileName: file.name.replace(/\.[a-z0-9]+$/i, ""),
+      isWidePair
+    };
+  } finally {
+    dec.release();
+  }
+}
+window.restyleExistingCardInPlace = restyleExistingCardInPlace;
+
 window.buildKeepAsIsA4Mirrored = async function(inputFiles = null, bw = false) {
   const srcFiles = (Array.isArray(inputFiles) && inputFiles.length)
     ? inputFiles.filter(Boolean)
     : ((Array.isArray(bulkFiles) && bulkFiles.length) ? bulkFiles.filter(Boolean) : files.filter(Boolean));
   const slice5 = srcFiles.slice(0, 5);
   if (!slice5.length) throw new Error("Select at least 1 card image first");
-  const items = [];
-  for (let i = 0; i < slice5.length; i++) {
-    const fl = slice5[i];
-    let dataUrl = await new Promise((res, rej) => {
-      const r = new FileReader();
-      r.onload = () => res(String(r.result || ""));
-      r.onerror = rej;
-      r.readAsDataURL(fl);
-    });
-    if (bw) {
-      dataUrl = await window.convertDataUrlToBw(dataUrl);
-    }
-    items.push({
-      fcn: fl.name.replace(/\.[a-z0-9]+$/i, ""),
-      file: fl.name + (bw ? "_bw" : ""),
-      img: dataUrl
-    });
-  }
   if (typeof window.buildA4Mirrored !== "function") {
     throw new Error("Mirrored A4 builder not ready");
   }
-  return window.buildA4Mirrored(items);
+
+  const decoded = await Promise.all(slice5.map(fl => _decodeFileFast(fl)));
+  const items = [];
+  try {
+    for (let i = 0; i < decoded.length; i++) {
+      const dec = decoded[i];
+      if (bw) {
+        const tmpCv = document.createElement("canvas");
+        tmpCv.width = dec.w; tmpCv.height = dec.h;
+        const tCtx = tmpCv.getContext("2d", { willReadFrequently: true });
+        applyHighQualitySmoothing(tCtx);
+        tCtx.drawImage(dec.img, 0, 0, dec.w, dec.h);
+        _applyBwPortraitZonesOnCanvas(tmpCv);
+        items.push({
+          fcn: slice5[i].name.replace(/\.[a-z0-9]+$/i, ""),
+          file: slice5[i].name + "_bw",
+          canvas: tmpCv
+        });
+        await _yieldFrame();
+      } else {
+        items.push({
+          fcn: slice5[i].name.replace(/\.[a-z0-9]+$/i, ""),
+          file: slice5[i].name,
+          bitmap: dec.img
+        });
+      }
+    }
+    return await window.buildA4Mirrored(items);
+  } finally {
+    decoded.forEach(d => { try { d.release(); } catch (_) {} });
+  }
 };
 
 function injectInterchangeActionsUI() {
@@ -931,42 +1165,30 @@ function injectInterchangeActionsUI() {
     <small style="color:var(--muted)">Uses selected card images directly on a 5-slot mirrored A4 sheet (Color or B&amp;W) without altering their existing design.</small>
   `;
   slotsEl.appendChild(wrap);
+  const runKeepExport = async (bwMode, btnEl, dlName) => {
+    if (btnEl) btnEl.disabled = true;
+    try {
+      ov(bwMode ? "Building Keep As-Is B&W Mirrored A4…" : "Building Keep As-Is Mirrored A4…", 35);
+      await _yieldFrame();
+      const a4Cv = await window.buildKeepAsIsA4Mirrored(null, bwMode);
+      ov("Exporting crisp A4 JPEG…", 85);
+      await _yieldFrame();
+      const blob = await _canvasToBlobAsync(a4Cv, "image/jpeg", 0.95);
+      _downloadBlobFast(blob, dlName);
+      ov("Done", 100);
+      hideOv();
+      toast(bwMode ? "Downloaded Keep As-Is B&W Mirrored A4 sheet (up to 5 IDs) ✓" : "Downloaded Keep As-Is Mirrored A4 sheet (up to 5 IDs) ✓", "ok");
+    } catch (err) {
+      hideOv();
+      toast(err && err.message ? err.message : "Select card image(s) first", "err");
+    } finally {
+      if (btnEl) btnEl.disabled = false;
+    }
+  };
   const btn = $("#ti-keep-a4-btn");
-  if (btn) {
-    btn.onclick = async () => {
-      try {
-        ov("Building Keep As-Is Mirrored A4 sheet…", 45);
-        const a4Cv = await window.buildKeepAsIsA4Mirrored(null, false);
-        const link = document.createElement("a");
-        link.href = a4Cv.toDataURL("image/jpeg", 0.96);
-        link.download = "Fayda_Keep_As_Is_A4_Mirrored_5IDs.jpg";
-        link.click();
-        hideOv();
-        toast("Downloaded Keep As-Is Mirrored A4 sheet (up to 5 IDs) ✓", "ok");
-      } catch (err) {
-        hideOv();
-        toast(err && err.message ? err.message : "Select card image(s) first", "err");
-      }
-    };
-  }
+  if (btn) btn.onclick = () => runKeepExport(false, btn, "Fayda_Keep_As_Is_A4_Mirrored_5IDs.jpg");
   const bwBtn = $("#ti-keep-a4-bw-btn");
-  if (bwBtn) {
-    bwBtn.onclick = async () => {
-      try {
-        ov("Building Keep As-Is B&W Mirrored A4 sheet…", 45);
-        const a4Cv = await window.buildKeepAsIsA4Mirrored(null, true);
-        const link = document.createElement("a");
-        link.href = a4Cv.toDataURL("image/jpeg", 0.96);
-        link.download = "Fayda_Keep_As_Is_BW_A4_Mirrored_5IDs.jpg";
-        link.click();
-        hideOv();
-        toast("Downloaded Keep As-Is B&W Mirrored A4 sheet (up to 5 IDs) ✓", "ok");
-      } catch (err) {
-        hideOv();
-        toast(err && err.message ? err.message : "Select card image(s) first", "err");
-      }
-    };
-  }
+  if (bwBtn) bwBtn.onclick = () => runKeepExport(true, bwBtn, "Fayda_Keep_As_Is_BW_A4_Mirrored_5IDs.jpg");
 }
 
 if ($("#newconv")) {
@@ -1812,44 +2034,32 @@ async function run() {
   try {
     ov("Processing…", 10);
     let f;
-    if (tab === "swap" && Array.isArray(bulkFiles) && bulkFiles.length > 1) {
-      const batchCards = bulkFiles.filter(Boolean);
+    if (tab === "swap") {
+      const batchCards = (Array.isArray(bulkFiles) && bulkFiles.length > 0) ? bulkFiles.filter(Boolean) : list;
       const bwFlag = ($("#mode") && $("#mode").value === "bw");
       const convertedList = [];
-      const ordinalWords = ["first", "second", "third", "fourth", "fifth"];
       for (let idx = 0; idx < batchCards.length; idx++) {
-        const pct = 12 + Math.round(((idx + 0.5) / batchCards.length) * 80);
-        const ordLabel = ordinalWords[idx] || (`#${idx + 1}`);
-        ov(`Processing ${ordLabel} template (${idx + 1}/${batchCards.length}): ${batchCards[idx].name}…`, pct);
-        // Isolate per-template state so data from one input never leaks into another output
-        qrImg = null;
-        portraitImg = null;
-        window._rawPortraitImg = null;
-        window._faydaCutoutCache = null;
-        window._faydaManualCutout = null;
-        window._faydaLastCutoutUncropped = null;
-        lastData = {};
-        window._lastMappedFaydaFields = {};
-        window._lastGoodPdfFields = {};
-        window._lastRenderData = null;
-        if (window.FAYDA_STAGING_JSON) {
-          window.FAYDA_STAGING_JSON.stagedFields = {};
-        }
-        const curF = await extractExistingCard(batchCards[idx]);
-        fill(curF);
-        await render(curF, bwFlag);
-        const outUrl = ($("#out") && typeof $("#out").toDataURL === "function") ? $("#out").toDataURL("image/jpeg", 0.90) : "";
-        const snapRec = typeof window.captureFullRenderSnapshot === "function" ? window.captureFullRenderSnapshot(curF, bwFlag) : null;
+        const pct = 15 + Math.round(((idx + 0.5) / batchCards.length) * 78);
+        ov(`Updating font style (${idx + 1}/${batchCards.length}): ${batchCards[idx].name}…`, pct);
+        await _yieldFrame();
+        const styled = await restyleExistingCardInPlace(batchCards[idx], bwFlag);
+        const previewCv = document.createElement("canvas");
+        const scPrev = Math.min(1, 1400 / styled.canvas.width);
+        previewCv.width = Math.max(1, Math.round(styled.canvas.width * scPrev));
+        previewCv.height = Math.max(1, Math.round(styled.canvas.height * scPrev));
+        previewCv.getContext("2d").drawImage(styled.canvas, 0, 0, previewCv.width, previewCv.height);
+        const previewImg = previewCv.toDataURL("image/jpeg", 0.86);
         convertedList.push({
-          fcn: curF.fan_number || curF.id_number || batchCards[idx].name.replace(/\.[a-z0-9]+$/i, ""),
-          file: (curF.full_name_en ? curF.full_name_en.replace(/[^a-z0-9]+/gi, "_") : batchCards[idx].name.replace(/\.[a-z0-9]+$/i, "").replace(/[^a-z0-9]+/gi, "_")) + "_pair",
-          t: Date.now() + idx * 500,
-          img: outUrl,
-          snap: snapRec
+          fcn: styled.fileName || "FONT-STYLE",
+          file: (styled.fileName || "card").replace(/[^a-z0-9]+/gi, "_") + "_styled",
+          t: Date.now() + idx * 200,
+          img: previewImg,
+          canvas: styled.canvas
         });
       }
-      window._lastBulkItems = convertedList;
-      if (typeof window.__pushInterchangeBatchToHistory === "function") {
+      window._lastBulkItems = convertedList.length > 1 ? convertedList : null;
+      lastData = { full_name_en: convertedList[convertedList.length - 1]?.file || "styled_card" };
+      if (convertedList.length > 1 && typeof window.__pushInterchangeBatchToHistory === "function") {
         window.__pushInterchangeBatchToHistory(convertedList);
       }
       ov("Done", 100);
@@ -1858,11 +2068,15 @@ async function run() {
       $("#fs").classList.add("hide");
       $("#rs").classList.remove("hide");
       $("#rs").scrollIntoView({ behavior: "smooth" });
-      toast(`Interchanged ${convertedList.length} card(s) to current template ✓`, "ok");
+      toast(
+        convertedList.length > 1
+          ? `Updated font color & size on ${convertedList.length} card(s) (Free — 0 ETB) ✓`
+          : "Updated field label & value font color/size (Free — 0 ETB) ✓",
+        "ok"
+      );
       return true;
     }
-    if (tab === "swap") {
-      f = await extractExistingCard(list[0]);
+    if (false) {
     } else if (TABS[tab] && TABS[tab].pdf) {
       f = await extractFastPDF(list[0]);
     } else {
@@ -4302,6 +4516,7 @@ async function buildA4Mirrored(streamItems) {
   const c = document.createElement("canvas");
   c.width = A4W; c.height = A4H;
   const x = c.getContext("2d");
+  applyHighQualitySmoothing(x);
   x.fillStyle = "#ffffff";
   x.fillRect(0, 0, A4W, A4H);
 
@@ -4321,7 +4536,6 @@ async function buildA4Mirrored(streamItems) {
     x.restore();
   };
 
-  // Exact 5-row PVC A4 ruler geometry (identical position & scale whether 1, 2, 3, 4, or 5 IDs are placed)
   const padX = 240, padTop = 0, padBottom = 220, colGap = 220;
   const maxCardW = Math.floor((A4W - padX * 2 - colGap) / 2);
   const availH = A4H - padTop - padBottom;
@@ -4339,11 +4553,9 @@ async function buildA4Mirrored(streamItems) {
     x.lineWidth = 2;
     const tick = 14;
     [leftCardX, rightCardX].forEach(bx => {
-      // Top-left & top-right subtle PVC alignment ticks
       x.beginPath();
       x.moveTo(bx - 6, ry + tick); x.lineTo(bx - 6, ry - 4); x.lineTo(bx + tick, ry - 4);
       x.moveTo(bx + drawW - tick, ry - 4); x.lineTo(bx + drawW + 6, ry - 4); x.lineTo(bx + drawW + 6, ry + tick);
-      // Bottom-left & bottom-right subtle PVC alignment ticks
       x.moveTo(bx - 6, ry + drawH - tick); x.lineTo(bx - 6, ry + drawH + 4); x.lineTo(bx + tick, ry + drawH + 4);
       x.moveTo(bx + drawW - tick, ry + drawH + 4); x.lineTo(bx + drawW + 6, ry + drawH + 4); x.lineTo(bx + drawW + 6, ry + drawH - tick);
       x.stroke();
@@ -4365,26 +4577,37 @@ async function buildA4Mirrored(streamItems) {
     return c;
   }
 
-  const loadedImgs = await Promise.all(batch.map(item => item && item.img ? loadDataImg(item.img) : Promise.resolve(null)));
+  const loadedImgs = await Promise.all(batch.map(item => {
+    if (!item) return Promise.resolve(null);
+    if (item.canvas) return Promise.resolve(item.canvas);
+    if (item.bitmap) return Promise.resolve(item.bitmap);
+    if (item.img) return loadDataImg(item.img);
+    return Promise.resolve(null);
+  }));
 
   const rows = Math.min(5, batch.length);
   for (let r = 0; r < rows; r++) {
     const ry = padTop + r * slotStep + Math.max(0, Math.floor((slotStep - drawH) / 2));
     drawPvcRowRulerMarks(ry);
     const im = loadedImgs[r];
-    if (im && im.naturalWidth > 0) {
-      const ratio = CW / (CW * 2 + GAP);
-      const srcCardW = Math.round(im.naturalWidth * ratio);
-      const srcH = im.naturalHeight;
-      // Row r: Back mirrored on Left, Front mirrored on Right
-      drawMirroredCrop(im, im.naturalWidth - srcCardW, 0, srcCardW, srcH, leftCardX, ry, drawW, drawH);
-      drawMirroredCrop(im, 0, 0, srcCardW, srcH, rightCardX, ry, drawW, drawH);
+    const iw = im ? (im.naturalWidth || im.width || 0) : 0;
+    const ih = im ? (im.naturalHeight || im.height || 0) : 0;
+    if (im && iw > 0 && ih > 0) {
+      const isPair = iw > ih * 1.45;
+      if (isPair) {
+        const ratio = CW / (CW * 2 + GAP);
+        const srcCardW = Math.round(iw * ratio);
+        drawMirroredCrop(im, iw - srcCardW, 0, srcCardW, ih, leftCardX, ry, drawW, drawH);
+        drawMirroredCrop(im, 0, 0, srcCardW, ih, rightCardX, ry, drawW, drawH);
+      } else {
+        drawMirrored(im, rightCardX, ry, drawW, drawH);
+      }
     } else if (r === 0 && _backCanvas && _frontCanvas) {
       drawMirrored(_backCanvas, leftCardX, ry, drawW, drawH);
       drawMirrored(_frontCanvas, rightCardX, ry, drawW, drawH);
     }
+    await _yieldFrame();
   }
-  enhanceHdCanvasClarity(c);
   return c;
 }
 window.buildA4Mirrored = buildA4Mirrored;
@@ -4400,26 +4623,29 @@ $("#dl").onclick = () => {
 
 if ($("#dl-a4")) {
   $("#dl-a4").onclick = async () => {
-    const batch = Array.isArray(window._lastBulkItems) && window._lastBulkItems.length > 1 ? window._lastBulkItems : null;
-    if (!batch) {
-      const a4 = await buildA4Mirrored();
-      const a = document.createElement("a");
-      a.href = to3MBJpeg(a4);
-      a.download = `color_A4_efayda_${safeName()}.jpg`;
-      a.click();
-      return;
+    const btn = $("#dl-a4");
+    if (btn) btn.disabled = true;
+    try {
+      const batch = Array.isArray(window._lastBulkItems) && window._lastBulkItems.length > 1 ? window._lastBulkItems : null;
+      if (!batch) {
+        await _yieldFrame();
+        const a4 = await buildA4Mirrored();
+        const blob = await _canvasToBlobAsync(a4, "image/jpeg", 0.95);
+        _downloadBlobFast(blob, `color_A4_efayda_${safeName()}.jpg`);
+        return;
+      }
+      const totalSheets = Math.ceil(batch.length / 5);
+      for (let s = 0; s < totalSheets; s++) {
+        const chunk = batch.slice(s * 5, (s + 1) * 5);
+        const a4 = await buildA4Mirrored(chunk);
+        const blob = await _canvasToBlobAsync(a4, "image/jpeg", 0.95);
+        _downloadBlobFast(blob, `A4_5in1_Sheet_${s + 1}_of_${totalSheets}.jpg`);
+        await new Promise(res => setTimeout(res, 220));
+      }
+      toast(`Downloaded ${totalSheets} merged A4 sheet(s) (${batch.length} IDs in sequence) ✓`, "ok");
+    } finally {
+      if (btn) btn.disabled = false;
     }
-    const totalSheets = Math.ceil(batch.length / 5);
-    for (let s = 0; s < totalSheets; s++) {
-      const chunk = batch.slice(s * 5, (s + 1) * 5);
-      const a4 = await buildA4Mirrored(chunk);
-      const a = document.createElement("a");
-      a.href = to3MBJpeg(a4);
-      a.download = `A4_5in1_Sheet_${s + 1}_of_${totalSheets}.jpg`;
-      a.click();
-      await new Promise(res => setTimeout(res, 220));
-    }
-    toast(`Downloaded ${totalSheets} merged A4 sheet(s) (${batch.length} IDs in sequence) ✓`, "ok");
   };
 }
 
