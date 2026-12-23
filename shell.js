@@ -2016,7 +2016,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
 
     if (Q("#dep-ref-label")) Q("#dep-ref-label").textContent = "Telebirr Transaction Number";
     if (Q("#dep-ref")) Q("#dep-ref").placeholder = "Paste full Telebirr SMS or only receipt number (e.g., DL96CHDNOW)";
-    if (Q("#dep-ref-hint")) Q("#dep-ref-hint").textContent = "Paste the full Telebirr SMS message or only the transaction reference from your receipt";
+    if (Q("#dep-ref-hint")) Q("#dep-ref-hint").textContent = "Send any amount to 0902682361 or 0920889688, then paste your Telebirr reference, receipt link, or SMS — amount & account verify automatically.";
 
     Q("#dep-bd").querySelectorAll("[data-cp-alt]").forEach(btn => {
       btn.onclick = () => {
@@ -2052,7 +2052,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
       btn.disabled = true;
       try {
         const done = await window.FaydaBridge.pay({ method: m[0], account: m[2], reference });
-        if (done && done.st !== "rejected" && Q("#dep-ref")) Q("#dep-ref").value = "";
+        if (done && done.st === "approved" && Q("#dep-ref")) Q("#dep-ref").value = "";
       } finally {
         btn.disabled = false;
       }
