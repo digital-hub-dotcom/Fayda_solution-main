@@ -800,14 +800,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "433",
+    version: "434",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v433", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v434", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2565,21 +2565,16 @@ function drawPortrait(c, img, x, y, w, h, bw, keepWhite, preCut) {
     ? `grayscale(1) brightness(${(lowLightBoost * 0.98).toFixed(2)}) contrast(1.13)`
     : `brightness(${lowLightBoost.toFixed(2)}) contrast(1.09) saturate(1.12)`;
 
-  const tr = h / w;
-  let sx0 = 0, sy0 = 0, sw = iw, sh = ih;
-  if (ih / iw > tr) {
-    const nh = iw * tr;
-    sy0 = Math.max(0, Math.min(ih - nh, (ih - nh) * 0.06));
-    sh = nh;
-  } else {
-    const nw = ih / tr;
-    sx0 = Math.max(0, (iw - nw) * 0.5);
-    sw = nw;
-  }
-
-  const insetX = isMini ? 0 : Math.max(1, Math.round(pCv.width * 0.02));
-  const drawW = Math.max(1, pCv.width - insetX * 2);
-  pCtx.drawImage(clean, sx0, sy0, sw, sh, insetX, 0, drawW, pCv.height);
+  // v434: Full-person contain fit anchored to bottom edge (keeps 100% of head, shoulders & chest)
+  const insetX = isMini ? 0 : Math.max(1, Math.round(pCv.width * 0.015));
+  const maxW = Math.max(1, pCv.width - insetX * 2);
+  const maxH = pCv.height;
+  const sc = Math.min(maxW / iw, maxH / ih);
+  const drawW = Math.max(1, Math.round(iw * sc));
+  const drawH = Math.max(1, Math.round(ih * sc));
+  const dx = Math.round((pCv.width - drawW) * 0.5);
+  const dy = Math.max(0, pCv.height - drawH);
+  pCtx.drawImage(clean, 0, 0, iw, ih, dx, dy, drawW, drawH);
 
   if (!keepWhite && !preCut) {
     try {
@@ -3139,8 +3134,12 @@ window._faydaLabHelpers = (function () {
       if (lt > bestArea) { bestArea = lt; bestLbl = curLbl; }
     }
     const coreIdx = Math.min(h - 1, Math.floor(h * 0.48)) * w + Math.min(w - 1, Math.floor(w * 0.50));
+    const torsoIdx = Math.min(h - 1, Math.floor(h * 0.88)) * w + Math.min(w - 1, Math.floor(w * 0.50));
+    const torsoLIdx = Math.min(h - 1, Math.floor(h * 0.90)) * w + Math.min(w - 1, Math.floor(w * 0.35));
+    const torsoRIdx = Math.min(h - 1, Math.floor(h * 0.90)) * w + Math.min(w - 1, Math.floor(w * 0.65));
     const anchorLbl = labels[coreIdx] || bestLbl;
-    for (let i = 0; i < nPx; i++) fgMask[i] = (labels[i] === anchorLbl && anchorLbl > 0) ? 1 : 0;
+    const keepLbls = new Set([anchorLbl, labels[torsoIdx], labels[torsoLIdx], labels[torsoRIdx]].filter(v => v > 0));
+    for (let i = 0; i < nPx; i++) fgMask[i] = (labels[i] > 0 && keepLbls.has(labels[i])) ? 1 : 0;
 
     const seenBg = new Uint8Array(nPx);
     const maxHole = Math.floor(nPx * 0.008);
@@ -3253,7 +3252,7 @@ window._faydaLabHelpers = (function () {
         if (!bgFlood[idx] && isOuterBg(idx)) { bgFlood[idx] = 1; q[tail++] = idx; }
       }
     }
-    for (let y = 0; y < Math.floor(h * 0.90); y++) {
+    for (let y = 0; y < Math.floor(h * 0.72); y++) {
       for (const x of [0, 1, 2, w - 3, w - 2, w - 1]) {
         if (x < 0 || x >= w) continue;
         const idx = y * w + x;
@@ -3271,7 +3270,10 @@ window._faydaLabHelpers = (function () {
 
     const fgMask = new Uint8Array(nPx);
     for (let i = 0; i < nPx; i++) {
-      if (!bgFlood[i] && probArr[i] >= 0.36) fgMask[i] = 1;
+      if (bgFlood[i]) continue;
+      const x = i % w, y = (i / w) | 0;
+      const inTorso = (y >= h * 0.62 && x >= w * 0.12 && x <= w * 0.88);
+      if (probArr[i] >= (inTorso ? 0.14 : 0.34)) fgMask[i] = 1;
     }
 
     keepPrimaryAndFillHoles(fgMask, w, h);
@@ -3298,13 +3300,13 @@ window._faydaLabHelpers = (function () {
       }
     }
     if (maxX > minX + 4 && maxY > minY + 4) {
-      const padX = Math.max(2, Math.round((maxX - minX) * 0.025));
-      const padTop = Math.max(4, Math.round((maxY - minY) * 0.055));
-      const padBot = Math.max(2, Math.round((maxY - minY) * 0.015));
+      const padX = Math.max(2, Math.round((maxX - minX) * 0.02));
+      const padTop = Math.max(4, Math.round((maxY - minY) * 0.04));
       const sx = Math.max(0, minX - padX);
       const sy = Math.max(0, minY - padTop);
       const sw = Math.min(w - sx, (maxX - minX) + padX * 2);
-      const sh = Math.min(h - sy, (maxY - minY) + padTop + padBot);
+      const bottomY = maxY >= h - Math.max(6, Math.round(h * 0.04)) ? h : Math.min(h, maxY + 2);
+      const sh = Math.min(h - sy, bottomY - sy);
       const out = document.createElement("canvas");
       out.width = sw;
       out.height = sh;
@@ -3692,7 +3694,7 @@ function runPrecisionPersonCutout(srcCanvas, keepWhite, strengthOverride, rawRef
       if (!bgMask[idx] && canSeed(x, y)) { bgMask[idx] = 1; q[tail++] = idx; }
     }
   }
-  const sideEnd = Math.floor(h * 0.88);
+  const sideEnd = Math.floor(h * 0.72);
   for (let y = 0; y < sideEnd; y++) {
     for (const x of [0, 1, 2, w - 3, w - 2, w - 1]) {
       if (x < 0 || x >= w) continue;
@@ -5080,10 +5082,11 @@ window.faydaBuildPrintablePdf = async function(rawResident, fallbackFan, fallbac
     if (!im) return;
     const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
     if (!iw || !ih) return;
-    const sc = Math.max(w / iw, h / ih);
-    const sw = w / sc, sh = h / sc;
-    const sx0 = (iw - sw) / 2, sy0 = Math.max(0, (ih - sh) * 0.12);
-    ctx.drawImage(im, sx0, sy0, sw, sh, x, y, w, h);
+    const sc = Math.min(w / iw, h / ih);
+    const dw = iw * sc, dh = ih * sc;
+    const dx = x + (w - dw) * 0.5;
+    const dy = y + (h - dh);
+    ctx.drawImage(im, 0, 0, iw, ih, dx, dy, dw, dh);
   }
 
   // Build 200-DPI A4 Canvas (1654 x 2339 px) matching official eFayda PDF geometry
