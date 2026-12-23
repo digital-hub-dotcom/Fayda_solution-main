@@ -411,6 +411,15 @@ let U = Lg("user"),
     const act = btn.dataset.act;
     closeMenu();
 
+    if (act === "direct-message") {
+      if (typeof window.openFaydaChat === "function") {
+        window.openFaydaChat();
+      } else {
+        notify("Direct Message is loading — please try again.", "err");
+      }
+      return;
+    }
+
     if (act === "theme") {
       applyTheme(SET.theme === "dark" ? "light" : "dark");
       return;
@@ -555,7 +564,7 @@ let U = Lg("user"),
     const targetHash = "#/" + (p === "buy" ? "pricing" : p);
     document.querySelectorAll("#hdr nav a, #bnav nav a").forEach(a => a.classList.toggle("on", a.hash === targetHash));
     if (U && U.email) {
-      if (Q("#av-init")) Q("#av-init").textContent = U.email[0].toUpperCase();
+      if (Q("#av-init")) (() => { const _el = Q("#av-init"); if (!_el) return; const _ch = (U.email[0].toUpperCase()); let _b = _el.querySelector("#av-dm-badge"); _el.textContent = _ch; if (!_b) { _b = document.createElement("span"); _b.id = "av-dm-badge"; _b.className = "dm-menu-badge"; _b.style.cssText = "display:none;position:absolute;top:-5px;right:-5px;padding:1px 5px;font-size:10px;line-height:1.25;min-width:16px;text-align:center"; } const _u = Number(window._faydaDmUnread || 0); _b.textContent = String(_u); _b.style.display = _u > 0 ? "inline-block" : "none"; _el.appendChild(_b); })();
       if (Q("#av-short")) Q("#av-short").textContent = U.email;
       Q("#av-email").textContent = U.email;
     }

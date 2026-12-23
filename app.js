@@ -787,14 +787,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "427",
+    version: "429",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v427", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v429", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -5330,6 +5330,7 @@ window.faydaApplyStarToAllTemplates = function() {};
   let msgOpen = false;
   let lastId = 0;
   let allMsgs = [];
+  let activeEmail = "";
 
   function ensureMsgDialog() {
     let box = document.getElementById("cust-msg-box");
@@ -5337,7 +5338,7 @@ window.faydaApplyStarToAllTemplates = function() {};
       box = document.createElement("div");
       box.id = "cust-msg-box";
       box.setAttribute("role", "dialog");
-      box.setAttribute("aria-label", "Direct Message Support");
+      box.setAttribute("aria-label", "Direct Message");
       box.style.cssText = "display:none;position:fixed;right:20px;bottom:20px;z-index:9995;width:360px;max-width:calc(100vw - 24px);background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;border-radius:16px;box-shadow:0 20px 50px rgba(15,23,42,.22);font-family:'Plus Jakarta Sans',system-ui,sans-serif;overflow:hidden;";
       box.innerHTML =
         '<div id="cust-box-hdr" style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;background:linear-gradient(135deg,#0f3d46 0%,#0f766e 100%);color:#ffffff;user-select:none;">' +
@@ -5347,7 +5348,7 @@ window.faydaApplyStarToAllTemplates = function() {};
         '    </span>' +
         '    <div style="line-height:1.25;min-width:0;">' +
         '      <div style="font-weight:700;font-size:14px;display:flex;align-items:center;gap:6px;">Direct Message <span id="cust-msg-badge" style="display:none;background:#ef4444;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;">0</span></div>' +
-        '      <div style="font-size:11.5px;color:#ccfbf1;opacity:0.95;">Support Team • Online</div>' +
+        '      <div style="font-size:11.5px;color:#ccfbf1;opacity:0.95;">Admin Support • Live Chat</div>' +
         '    </div>' +
         '  </div>' +
         '  <button type="button" id="cust-box-close" aria-label="Close Direct Message" style="width:30px;height:30px;border-radius:8px;background:rgba(255,255,255,0.14);border:0;color:#ffffff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;">' +
@@ -5355,9 +5356,9 @@ window.faydaApplyStarToAllTemplates = function() {};
         '  </button>' +
         '</div>' +
         '<div id="cust-box-body" style="display:block;padding:12px;background:#f8fafc;">' +
-        '  <div id="cust-msg-list" style="height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px;padding:2px 2px 4px;font-size:13px;"></div>' +
+        '  <div id="cust-msg-list" style="height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px;padding:2px 2px 4px;font-size:13px;"></div>' +
         '  <div style="display:flex;gap:8px;align-items:center;">' +
-        '    <input id="cust-msg-inp" type="text" placeholder="Type your message to support..." style="flex:1;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:13px;background:#ffffff;color:#0f172a;outline:none;" />' +
+        '    <input id="cust-msg-inp" type="text" maxlength="1000" placeholder="Type your message to admin..." style="flex:1;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:13px;background:#ffffff;color:#0f172a;outline:none;" />' +
         '    <button type="button" id="cust-msg-send" style="display:inline-flex;align-items:center;gap:6px;padding:10px 14px;border:0;border-radius:10px;background:#0f766e;color:#ffffff;font-weight:600;font-size:13px;cursor:pointer;flex:none;">' +
         '      <span>Send</span>' +
         '      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>' +
@@ -5379,18 +5380,32 @@ window.faydaApplyStarToAllTemplates = function() {};
     const n = Number(unread || 0);
     window._faydaDmUnread = n;
     const show = n > 0 && !msgOpen;
-    const badge = document.getElementById("cust-msg-badge");
-    if (badge) { badge.textContent = String(n); badge.style.display = show ? "inline-block" : "none"; }
-    const setBadge = document.getElementById("set-dm-badge");
-    if (setBadge) { setBadge.textContent = String(n); setBadge.style.display = show ? "inline-block" : "none"; }
+    ["cust-msg-badge", "set-dm-badge", "dm-menu-badge", "av-dm-badge"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.textContent = String(n);
+        el.style.display = show ? "inline-block" : "none";
+      }
+    });
+  }
+
+  function syncAccountState(u) {
+    const em = u && u.email ? String(u.email).toLowerCase() : "";
+    if (em !== activeEmail) {
+      activeEmail = em;
+      lastId = 0;
+      allMsgs = [];
+    }
   }
 
   function openFaydaChat() {
     const u = getCustUser();
     if (!u) {
-      if (typeof window.notify === "function") window.notify("Please sign in to send a Direct Message", "err");
+      if (typeof window.notify === "function") window.notify("Please sign in to use Direct Message", "err");
+      else if (typeof toast === "function") toast("Please sign in to use Direct Message", "err");
       return;
     }
+    syncAccountState(u);
     const box = ensureMsgDialog();
     msgOpen = true;
     box.style.display = "block";
@@ -5416,23 +5431,40 @@ window.faydaApplyStarToAllTemplates = function() {};
     if (e.key === "Escape" && msgOpen) closeFaydaChat();
   });
 
+  function fmtMsgTime(tVal) {
+    try {
+      if (typeof window.fmtFaydaDateParts === "function") {
+        const pts = window.fmtFaydaDateParts(tVal);
+        if (pts) return pts.date + " " + pts.time;
+      }
+      const d = new Date(Number(tVal));
+      if (!isNaN(d.getTime())) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    } catch (_) {}
+    return "";
+  }
+
   function renderCustMsgs() {
     const list = document.getElementById("cust-msg-list");
     if (!list) return;
     if (!allMsgs.length) {
       list.innerHTML =
         '<div style="color:#64748b;text-align:center;margin:auto;padding:24px 12px;">' +
-        '<div style="font-weight:600;color:#334155;margin-bottom:4px;">Start a conversation</div>' +
-        '<div style="font-size:12px;">Send a direct message to the admin support team.</div>' +
+        '<div style="font-weight:600;color:#334155;margin-bottom:4px;">Direct Message</div>' +
+        '<div style="font-size:12px;">Send a message to Admin or read replies here.</div>' +
         '</div>';
       return;
     }
     list.innerHTML = allMsgs.map(m => {
-      const mine = m.from === "user";
-      const safe = String(m.text || "").replace(/[&<>"]/g, ch => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[ch]));
+      const mine = (m.from === "user" || m.sender === "user");
+      const bodyTxt = m.text !== undefined ? m.text : (m.body || "");
+      const safe = String(bodyTxt).replace(/[&<>"]/g, ch => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[ch]));
+      const ts = fmtMsgTime(m.t || m.ts);
       return (
-        '<div style="align-self:' + (mine ? "flex-end" : "flex-start") + ';max-width:84%;padding:9px 12px;border-radius:' + (mine ? "12px 12px 3px 12px" : "12px 12px 12px 3px") + ';background:' + (mine ? "#0f766e" : "#ffffff") + ';color:' + (mine ? "#ffffff" : "#0f172a") + ';border:' + (mine ? "none" : "1px solid #e2e8f0") + ';box-shadow:0 1px 2px rgba(15,23,42,.05);line-height:1.4;word-break:break-word;">' +
+        '<div style="align-self:' + (mine ? "flex-end" : "flex-start") + ';max-width:85%;display:flex;flex-direction:column;align-items:' + (mine ? "flex-end" : "flex-start") + ';gap:2px;">' +
+        '  <div style="font-size:10.5px;color:#64748b;padding:0 4px;">' + (mine ? "You" : "Admin") + (ts ? " · " + ts : "") + '</div>' +
+        '  <div style="padding:9px 12px;border-radius:' + (mine ? "12px 12px 3px 12px" : "12px 12px 12px 3px") + ';background:' + (mine ? "#0f766e" : "#ffffff") + ';color:' + (mine ? "#ffffff" : "#0f172a") + ';border:' + (mine ? "none" : "1px solid #e2e8f0") + ';box-shadow:0 1px 2px rgba(15,23,42,.05);line-height:1.4;word-break:break-word;">' +
         safe +
+        '  </div>' +
         '</div>'
       );
     }).join("");
@@ -5443,46 +5475,95 @@ window.faydaApplyStarToAllTemplates = function() {};
     const u = getCustUser();
     if (!u) {
       if (msgOpen) closeFaydaChat();
+      syncAccountState(null);
       setUnreadIndicators(0);
       return;
     }
-    if (!window.FaydaBridge || typeof window.FaydaBridge.rpc !== "function") return;
+    syncAccountState(u);
+    if (!window.FaydaBridge) return;
+    let res = null;
     try {
-      const res = await window.FaydaBridge.rpc("fayda_msg_list", { p_token: u.token, p_since: lastId, p_open: !!markRead });
-      if (res && Array.isArray(res.messages) && res.messages.length) {
-        res.messages.forEach(m => {
-          if (!allMsgs.some(x => x.id === m.id)) allMsgs.push(m);
-          if (m.id > lastId) lastId = m.id;
-        });
-        if (msgOpen) renderCustMsgs();
+      if (typeof window.FaydaBridge.rpc === "function") {
+        res = await window.FaydaBridge.rpc("fayda_msg_list", { p_token: u.token, p_since: lastId, p_open: !!markRead });
       }
-      setUnreadIndicators(Number((res && res.unread) || 0));
-    } catch (_) {}
+    } catch (_) {
+      try {
+        if (typeof window.FaydaBridge.call === "function") {
+          res = await window.FaydaBridge.call("listMessages", { token: u.token, since: lastId, open: !!markRead });
+        }
+      } catch (__) {}
+    }
+    if (res && Array.isArray(res.messages) && res.messages.length) {
+      res.messages.forEach(m => {
+        const norm = {
+          id: m.id,
+          from: m.from || m.sender || "admin",
+          text: m.text !== undefined ? m.text : (m.body || ""),
+          t: m.t || m.ts || Date.now(),
+          read: m.read
+        };
+        if (!allMsgs.some(x => x.id === norm.id)) allMsgs.push(norm);
+        if (Number(norm.id) > lastId) lastId = Number(norm.id);
+      });
+      if (msgOpen) renderCustMsgs();
+    }
+    if (res && res.unread !== undefined) {
+      setUnreadIndicators(Number(res.unread || 0));
+    }
   }
 
   async function sendCustMsg() {
     const u = getCustUser();
     const inp = document.getElementById("cust-msg-inp");
+    const sendBtn = document.getElementById("cust-msg-send");
     if (!u || !inp || !window.FaydaBridge) return;
     const text = inp.value.trim();
     if (!text) return;
     inp.value = "";
+    if (sendBtn) sendBtn.disabled = true;
     try {
-      const res = await window.FaydaBridge.rpc("fayda_msg_send", { p_token: u.token, p_text: text });
+      let res = null;
+      try {
+        if (typeof window.FaydaBridge.rpc === "function") {
+          res = await window.FaydaBridge.rpc("fayda_msg_send", { p_token: u.token, p_text: text });
+        }
+      } catch (err1) {
+        if (typeof window.FaydaBridge.call === "function") {
+          res = await window.FaydaBridge.call("sendMessage", { token: u.token, text });
+        } else {
+          throw err1;
+        }
+      }
       if (res && res.message) {
-        if (!allMsgs.some(x => x.id === res.message.id)) allMsgs.push(res.message);
-        if (res.message.id > lastId) lastId = res.message.id;
+        const m = res.message;
+        const norm = {
+          id: m.id,
+          from: m.from || m.sender || "user",
+          text: m.text !== undefined ? m.text : (m.body || text),
+          t: m.t || m.ts || Date.now(),
+          read: m.read
+        };
+        if (!allMsgs.some(x => x.id === norm.id)) allMsgs.push(norm);
+        if (Number(norm.id) > lastId) lastId = Number(norm.id);
         renderCustMsgs();
       }
-    } catch (_) {}
+    } catch (err) {
+      inp.value = text;
+      const msg = (err && err.message) ? err.message : "Could not send message";
+      if (typeof window.notify === "function") window.notify(msg, "err");
+      else if (typeof toast === "function") toast(msg, "err");
+    } finally {
+      if (sendBtn) sendBtn.disabled = false;
+      inp.focus();
+    }
   }
 
-  // Keep widget hidden by default; only poll unread badges quietly in background
+  setTimeout(() => { if (getCustUser()) pollCustMsgs(false); }, 1500);
   setInterval(() => {
     const u = getCustUser();
     if (!u && msgOpen) closeFaydaChat();
     if (!document.hidden && u) pollCustMsgs(msgOpen);
-  }, 5000);
+  }, 4000);
 })();
 
 
