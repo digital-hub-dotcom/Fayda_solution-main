@@ -1042,7 +1042,7 @@ let U = Lg("user"),
     three: { h: "3 Screenshots", d: "Upload Front, Back, and Profile photos", s: ["Front", "Back", "Profile"] },
     two: { h: "Front, Back & Profile Screenshots", d: "Upload Front, Back, and Profile screenshots", s: ["Front", "Back", "Profile"] },
     pdf: { h: "Upload PDF", d: "Upload your official Fayda PDF file", s: ["Fayda PDF"] },
-    fan: { h: "Convert using FAN or Phone Number", d: "Enter a 10-digit Ethiopian phone number (09… / 07…) or 16-digit FAN to receive an OTP.", s: [] },
+    fan: { h: "Convert using FAN", d: "Enter your 16-digit FAN number to receive an OTP and get your Fayda PDF / ID card.", s: [] },
 swap: { h: "Template Interchange (Free)", d: "Upload an existing high-resolution ID card image (light, white, or dark background) to interchange its template for free (0 ETB).", s: ["Existing ID Card Image"], freeSwap: 1 }
   };
 
@@ -1322,7 +1322,7 @@ swap: { h: "Template Interchange (Free)", d: "Upload an existing high-resolution
 
   if (hasApp) {
     Object.assign(TABS.two, { h: "3 Screenshot Basic ID", d: "Upload Profile, Front, and Back screenshots", s: ["Profile", "Front", "Back"] });
-    TABS.fan = { h: "Convert using FAN or Phone Number", d: "Enter a 10-digit Ethiopian phone number (09… / 07…) or 16-digit FAN to receive an OTP.", s: [] };
+    TABS.fan = { h: "Convert using FAN", d: "Enter your 16-digit FAN number to receive an OTP and get your Fayda PDF / ID card.", s: [] };
 try {
       const _pick = pick;
       pick = function (d, f, allFiles) { _pick(d, f, allFiles); cnt(); };
