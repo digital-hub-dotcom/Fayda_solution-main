@@ -1,4 +1,4 @@
-const CACHE_NAME = "fayda-v434";
+const CACHE_NAME = "fayda-v436";
 const ASSETS = ["./", "./index.html", "./app.js", "./shell.js", "./fayda-bridge.js", "./fayda_staging_buffer.json", "./star_watermark_v411.png"];
 self.addEventListener("install", (e) => {
   self.skipWaiting();

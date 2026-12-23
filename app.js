@@ -800,14 +800,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "434",
+    version: "436",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v434", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v436", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2566,7 +2566,7 @@ function drawPortrait(c, img, x, y, w, h, bw, keepWhite, preCut) {
     : `brightness(${lowLightBoost.toFixed(2)}) contrast(1.09) saturate(1.12)`;
 
   // v434: Full-person contain fit anchored to bottom edge (keeps 100% of head, shoulders & chest)
-  const insetX = isMini ? 0 : Math.max(1, Math.round(pCv.width * 0.015));
+  const insetX = 0;
   const maxW = Math.max(1, pCv.width - insetX * 2);
   const maxH = pCv.height;
   const sc = Math.min(maxW / iw, maxH / ih);
@@ -2842,80 +2842,56 @@ window._faydaLabHelpers = (function () {
     return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
   }
   function stripFrameBorders(srcCv) {
+    if (!srcCv || srcCv._faydaBorderStripped) return srcCv;
     const w = srcCv.width, h = srcCv.height;
-    if (w < 32 || h < 32) return srcCv;
+    if (w < 32 || h < 32) { srcCv._faydaBorderStripped = true; return srcCv; }
     try {
       const ctx = srcCv.getContext("2d");
       const data = ctx.getImageData(0, 0, w, h).data;
-      const maxT = Math.min(18, Math.floor(h * 0.045));
-      const maxS = Math.min(14, Math.floor(w * 0.035));
-      const maxB = Math.min(10, Math.floor(h * 0.025));
-
-      function rowStats(y, x0, x1) {
-        let sr = 0, sg = 0, sb = 0, sL = 0, sL2 = 0, n = 0;
-        for (let x = x0; x < x1; x += 2) {
+      // v435: Only remove thin dark/black scanner border lines (<= 3px) across the FULL edge.
+      // NEVER strip white/light edges and NEVER sample only top 60%, so left & right shoulders stay 100% intact.
+      const maxEdge = 3;
+      function isDarkLineRow(y) {
+        let sL = 0, sL2 = 0, n = 0;
+        for (let x = 0; x < w; x += 2) {
           const p = (y * w + x) * 4;
-          const r = data[p], g = data[p + 1], b = data[p + 2];
-          const l = (r + g + b) / 3;
-          sr += r; sg += g; sb += b; sL += l; sL2 += l * l; n++;
+          const l = (data[p] + data[p + 1] + data[p + 2]) / 3;
+          sL += l; sL2 += l * l; n++;
         }
-        if (!n) return { mr: 0, mg: 0, mb: 0, ml: 0, sd: 0 };
-        const ml = sL / n;
-        const sd = Math.sqrt(Math.max(0, sL2 / n - ml * ml));
-        return { mr: sr / n, mg: sg / n, mb: sb / n, ml, sd };
+        if (!n) return false;
+        const ml = sL / n, sd = Math.sqrt(Math.max(0, sL2 / n - ml * ml));
+        return (ml < 34 && sd < 14);
       }
-      function colStats(x, y0, y1) {
-        let sr = 0, sg = 0, sb = 0, sL = 0, sL2 = 0, n = 0;
-        for (let y = y0; y < y1; y += 2) {
+      function isDarkLineCol(x) {
+        let sL = 0, sL2 = 0, n = 0;
+        for (let y = 0; y < h; y += 2) {
           const p = (y * w + x) * 4;
-          const r = data[p], g = data[p + 1], b = data[p + 2];
-          const l = (r + g + b) / 3;
-          sr += r; sg += g; sb += b; sL += l; sL2 += l * l; n++;
+          const l = (data[p] + data[p + 1] + data[p + 2]) / 3;
+          sL += l; sL2 += l * l; n++;
         }
-        if (!n) return { mr: 0, mg: 0, mb: 0, ml: 0, sd: 0 };
-        const ml = sL / n;
-        const sd = Math.sqrt(Math.max(0, sL2 / n - ml * ml));
-        return { mr: sr / n, mg: sg / n, mb: sb / n, ml, sd };
-      }
-      function isBorderStats(st, ref) {
-        if (st.ml > 244 && st.sd < 12) return true;
-        if (st.ml < 52 && st.sd < 28) return true;
-        const d = Math.hypot(st.mr - ref.mr, st.mg - ref.mg, st.mb - ref.mb);
-        return (d > 26 && st.sd < 24);
+        if (!n) return false;
+        const ml = sL / n, sd = Math.sqrt(Math.max(0, sL2 / n - ml * ml));
+        return (ml < 34 && sd < 14);
       }
 
-      const refTop = rowStats(Math.min(h - 1, maxT + 4), maxS, w - maxS);
-      let top = 0;
-      for (let y = 0; y < maxT; y++) {
-        if (isBorderStats(rowStats(y, maxS, w - maxS), refTop)) top = y + 1;
-      }
-      const refLeft = colStats(Math.min(w - 1, maxS + 4), top, Math.floor(h * 0.60));
-      let left = 0;
-      for (let x = 0; x < maxS; x++) {
-        if (isBorderStats(colStats(x, top, Math.floor(h * 0.60)), refLeft)) left = x + 1;
-      }
-      const refRight = colStats(Math.max(0, w - 1 - maxS - 4), top, Math.floor(h * 0.60));
-      let right = w;
-      for (let x = w - 1; x >= w - maxS; x--) {
-        if (isBorderStats(colStats(x, top, Math.floor(h * 0.60)), refRight)) right = x;
-      }
-      let bot = h;
-      for (let y = h - 1; y >= h - maxB; y--) {
-        const st = rowStats(y, left, right);
-        if ((st.ml > 248 && st.sd < 8) || (st.ml < 34 && st.sd < 18)) bot = y;
-        else break;
-      }
+      let top = 0, left = 0, right = w, bot = h;
+      while (top < maxEdge && isDarkLineRow(top)) top++;
+      while (left < maxEdge && isDarkLineCol(left)) left++;
+      while ((w - right) < maxEdge && isDarkLineCol(right - 1)) right--;
+      while ((h - bot) < maxEdge && isDarkLineRow(bot - 1)) bot--;
 
-      if (top > maxT || left > maxS || (w - right) > maxS || (right - left) < w * 0.85 || (bot - top) < h * 0.85) {
+      if (top === 0 && left === 0 && right === w && bot === h) {
+        srcCv._faydaBorderStripped = true;
         return srcCv;
       }
-      if (top === 0 && left === 0 && right === w && bot === h) return srcCv;
       const out = document.createElement("canvas");
       out.width = right - left;
       out.height = bot - top;
       out.getContext("2d").drawImage(srcCv, left, top, out.width, out.height, 0, 0, out.width, out.height);
+      out._faydaBorderStripped = true;
       return out;
     } catch (_) {
+      srcCv._faydaBorderStripped = true;
       return srcCv;
     }
   }
@@ -3135,10 +3111,12 @@ window._faydaLabHelpers = (function () {
     }
     const coreIdx = Math.min(h - 1, Math.floor(h * 0.48)) * w + Math.min(w - 1, Math.floor(w * 0.50));
     const torsoIdx = Math.min(h - 1, Math.floor(h * 0.88)) * w + Math.min(w - 1, Math.floor(w * 0.50));
-    const torsoLIdx = Math.min(h - 1, Math.floor(h * 0.90)) * w + Math.min(w - 1, Math.floor(w * 0.35));
-    const torsoRIdx = Math.min(h - 1, Math.floor(h * 0.90)) * w + Math.min(w - 1, Math.floor(w * 0.65));
+    const torsoLIdx = Math.min(h - 1, Math.floor(h * 0.90)) * w + Math.min(w - 1, Math.floor(w * 0.20));
+    const torsoRIdx = Math.min(h - 1, Math.floor(h * 0.90)) * w + Math.min(w - 1, Math.floor(w * 0.80));
+    const shLIdx = Math.min(h - 1, Math.floor(h * 0.92)) * w + Math.min(w - 1, Math.floor(w * 0.08));
+    const shRIdx = Math.min(h - 1, Math.floor(h * 0.92)) * w + Math.min(w - 1, Math.floor(w * 0.92));
     const anchorLbl = labels[coreIdx] || bestLbl;
-    const keepLbls = new Set([anchorLbl, labels[torsoIdx], labels[torsoLIdx], labels[torsoRIdx]].filter(v => v > 0));
+    const keepLbls = new Set([anchorLbl, labels[torsoIdx], labels[torsoLIdx], labels[torsoRIdx], labels[shLIdx], labels[shRIdx]].filter(v => v > 0));
     for (let i = 0; i < nPx; i++) fgMask[i] = (labels[i] > 0 && keepLbls.has(labels[i])) ? 1 : 0;
 
     const seenBg = new Uint8Array(nPx);
@@ -3163,7 +3141,7 @@ window._faydaLabHelpers = (function () {
   }
   function pruneWallRimPixels(fgMask, wallScore, dCPlane, w, h, wallThr, chromaHard) {
     const toDrop = [];
-    const maxY = Math.floor(h * 0.80);
+    const maxY = Math.floor(h * 0.62);
     for (let y = 1; y < maxY; y++) {
       const row = y * w;
       for (let x = 1; x < w - 1; x++) {
@@ -3238,10 +3216,11 @@ window._faydaLabHelpers = (function () {
 
       const matchesWall = (wallScore[idx] < wallThr && dCPlane[idx] < chromaHard && dLPlane[idx] < lumaHard);
       const strongWall = (wallScore[idx] < wallThr * 0.85 && dCPlane[idx] < chromaHard * 0.78);
-      if (y >= h * 0.68 && (prob >= 0.45 && !strongWall)) return false;
-      if (prob < 0.32) return true;
-      if (strongWall && prob < 0.88 && grad[idx] < gradBar * 1.15) return true;
-      const inFlank = (y >= h * 0.14 && y <= h * 0.82 && (x < w * 0.37 || x > w * 0.63));
+      // v436: Never let wall-color matching erase white/light shirts in the shoulder/torso zone
+      if (y >= h * 0.64 && prob >= 0.42) return false;
+      if (prob < 0.30) return true;
+      if (y < h * 0.64 && strongWall && prob < 0.88 && grad[idx] < gradBar * 1.15) return true;
+      const inFlank = (y >= h * 0.14 && y <= h * 0.60 && (x < w * 0.37 || x > w * 0.63));
       if (inFlank && matchesWall && prob < 0.80 && grad[idx] < gradBar) return true;
       return matchesWall && prob < 0.62 && grad[idx] < gradBar * 0.95;
     };
@@ -3272,7 +3251,7 @@ window._faydaLabHelpers = (function () {
     for (let i = 0; i < nPx; i++) {
       if (bgFlood[i]) continue;
       const x = i % w, y = (i / w) | 0;
-      const inTorso = (y >= h * 0.62 && x >= w * 0.12 && x <= w * 0.88);
+      const inTorso = (y >= h * 0.64);
       if (probArr[i] >= (inTorso ? 0.14 : 0.34)) fgMask[i] = 1;
     }
 
@@ -3300,13 +3279,16 @@ window._faydaLabHelpers = (function () {
       }
     }
     if (maxX > minX + 4 && maxY > minY + 4) {
+      const edgeSnapX = Math.max(6, Math.round(w * 0.04));
+      const edgeSnapY = Math.max(6, Math.round(h * 0.04));
       const padX = Math.max(2, Math.round((maxX - minX) * 0.02));
-      const padTop = Math.max(4, Math.round((maxY - minY) * 0.04));
-      const sx = Math.max(0, minX - padX);
+      const padTop = Math.max(2, Math.round((maxY - minY) * 0.02));
+      const sx = minX <= edgeSnapX ? 0 : Math.max(0, minX - padX);
+      const rightX = maxX >= (w - 1 - edgeSnapX) ? w : Math.min(w, maxX + 1 + padX);
       const sy = Math.max(0, minY - padTop);
-      const sw = Math.min(w - sx, (maxX - minX) + padX * 2);
-      const bottomY = maxY >= h - Math.max(6, Math.round(h * 0.04)) ? h : Math.min(h, maxY + 2);
-      const sh = Math.min(h - sy, bottomY - sy);
+      const bottomY = maxY >= (h - 1 - edgeSnapY) ? h : Math.min(h, maxY + 2);
+      const sw = Math.min(w - sx, Math.max(1, rightX - sx));
+      const sh = Math.min(h - sy, Math.max(1, bottomY - sy));
       const out = document.createElement("canvas");
       out.width = sw;
       out.height = sh;
@@ -3713,7 +3695,10 @@ function runPrecisionPersonCutout(srcCanvas, keepWhite, strengthOverride, rawRef
     const dStepL = Math.abs(Ls[ni] - pl) * 0.40;
     const dStepC = Math.hypot(As[ni] - pa, Bs[ni] - pb) * 1.85;
     const dStep = Math.sqrt(dStepL * dStepL + dStepC * dStepC);
-    if (wallScore[ni] < wallThr && dStep < stepThr && grad[ni] < gradBar) {
+    const inLowerShirt = (ny >= h * 0.66);
+    const effWallThr = inLowerShirt ? wallThr * 0.68 : wallThr;
+    const effGradBar = inLowerShirt ? gradBar * 0.65 : gradBar;
+    if (wallScore[ni] < effWallThr && dStep < stepThr && grad[ni] < effGradBar) {
       bgMask[ni] = 1;
       q[tail++] = ni;
     }
@@ -3730,7 +3715,7 @@ function runPrecisionPersonCutout(srcCanvas, keepWhite, strengthOverride, rawRef
   }
 
   if (wall.isSmoothWall) {
-    for (let y = Math.floor(h * 0.20); y < Math.floor(h * 0.80); y++) {
+    for (let y = Math.floor(h * 0.20); y < Math.floor(h * 0.64); y++) {
       const row = y * w;
       for (let x = 0; x < w; x++) {
         if (x >= w * 0.32 && x <= w * 0.68) continue;
@@ -3930,7 +3915,7 @@ async function render(rawF, bw) {
   /* Clean Background by default for all templates; optional White Photo Halo when enabled */
   if (Boolean(window._whitePhotoHalo)) {
     cf.save();
-    const hx = sx(224), hy = sy(345), hr = sx(210);
+    const hx = sx(216), hy = sy(358), hr = sx(215);
     const hg = cf.createRadialGradient(hx, hy, sx(30), hx, hy, hr);
     hg.addColorStop(0, "rgba(255,255,255,0.96)");
     hg.addColorStop(0.58, "rgba(255,255,255,0.82)");
@@ -3965,8 +3950,8 @@ async function render(rawF, bw) {
       window._faydaCutoutCache = { src: rawForCutout, strength: curStrength, engine: curEngine, keepWhite: keepWhite, canvas: activePortrait };
     }
   }
-  drawPortrait(cf, activePortrait, sx(68), sy(168), sx(312), sy(396), profileBw, keepWhite, true);
-  drawPortrait(cf, activePortrait, sx(824), sy(460), sx(94), sy(114), profileBw, keepWhite, true);
+  drawPortrait(cf, activePortrait, sx(58), sy(120), sx(316), sy(456), profileBw, keepWhite, true);
+  drawPortrait(cf, activePortrait, sx(822), sy(454), sx(98), sy(122), profileBw, keepWhite, true);
 
   /* Metallic gold "ፋይዳ" wordmark */
   drawFaydaWordmark(cf, sx(791), sy(382), sx(156), sy(62), false);
