@@ -82,7 +82,7 @@ let U = Lg("user"),
       P = _repairHist(Lg("purch") || []),
       TID = Number(Lg("tpl") || 1) || 1,
       SET = Lg("settings") || { tgChatId: "", theme: "light" },
-      pg = 0, rp = 10, sel = new Set(), step = 1, pf = "", pfType = "", pfSessionId = "", pfPdfBase64 = "", pfPdfUrl = "", pfImageUrl = "", pfResident = null, pfRaw = null, signup = 0;
+      pg = 0, rp = 10, sel = new Set(), step = 1, pf = "", pfType = "", pfSessionId = "", pfPdfBase64 = "", pfPdfUrl = "", pfImageUrl = "", pfResident = null, signup = 0;
   function _parseFanNumber(raw) {
     const digits = String(raw || "").replace(/\D/g, "");
     if (!digits) return { ok: false, value: "", digits: "", label: "Enter your 16-digit FAN number." };
@@ -117,7 +117,7 @@ let U = Lg("user"),
     } catch (_) {}
   }
   function _resetOtpSess() {
-    step = 1; pfType = ""; pfSessionId = ""; pfPdfBase64 = ""; pfPdfUrl = ""; pfImageUrl = ""; pfResident = null; pfRaw = null;
+    step = 1; pfType = ""; pfSessionId = ""; pfPdfBase64 = ""; pfPdfUrl = ""; pfImageUrl = ""; pfResident = null;
     try { sessionStorage.removeItem("fayda_otp_session_v421"); } catch (_) {}
   }
 
@@ -2104,18 +2104,23 @@ async function rerenderAllHistoryToCurrentTemplate() {
     } else if (step === 3) {
       const feeEtb = unitRate();
       const hasPdf = Boolean(pfPdfBase64 || pfPdfUrl);
-      const mappedPreview = (pfResident && typeof window.faydaMapResidentJson === "function")
-        ? window.faydaMapResidentJson(pfRaw || pfResident, pf).fields
-        : {};
-      const pName = mappedPreview.full_name_en || mappedPreview.full_name_am || "Verified Resident";
+      const mappedObj = (pfResident && typeof window.faydaMapResidentJson === "function")
+        ? window.faydaMapResidentJson(pfResident, pf)
+        : { fields: {}, photoUrl: "", qrUrl: "" };
+      const mappedPreview = mappedObj.fields || {};
+      const pName = [mappedPreview.full_name_am, mappedPreview.full_name_en].filter(Boolean).join(" / ") || "Verified Resident";
       const pPhone = mappedPreview.phone_number || "";
       const pFin = mappedPreview.id_number || "";
+      const pDob = [mappedPreview.date_of_birth_eth, mappedPreview.date_of_birth].filter(Boolean).join(" | ");
+      const pAddr = [mappedPreview.region, mappedPreview.zone, mappedPreview.woreda].filter(Boolean).join(", ");
       const cardBtnId = hasPdf ? `${prefix}-convert` : (pfResident ? `${prefix}-render` : "");
       const infoLine = `${targetLabel}: ${pf}${pFin ? " · FIN: " + pFin : ""}${pPhone && pPhone !== pf ? " · " + pPhone : ""}`;
+      const extraLine = [pDob ? "DOB: " + pDob : "", mappedPreview.sex ? mappedPreview.sex : "", pAddr].filter(Boolean).join(" · ");
       html =
-        `<div class="ok" style="display:inline-block;margin-bottom:10px">✓ OTP Verified — ${hasPdf ? "PDF Ready" : "Record Ready"}</div>` +
-        `<div style="font-size:13px;line-height:1.5;background:var(--subtle);border-radius:10px;padding:10px 12px;margin-bottom:12px">` +
-        `<b>${pName}</b><br><small>${infoLine}</small></div>` +
+        `<div class="ok" style="display:inline-block;margin-bottom:10px">✓ OTP Verified — ${hasPdf ? "Official PDF Ready" : "Record Ready"}</div>` +
+        `<div style="display:flex;gap:10px;align-items:center;font-size:13px;line-height:1.5;background:var(--subtle);border-radius:10px;padding:10px 12px;margin-bottom:12px">` +
+        (mappedObj.photoUrl ? `<img src="${mappedObj.photoUrl}" alt="Photo" style="width:46px;height:56px;object-fit:cover;border-radius:6px;border:1px solid var(--border);flex:none">` : "") +
+        `<div style="min-width:0"><b>${pName}</b><br><small>${infoLine}</small>${extraLine ? `<br><small style="color:var(--muted)">${extraLine}</small>` : ""}</div></div>` +
         (pfImageUrl && !hasPdf && !pfResident ? `<div style="margin-bottom:12px"><img src="${pfImageUrl}" alt="Verified ID" style="max-width:100%;border-radius:8px;border:1px solid var(--border)"></div>` : "") +
         (cardBtnId ? `<button class="btn primary" type="button" id="${cardBtnId}" style="width:100%;margin-bottom:8px">✦ ID Card (${feeEtb} ETB)</button>` : "") +
         `<button class="btn ${cardBtnId ? "o" : "primary"}" type="button" id="${prefix}-p3" style="width:100%;margin-bottom:8px">⬇ Download PDF (${feeEtb} ETB)</button>` +
@@ -2204,15 +2209,17 @@ async function rerenderAllHistoryToCurrentTemplate() {
           };
           const r = await api("verifyOtp", vReq);
           if (r && r.ok !== false) {
-            pfRaw = r;
             pfPdfBase64 = r.pdf ? String(r.pdf).replace(/^data:application\/pdf;base64,/i, "") : "";
             pfPdfUrl = r.pdfUrl ? String(r.pdfUrl) : "";
             pfImageUrl = r.image ? String(r.image) : "";
-            pfResident = (r.resident && typeof r.resident === "object") ? r.resident : (r.raw && typeof r.raw === "object" ? r.raw : r);
+            pfResident = (r.resident && typeof r.resident === "object") ? r.resident : null;
             if ((!pfPdfBase64 || !pfPdfUrl) && typeof window.faydaFindPdfInPayload === "function") {
               const foundPdf = window.faydaFindPdfInPayload(r);
               if (!pfPdfBase64 && foundPdf.pdf) pfPdfBase64 = foundPdf.pdf;
               if (!pfPdfUrl && foundPdf.pdfUrl) pfPdfUrl = foundPdf.pdfUrl;
+            }
+            if (!pfPdfBase64 && !pfPdfUrl && !pfImageUrl && !pfResident) {
+              pfResident = r.raw || r;
             }
             step = 3;
             _saveOtpSess();
@@ -2243,7 +2250,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
           } else if (pfPdfUrl) {
             window.open(pfPdfUrl, "_blank", "noopener");
           } else if (typeof window.faydaBuildPrintablePdf === "function") {
-            const pdfBlob = await window.faydaBuildPrintablePdf(pfRaw || pfResident, pf, pfImageUrl);
+            const pdfBlob = await window.faydaBuildPrintablePdf(pfResident, pf, pfImageUrl);
             const blobUrl = URL.createObjectURL(pdfBlob);
             dl(blobUrl, (pf || "fayda") + ".pdf");
             setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
@@ -2327,7 +2334,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
         rdrBtn.textContent = "Generating ID Card…";
         try {
           if (location.hash.startsWith("#/pdf")) { location.hash = "#/home"; route(); }
-          const res = await window.faydaRenderResidentJson(pfRaw || pfResident, pf);
+          const res = await window.faydaRenderResidentJson(pfResident, pf);
           if (res && res.img) {
             const f = res.fields || {};
             const nowMs = Date.now();
