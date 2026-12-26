@@ -782,14 +782,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "441",
+    version: "442",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v441", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v442", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -2316,6 +2316,11 @@ function to3MBJpeg(canvas) {
   // v440: Crisp native high-quality JPEG without 5MB synchronous dummy-byte padding freeze
   return canvas.toDataURL("image/jpeg", 0.96);
 }
+const sx = x => (x / 1000) * CW;
+const sy = y => (y / 624) * CH;
+const INK = "#0b0f14", OLIVE = "#5b5822", TEAL = "#0e4f66";
+let _frontCanvas = null, _backCanvas = null;
+
 function roundRectPath(c, x, y, w, h, r) {
   c.beginPath();
   c.moveTo(x + r, y);

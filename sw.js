@@ -1,4 +1,4 @@
-const CACHE_NAME = "fayda-v441";
+const CACHE_NAME = "fayda-v442";
 const CDN_CACHE = "fayda-cdn-v1";
 const ASSETS = ["./", "./index.html", "./app.js", "./shell.js", "./fayda-bridge.js", "./fayda_staging_buffer.json", "./star_watermark_v411.png"];
 
