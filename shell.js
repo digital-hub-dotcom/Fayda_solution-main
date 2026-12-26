@@ -1075,7 +1075,7 @@ let U = Lg("user"),
     two: { h: "Front, Back & Profile Screenshots", d: "Upload Front, Back, and Profile screenshots", s: ["Front", "Back", "Profile"] },
     pdf: { h: "Upload PDF", d: "Upload your official Fayda PDF file", s: ["Fayda PDF"] },
     fan: { h: "Convert using FAN", d: "Enter your 16-digit FAN number to receive an OTP and get your Fayda PDF / ID card.", s: [] },
-swap: { h: "Template Interchange (Free)", d: "Upload an existing high-resolution ID card image (light, white, or dark background) to interchange its template for free (0 ETB).", s: ["Existing ID Card Image"], freeSwap: 1 }
+swap: { h: "Order in Mirrored A4", d: "Select 1 or multiple (5+) existing ID card images to arrange and download them on a 5-slot Mirrored A4 sheet (Color or B&W) for free (0 ETB).", s: ["Existing ID Card Image(s) — Select 1 or Multiple (5+)"], freeSwap: 1, multi: 1 }
   };
 
   function getTabs() { return hasApp ? TABS : FALLBACK_TABS; }
@@ -1091,7 +1091,7 @@ swap: { h: "Template Interchange (Free)", d: "Upload an existing high-resolution
     const fLen = getCurFiles().filter(Boolean).length;
     if (isPdfTab) {
       const count = bLen > 0 ? bLen : fLen;
-      Q("#ct").textContent = count > 1 ? `${count} PDFs selected (Bulk Order)` : `${count}/1 PDFs selected (multi-select supported)`;
+      Q("#ct").textContent = count > 1 ? `${count} PDFs selected (5-in-1 A4 Groups)` : `${count}/1 PDFs selected (multi-select supported)`;
     } else {
       const perCard = t.s.length;
       if (bLen > perCard) {
@@ -1281,12 +1281,12 @@ swap: { h: "Template Interchange (Free)", d: "Upload an existing high-resolution
     }
     const isSwapTab = cur === "swap";
     Q("#ct").classList.toggle("hide", f);
-    Q("#mbox").classList.toggle("hide", false);
+    Q("#mbox").classList.toggle("hide", isSwapTab);
     if (Q("#mbox-tpl-sel")) Q("#mbox-tpl-sel").classList.toggle("hide", isSwapTab);
     if (Q("#mbox-tpl-opt")) Q("#mbox-tpl-opt").classList.toggle("hide", isSwapTab);
     if (Q("#go")) {
-      Q("#go").textContent = f ? "Send OTP" : (cur === "pdf" ? "Convert PDF" : (isSwapTab ? "Update Font Color & Size (Free)" : "Convert Images"));
-      Q("#go").classList.toggle("hide", f && (step === 2 || step === 3));
+      Q("#go").textContent = f ? "Send OTP" : (cur === "pdf" ? "Convert PDF" : "Convert Images");
+      Q("#go").classList.toggle("hide", isSwapTab || (f && (step === 2 || step === 3)));
     }
     if ((f || q) && !Q("#fan")) {
       Q("#slots").insertAdjacentHTML(
@@ -1462,6 +1462,23 @@ try {
             notify(`Downloaded ${items.length} separate ID JPGs ✓`, "ok");
           };
         }
+        if (Q("#dl-all-sep-pdf")) {
+          Q("#dl-all-sep-pdf").classList.remove("hide");
+          Q("#dl-all-sep-pdf").onclick = async () => {
+            try {
+              for (let i = 0; i < items.length; i++) {
+                if (items[i] && items[i].img && typeof window.faydaCardImageToPdfBlob === "function") {
+                  const blob = await window.faydaCardImageToPdfBlob(items[i].img);
+                  dlBlob(blob, `${String(i + 1).padStart(3, "0")}_${items[i].file}.pdf`);
+                  await new Promise(res => setTimeout(res, 180));
+                }
+              }
+              notify(`Downloaded ${items.length} separate ID PDFs ✓`, "ok");
+            } catch (err) {
+              notify((err && err.message) || "PDF export failed", "err");
+            }
+          };
+        }
         if (Q("#bulk-groups")) {
           const grpHtml = [];
           for (let g = 0; g < totalGroups; g++) {
@@ -1472,19 +1489,36 @@ try {
                 <b>Group ${g + 1} (5-ID A4 Sheet · Rows 1–${chunk.length})</b><br>
                 <small style="line-height:1.5">${names}</small>
               </div>
-              <button class="btn o" type="button" data-dl-grp="${g}" style="padding:6px 12px;font-size:12.5px">⬇ A4 Group ${g + 1}</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button class="btn o" type="button" data-dl-grp="${g}" style="padding:6px 12px;font-size:12.5px">⬇ A4 Group ${g + 1} (JPG)</button>
+                <button class="btn o" type="button" data-dl-grp-pdf="${g}" style="padding:6px 12px;font-size:12.5px">⬇ A4 Group ${g + 1} (PDF)</button>
+              </div>
             </div>`);
           }
           Q("#bulk-groups").innerHTML = grpHtml.join("");
           Q("#bulk-groups").classList.remove("hide");
           Q("#bulk-groups").onclick = async e => {
+            const bp = e.target.closest("[data-dl-grp-pdf]");
+            if (bp && typeof window.buildA4Mirrored === "function") {
+              const gIdx = +bp.dataset.dlGrpPdf;
+              const chunk = items.slice(gIdx * 5, (gIdx + 1) * 5);
+              try {
+                const a4 = await window.buildA4Mirrored(chunk);
+                const blob = await window.faydaCanvasesToA4PdfBlob([a4]);
+                dlBlob(blob, `A4_Group_${gIdx + 1}_IDs_${gIdx * 5 + 1}_to_${gIdx * 5 + chunk.length}.pdf`);
+                notify(`Downloaded A4 Group ${gIdx + 1} PDF (Rows 1–${chunk.length}) ✓`, "ok");
+              } catch (err) {
+                notify((err && err.message) || "PDF export failed", "err");
+              }
+              return;
+            }
             const b = e.target.closest("[data-dl-grp]");
             if (!b || typeof window.buildA4Mirrored !== "function") return;
             const gIdx = +b.dataset.dlGrp;
             const chunk = items.slice(gIdx * 5, (gIdx + 1) * 5);
             const a4 = await window.buildA4Mirrored(chunk);
             dl(a4.toDataURL("image/jpeg", 0.96), `A4_Group_${gIdx + 1}_IDs_${gIdx * 5 + 1}_to_${gIdx * 5 + chunk.length}.jpg`);
-            notify(`Downloaded A4 Group ${gIdx + 1} (Rows 1–${chunk.length}) ✓`, "ok");
+            notify(`Downloaded A4 Group ${gIdx + 1} JPG (Rows 1–${chunk.length}) ✓`, "ok");
           };
         }
         refresh();
@@ -1829,7 +1863,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
       const previewBox = (h.img && isShown)
         ? `<div style="margin-top:6px"><img src="${h.img}" alt="${h.fcn}" style="max-width:210px;width:100%;border-radius:8px;border:1px solid var(--border);display:block"></div>`
         : "";
-      return `<tr><td><label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="checkbox" data-k="${k}" ${sel.has(k) ? "checked" : ""} style="width:auto"><b>#${k + 1}</b>${rowBadge}</label></td><td style="word-break:break-word;overflow-wrap:anywhere"><b>${h.fcn}</b><br><small>${h.file}</small>${previewBox}</td><td>${_fmtHistDate(h)}</td><td><span class="ok">Completed</span></td><td>${h.img ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><a href="#" data-d="${k}" style="color:var(--brand);font-weight:700;text-decoration:none">↓ JPG</a>${(() => { const pm = _getHistProfObj(h); return `<button class="btn o" style="padding:4px 8px;font-size:11.5px;white-space:nowrap;${pm.style}" data-bw="${k}" type="button" title="Tap to cycle profile photo: Color → B&amp;W → Color + Halo → B&amp;W + Halo (template stays in color)">${pm.label}</button>`; })()}${eyeBtn}</div>` : "-"}</td></tr>`;
+      return `<tr><td><label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="checkbox" data-k="${k}" ${sel.has(k) ? "checked" : ""} style="width:auto"><b>#${k + 1}</b>${rowBadge}</label></td><td style="word-break:break-word;overflow-wrap:anywhere"><b>${h.fcn}</b><br><small>${h.file}</small>${previewBox}</td><td>${_fmtHistDate(h)}</td><td><span class="ok">Completed</span></td><td>${h.img ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><a href="#" data-d="${k}" style="color:var(--brand);font-weight:700;text-decoration:none">↓ JPG</a><a href="#" data-dp="${k}" style="color:var(--brand);font-weight:700;text-decoration:none">↓ PDF</a>${(() => { const pm = _getHistProfObj(h); return `<button class="btn o" style="padding:4px 8px;font-size:11.5px;white-space:nowrap;${pm.style}" data-bw="${k}" type="button" title="Tap to cycle profile photo: Color → B&amp;W → Color + Halo → B&amp;W + Halo (template stays in color)">${pm.label}</button>`; })()}${eyeBtn}</div>` : "-"}</td></tr>`;
     }).join("") : `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:28px">No conversions yet.</td></tr>`;
     Q("#hp").textContent = `Page ${pg + 1} of ${Math.max(1, Math.ceil(H.length / rp))}`;
     Q("#sl").innerHTML = `Selected: <b>${sel.size}</b>/5 (automatically placed in Rows 1 → 5 on Mirrored A4)`;
@@ -1867,13 +1901,37 @@ async function rerenderAllHistoryToCurrentTemplate() {
   }
 
   Q("#hb").onclick = async e => {
-    const c = e.target.closest("[data-k]"), d = e.target.closest("[data-d]");
+    const c = e.target.closest("[data-k]"), d = e.target.closest("[data-d]"), dp = e.target.closest("[data-dp]");
     if (d) {
       e.preventDefault();
       const _dRec = H[+d.dataset.d];
       const _dMode = _getHistProfMode(_dRec);
       const _sfx = _dMode === "color" ? "" : ("_" + _dMode.replace("-", "_"));
       dl(_dRec.img, `#${+d.dataset.d + 1}_${_dRec.file}${_sfx}.jpg`);
+      return;
+    }
+    if (dp) {
+      e.preventDefault();
+      const _pRec = H[+dp.dataset.dp];
+      if (!_pRec || !_pRec.img) return;
+      const _pMode = _getHistProfMode(_pRec);
+      const _pSfx = _pMode === "color" ? "" : ("_" + _pMode.replace("-", "_"));
+      try {
+        if (typeof window.faydaCardImageToPdfBlob === "function") {
+          const blob = await window.faydaCardImageToPdfBlob(_pRec.img);
+          dlBlob(blob, `#${+dp.dataset.dp + 1}_${_pRec.file}${_pSfx}.pdf`);
+          notify("Card PDF downloaded ✓", "ok");
+        } else if (window.jspdf && window.jspdf.jsPDF) {
+          const pdfDoc = new window.jspdf.jsPDF({ orientation: "l", unit: "mm", format: [179, 54], compress: true });
+          pdfDoc.addImage(_pRec.img, "JPEG", 0, 0, 179, 54);
+          dlBlob(pdfDoc.output("blob"), `#${+dp.dataset.dp + 1}_${_pRec.file}${_pSfx}.pdf`);
+          notify("Card PDF downloaded ✓", "ok");
+        } else {
+          notify("PDF library failed to load", "err");
+        }
+      } catch (err) {
+        notify((err && err.message) || "PDF export failed", "err");
+      }
       return;
     }
     const bwBtn = e.target.closest("[data-bw]");
@@ -1949,16 +2007,26 @@ async function rerenderAllHistoryToCurrentTemplate() {
   Q("#hf").onclick = async () => {
     const p = picks();
     if (!p.length) return notify("Select 1 to 5 IDs in History first", "err");
-    if (!window.jspdf) return notify("PDF library failed to load", "err");
-    if (typeof window.buildA4Mirrored === "function") {
-      const a4 = await window.buildA4Mirrored(p);
-      const d = new jspdf.jsPDF({ orientation: "p", unit: "px", format: [a4.width, a4.height] });
-      d.addImage(a4.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, a4.width, a4.height);
-      d.save(`Fayda_A4_Mirrored_${p.length}IDs.pdf`);
-    } else {
-      const d = new jspdf.jsPDF({ orientation: "l", unit: "px", format: [1334, 392] });
-      p.forEach((h, i) => { if (i) d.addPage(); d.addImage(h.img, "JPEG", 0, 0, 1334, 392); });
-      d.save("fayda_ids.pdf");
+    if (!window.jspdf || !window.jspdf.jsPDF) return notify("PDF library failed to load", "err");
+    try {
+      if (typeof window.buildA4Mirrored === "function") {
+        const a4 = await window.buildA4Mirrored(p);
+        if (typeof window.faydaCanvasesToA4PdfBlob === "function") {
+          const blob = await window.faydaCanvasesToA4PdfBlob([a4]);
+          dlBlob(blob, `Fayda_A4_Mirrored_${p.length}IDs.pdf`);
+        } else {
+          const d = new jspdf.jsPDF({ orientation: "p", unit: "mm", format: "a4", compress: true });
+          d.addImage(a4.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, 210, 297);
+          dlBlob(d.output("blob"), `Fayda_A4_Mirrored_${p.length}IDs.pdf`);
+        }
+        notify(`Downloaded merged ${p.length}-ID A4 Mirrored PDF ✓`, "ok");
+      } else {
+        const d = new jspdf.jsPDF({ orientation: "l", unit: "mm", format: [179, 54], compress: true });
+        p.forEach((h, i) => { if (i) d.addPage([179, 54], "l"); d.addImage(h.img, "JPEG", 0, 0, 179, 54); });
+        dlBlob(d.output("blob"), "fayda_ids.pdf");
+      }
+    } catch (err) {
+      notify((err && err.message) || "PDF export failed", "err");
     }
   };
   Q("#hp2").onclick = async () => {

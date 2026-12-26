@@ -8,12 +8,14 @@
   <meta name="theme-color" content="#ffffff">
   <link rel="icon" href="assets/icon.svg">
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Noto+Sans+Ethiopic:wght@400;600;700&display=swap" rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.0/dist/tesseract.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preconnect" href="https://uspcpkohblqmijsdhokg.supabase.co" crossorigin>
+  <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.0/dist/tesseract.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <style>
     :root{
       --bg:#f3f7f9;
@@ -630,7 +632,7 @@
   #p-history table td:nth-child(2){min-width:130px;max-width:185px;word-break:break-word;overflow-wrap:anywhere}
 }
 </style>
-  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 
 <style id="fayda-pro-bottom-nav">
   body.is-login #bnav {
@@ -934,8 +936,7 @@
             <button data-t="fan" type="button"># Convert using FAN</button>
             <button data-t="two" type="button">3 Screenshot Basic ID</button>
             <button data-t="pdf" class="on" type="button">Upload PDF</button>
-            <button data-t="swap" type="button">Template Interchange (Free)</button>
-            <button data-t="bulk" type="button">Bulk PDFs</button>
+            <button data-t="swap" type="button">Order in Mirrored A4</button>
           </div>
 
           <section id="up">
@@ -998,10 +999,13 @@
           <div id="bulk-groups" class="card hide" style="background:var(--subtle);box-shadow:none;margin-bottom:14px"></div>
           <canvas id="out"></canvas>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
-            <button class="btn primary" id="dl-a4" type="button">⬇ Download Merged A4 Mirrored (5 IDs / Page)</button>
+            <button class="btn primary" id="dl-a4" type="button">⬇ Download Merged A4 Mirrored (JPG)</button>
+            <button class="btn primary" id="dl-a4-pdf" type="button">⬇ Download Merged A4 Mirrored (PDF)</button>
             <button class="btn o" id="dl" type="button">⬇ Download Normal Card JPG</button>
+            <button class="btn o" id="dl-pdf" type="button">⬇ Download Normal Card PDF</button>
             <button class="btn o hide" id="dl-otp-pdf" type="button">⬇ Download Fayda PDF (10 ETB)</button>
             <button class="btn o hide" id="dl-all-sep" type="button">⬇ Download All Separate JPGs</button>
+            <button class="btn o hide" id="dl-all-sep-pdf" type="button">⬇ Download All Separate PDFs</button>
             <button class="btn o" id="pr-a4" type="button">🖨 Print A4</button>
             <button class="btn o" id="toggle-profile-bw" type="button">◑ Profile: Color / B&amp;W</button>
             <button class="btn o" id="toggle-photo-halo" type="button">✦ Bg: Clean / White Halo</button>
@@ -1198,10 +1202,10 @@
       }
     });
   </script>
-  <script src="app.js?v=439" onerror="window.__APP_JS_MISSING__=true"></script>
-  <script src="fayda-bridge.js?v=439"></script>
+  <script src="app.js?v=441" onerror="window.__APP_JS_MISSING__=true"></script>
+  <script src="fayda-bridge.js?v=441"></script>
   <script>window.DEFAULT_PAY=window.DEFAULT_PAY||[["Telebirr — Ermias Firew (Primary)","Ermias Firew Mulugeta","0902682361","Pay using Telebirr mobile money"],["Telebirr — Ermias Firew (Secondary)","Ermias Firew Mulugeta","0920889688","Pay using Telebirr mobile money"]];</script>
-<script src="shell.js?v=439"></script>
+<script src="shell.js?v=441"></script>
 <script>
   window.addEventListener("load", function () {
     if (document.querySelector("section.pg:not(.hide)")) return;

@@ -113,10 +113,9 @@ function cleanFieldVal(val) {
 const $ = s => document.querySelector(s);
 
 const TABS = {
-  pdf: { h: "Upload Fayda PDF", d: "Instant direct conversion from official Fayda PDF to printable ID template.", s: ["Fayda PDF file"], pdf: 1 },
-  bulk: { h: "Bulk PDF Converter", d: "Select multiple Fayda PDF files at once and convert them into ID cards and history automatically.", s: ["Bulk Fayda PDFs (Multiple)"], pdf: 1, bulk: 1 },
+  pdf: { h: "Upload Fayda PDF", d: "Select 1 or multiple official Fayda PDF files for instant conversion to printable ID cards and 5-in-1 Mirrored A4.", s: ["Fayda PDF file(s)"], pdf: 1 },
   two: { h: "Front, Back & Profile Screenshots", d: "Upload Front, Back, and Profile screenshots to stage JSON and render onto the selected template.", s: ["Front", "Back", "Profile"] },
-  swap: { h: "Template Interchange (Free)", d: "Upload 1 or multiple (5+) existing ID card images to update only field label & value font color/size on the existing template (no re-rendering), or keep as-is and export Mirrored A4 (up to 5 IDs/page) for free (0 ETB).", s: ["Existing ID Card Image(s) — Select 1 or Multiple (5+)"], freeSwap: 1, multi: 1 }
+  swap: { h: "Order in Mirrored A4", d: "Select 1 or multiple (5+) existing ID card images to arrange and download them directly on a 5-slot Mirrored A4 sheet (Color or B&W) for free (0 ETB).", s: ["Existing ID Card Image(s) — Select 1 or Multiple (5+)"], freeSwap: 1, multi: 1 }
 };
 
 const FIELDS = [
@@ -246,7 +245,7 @@ function pick(d, f, allFiles) {
       files[0] = bulkFiles[0];
       d.textContent = `✓ ${bulkFiles.length} ID card images selected in sequence (${bulkFiles[0].name} → ${bulkFiles[bulkFiles.length - 1].name})`;
       d.classList.add("has");
-      $("#go").textContent = `Update Font Color & Size (${bulkFiles.length} Cards — Free)`;
+      if (typeof window._updateKeepAsIsBtnLabels === "function") window._updateKeepAsIsBtnLabels();
     }
   } else {
     if (isPdf) {
@@ -263,9 +262,7 @@ function pick(d, f, allFiles) {
       d.textContent = bulkFiles.length > 1
         ? `✓ ${bulkFiles.length} ID card images selected (click again to add more, up to 5+)`
         : `✓ ${f.name} (click again to add more card images)`;
-      if (bulkFiles.length > 1) {
-        $("#go").textContent = `Interchange All ${bulkFiles.length} Cards to Current Template`;
-      }
+      if (typeof window._updateKeepAsIsBtnLabels === "function") window._updateKeepAsIsBtnLabels();
     } else {
       bulkFiles = [];
       d.textContent = "✓ " + f.name;
@@ -785,14 +782,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "439",
+    version: "441",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v439", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v441", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -844,6 +841,55 @@ function _downloadBlobFast(blob, filename) {
     try { URL.revokeObjectURL(url); } catch (_) {}
   }, 15000);
 }
+
+// v441: Exact 210x297 mm A4 PDF builder (supports 1 or multiple 5-ID Mirrored A4 sheets in a single PDF)
+window.faydaCanvasesToA4PdfBlob = async function(canvases) {
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    throw new Error("PDF library (jsPDF) is still loading — please try again in a moment.");
+  }
+  const list = (Array.isArray(canvases) ? canvases : [canvases]).filter(Boolean);
+  if (!list.length) throw new Error("No A4 sheet canvas to export.");
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4", compress: true });
+  const pw = doc.internal.pageSize.getWidth();   // 210 mm
+  const ph = doc.internal.pageSize.getHeight();  // 297 mm
+  for (let i = 0; i < list.length; i++) {
+    if (i > 0) doc.addPage("a4", "p");
+    const cv = list[i];
+    const dataUrl = cv.toDataURL("image/jpeg", 0.95);
+    doc.addImage(dataUrl, "JPEG", 0, 0, pw, ph, undefined, "FAST");
+    await _yieldFrame();
+  }
+  return doc.output("blob");
+};
+
+// v441: Exact physical-ratio ID Card PDF builder (179x54 mm side-by-side CR80 pair, or 85.6x54 mm single card)
+window.faydaCardImageToPdfBlob = async function(src) {
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    throw new Error("PDF library (jsPDF) is still loading — please try again in a moment.");
+  }
+  let dataUrl = "";
+  let iw = 0, ih = 0;
+  if (typeof src === "string") {
+    dataUrl = src;
+    const im = await loadDataImg(src);
+    iw = im ? (im.naturalWidth || im.width || 2400) : 2400;
+    ih = im ? (im.naturalHeight || im.height || 1500) : 1500;
+  } else if (src && typeof src.toDataURL === "function") {
+    iw = src.width || 2400;
+    ih = src.height || 1500;
+    dataUrl = src.toDataURL("image/jpeg", 0.96);
+  } else {
+    throw new Error("No card image available to export as PDF.");
+  }
+  const isPair = iw > ih * 1.45;
+  const pageH = 54; // CR80 standard height in mm
+  const pageW = isPair ? +(pageH * (iw / ih)).toFixed(2) : 85.6;
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: "l", unit: "mm", format: [pageW, pageH], compress: true });
+  doc.addImage(dataUrl, "JPEG", 0, 0, pageW, pageH, undefined, "FAST");
+  return doc.output("blob");
+};
 
 async function _decodeFileFast(fl) {
   if (typeof createImageBitmap === "function") {
@@ -1152,43 +1198,99 @@ window.buildKeepAsIsA4Mirrored = async function(inputFiles = null, bw = false) {
   }
 };
 
+window._updateKeepAsIsBtnLabels = function() {
+  const n = (Array.isArray(bulkFiles) && bulkFiles.length) ? bulkFiles.filter(Boolean).length : files.filter(Boolean).length;
+  const sfx = n > 0 ? ` (${n} ID${n > 1 ? "s" : ""})` : " (Up to 5 IDs)";
+  const b1 = $("#ti-keep-a4-btn");
+  const b2 = $("#ti-keep-a4-pdf-btn");
+  const b3 = $("#ti-keep-a4-bw-btn");
+  const b4 = $("#ti-keep-a4-bw-pdf-btn");
+  if (b1) b1.textContent = `🖼 Download Mirrored A4 JPG${sfx}`;
+  if (b2) b2.textContent = `📄 Download Mirrored A4 PDF${sfx}`;
+  if (b3) b3.textContent = `◑ B&W Mirrored A4 JPG${sfx}`;
+  if (b4) b4.textContent = `📑 B&W Mirrored A4 PDF${sfx}`;
+};
+
 function injectInterchangeActionsUI() {
   if (tab !== "swap") return;
   const slotsEl = $("#slots");
   if (!slotsEl || $("#ti-keep-asis-box")) return;
   const wrap = document.createElement("div");
   wrap.id = "ti-keep-asis-box";
-  wrap.style.cssText = "margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center";
+  wrap.style.cssText = "margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center";
   wrap.innerHTML = `
-    <button class="btn o" type="button" id="ti-keep-a4-btn" style="padding:8px 14px;font-size:13px">📄 Keep As-Is &amp; Download Mirrored A4 (Up to 5 IDs)</button>
-    <button class="btn o" type="button" id="ti-keep-a4-bw-btn" style="padding:8px 14px;font-size:13px">◑ Keep As-Is B&amp;W Mirrored A4 (Up to 5 IDs)</button>
-    <small style="color:var(--muted)">Uses selected card images directly on a 5-slot mirrored A4 sheet (Color or B&amp;W) without altering their existing design.</small>
+    <button class="btn primary" type="button" id="ti-keep-a4-btn" style="padding:10px 15px;font-size:13.5px">🖼 Download Mirrored A4 JPG (Up to 5 IDs)</button>
+    <button class="btn primary" type="button" id="ti-keep-a4-pdf-btn" style="padding:10px 15px;font-size:13.5px">📄 Download Mirrored A4 PDF (Up to 5 IDs)</button>
+    <button class="btn o" type="button" id="ti-keep-a4-bw-btn" style="padding:10px 15px;font-size:13.5px">◑ B&amp;W Mirrored A4 JPG (Up to 5 IDs)</button>
+    <button class="btn o" type="button" id="ti-keep-a4-bw-pdf-btn" style="padding:10px 15px;font-size:13.5px">📑 B&amp;W Mirrored A4 PDF (Up to 5 IDs)</button>
+    <small style="color:var(--muted);flex-basis:100%">Uses your selected card images directly in sequence on 5-slot mirrored A4 sheet(s) as JPG or printable PDF (Color or B&amp;W) without altering their existing design.</small>
   `;
   slotsEl.appendChild(wrap);
-  const runKeepExport = async (bwMode, btnEl, dlName) => {
+  const runKeepExport = async (bwMode, asPdf, btnEl) => {
+    const srcFiles = (Array.isArray(bulkFiles) && bulkFiles.length) ? bulkFiles.filter(Boolean) : files.filter(Boolean);
+    if (!srcFiles.length) return toast("Select at least 1 card image first", "err");
     if (btnEl) btnEl.disabled = true;
     try {
-      ov(bwMode ? "Building Keep As-Is B&W Mirrored A4…" : "Building Keep As-Is Mirrored A4…", 35);
-      await _yieldFrame();
-      const a4Cv = await window.buildKeepAsIsA4Mirrored(null, bwMode);
-      ov("Exporting crisp A4 JPEG…", 85);
-      await _yieldFrame();
-      const blob = await _canvasToBlobAsync(a4Cv, "image/jpeg", 0.95);
-      _downloadBlobFast(blob, dlName);
+      const totalSheets = Math.ceil(srcFiles.length / 5);
+      if (asPdf) {
+        const canvases = [];
+        for (let s = 0; s < totalSheets; s++) {
+          const chunk = srcFiles.slice(s * 5, (s + 1) * 5);
+          const pct = Math.round(((s + 0.35) / totalSheets) * 80);
+          ov((bwMode ? "Building B&W Mirrored A4 PDF" : "Building Mirrored A4 PDF") + (totalSheets > 1 ? ` (Page ${s + 1}/${totalSheets})…` : "…"), pct);
+          await _yieldFrame();
+          canvases.push(await window.buildKeepAsIsA4Mirrored(chunk, bwMode));
+        }
+        ov("Packaging printable A4 PDF…", 90);
+        await _yieldFrame();
+        const pdfBlob = await window.faydaCanvasesToA4PdfBlob(canvases);
+        const fname = bwMode
+          ? `Fayda_Keep_As_Is_BW_A4_Mirrored_${srcFiles.length}IDs.pdf`
+          : `Fayda_Keep_As_Is_A4_Mirrored_${srcFiles.length}IDs.pdf`;
+        _downloadBlobFast(pdfBlob, fname);
+        ov("Done", 100);
+        hideOv();
+        toast(`Downloaded Mirrored A4 PDF (${totalSheets} page${totalSheets > 1 ? "s" : ""}, ${srcFiles.length} ID${srcFiles.length > 1 ? "s" : ""}) ✓`, "ok");
+        return;
+      }
+      for (let s = 0; s < totalSheets; s++) {
+        const chunk = srcFiles.slice(s * 5, (s + 1) * 5);
+        const pct = Math.round(((s + 0.35) / totalSheets) * 90);
+        ov(
+          (bwMode ? "Building B&W Mirrored A4" : "Building Mirrored A4") +
+          (totalSheets > 1 ? ` (Sheet ${s + 1}/${totalSheets})…` : "…"),
+          pct
+        );
+        await _yieldFrame();
+        const a4Cv = await window.buildKeepAsIsA4Mirrored(chunk, bwMode);
+        await _yieldFrame();
+        const blob = await _canvasToBlobAsync(a4Cv, "image/jpeg", 0.95);
+        const fname = totalSheets > 1
+          ? `Fayda_Mirrored_A4_${bwMode ? "BW_" : ""}Sheet_${s + 1}_of_${totalSheets}.jpg`
+          : (bwMode ? "Fayda_Keep_As_Is_BW_A4_Mirrored_5IDs.jpg" : "Fayda_Keep_As_Is_A4_Mirrored_5IDs.jpg");
+        _downloadBlobFast(blob, fname);
+        if (s + 1 < totalSheets) await new Promise(res => setTimeout(res, 220));
+      }
       ov("Done", 100);
       hideOv();
-      toast(bwMode ? "Downloaded Keep As-Is B&W Mirrored A4 sheet (up to 5 IDs) ✓" : "Downloaded Keep As-Is Mirrored A4 sheet (up to 5 IDs) ✓", "ok");
+      toast(`Downloaded ${totalSheets} Mirrored A4 JPG sheet${totalSheets > 1 ? "s" : ""} (${srcFiles.length} ID${srcFiles.length > 1 ? "s" : ""}) ✓`, "ok");
     } catch (err) {
       hideOv();
       toast(err && err.message ? err.message : "Select card image(s) first", "err");
     } finally {
       if (btnEl) btnEl.disabled = false;
+      if (typeof window._updateKeepAsIsBtnLabels === "function") window._updateKeepAsIsBtnLabels();
     }
   };
   const btn = $("#ti-keep-a4-btn");
-  if (btn) btn.onclick = () => runKeepExport(false, btn, "Fayda_Keep_As_Is_A4_Mirrored_5IDs.jpg");
+  if (btn) btn.onclick = () => runKeepExport(false, false, btn);
+  const pdfBtn = $("#ti-keep-a4-pdf-btn");
+  if (pdfBtn) pdfBtn.onclick = () => runKeepExport(false, true, pdfBtn);
   const bwBtn = $("#ti-keep-a4-bw-btn");
-  if (bwBtn) bwBtn.onclick = () => runKeepExport(true, bwBtn, "Fayda_Keep_As_Is_BW_A4_Mirrored_5IDs.jpg");
+  if (bwBtn) bwBtn.onclick = () => runKeepExport(true, false, bwBtn);
+  const bwPdfBtn = $("#ti-keep-a4-bw-pdf-btn");
+  if (bwPdfBtn) bwPdfBtn.onclick = () => runKeepExport(true, true, bwPdfBtn);
+  window._updateKeepAsIsBtnLabels();
 }
 
 if ($("#newconv")) {
@@ -1197,6 +1299,7 @@ if ($("#newconv")) {
     window._lastBulkItems = null;
     if ($("#bulk-groups")) $("#bulk-groups").classList.add("hide");
     if ($("#dl-all-sep")) $("#dl-all-sep").classList.add("hide");
+    if ($("#dl-all-sep-pdf")) $("#dl-all-sep-pdf").classList.add("hide");
     if ($("#dl-otp-pdf")) $("#dl-otp-pdf").classList.add("hide");
     $("#rs").classList.add("hide");
     $("#up").classList.remove("hide");
@@ -1626,7 +1729,7 @@ async function extractFastPDF(file) {
   /* 2. Render PDF page at 3x for crisp Portrait, QR, and card-only numeric crops */
   ov("Processing photo & QR…", 42);
   const isSmallDevice = (window.innerWidth <= 820) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
-  const vp = page.getViewport({ scale: isSmallDevice ? 3.0 : 4.0 });
+  const vp = page.getViewport({ scale: isSmallDevice ? 2.5 : 3.0 });
   const pgCv = document.createElement("canvas");
   pgCv.width = vp.width;
   pgCv.height = vp.height;
@@ -1665,7 +1768,8 @@ async function extractFastPDF(file) {
     return [ec, gc];
   };
 
-  try {
+  const _hasMetaNums = Boolean(_embeddedMeta && _embeddedMeta.expiry_date && _embeddedMeta.date_of_issue && _embeddedMeta.id_number);
+  if (!_hasMetaNums) try {
     if (!engWorker) engWorker = await Tesseract.createWorker("eng");
     const [rExp, rIss, rFin] = await Promise.all([
       engWorker.recognize(prepStrip(cropCanvas(pgCv, 0.685, 0.318, 0.175, 0.028))),
@@ -2172,12 +2276,12 @@ async function runBulkPdfBatch(bw = false, onEachGenerated = null) {
     $("#fs").classList.add("hide");
     $("#rs").classList.remove("hide");
     $("#rs").scrollIntoView({ behavior: "smooth" });
-    toast(`Bulk order complete (${generated.length} IDs converted) ✓`, "ok");
+    toast(`Converted ${generated.length} ID(s) cleanly ✓`, "ok");
     return generated;
   } catch (e) {
     console.error(e);
     hideOv();
-    toast("Bulk order failed: " + (e.message || e), "err");
+    toast("Conversion failed: " + (e.message || e), "err");
     return generated;
   }
 }
@@ -2209,52 +2313,9 @@ const loadDataImg = src => new Promise(res => {
 
 const CW = 2400, CH = 1500, GAP = 168;
 function to3MBJpeg(canvas) {
-  // Encode at maximum crispness first (quality 0.99), then append a harmless trailing JPEG comment marker (0xFFFE)
-  // if needed to reach ~3.0 MB (3,145,728 bytes) without altering a single pixel of the rendered image.
-  const TARGET_BYTES = 5242880;
-  let dataUrl = canvas.toDataURL("image/jpeg", 0.99);
-  const prefix = "data:image/jpeg;base64,";
-  if (!dataUrl.startsWith(prefix)) return dataUrl;
-  let b64 = dataUrl.slice(prefix.length);
-  let bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-  if (bytes.length < TARGET_BYTES && bytes.length >= 2 && bytes[bytes.length - 2] === 0xFF && bytes[bytes.length - 1] === 0xD9) {
-    const padNeeded = TARGET_BYTES - bytes.length;
-    // Insert valid JPEG COM segment(s) (FF FE [len_hi] [len_lo] [payload...]) before EOI (FF D9)
-    const chunks = [];
-    let rem = padNeeded;
-    while (rem > 0) {
-      if (rem <= 4) {
-        // Fill remaining few bytes with 0xFF padding bytes before EOI
-        for (let i = 0; i < rem; i++) chunks.push(0xFF);
-        rem = 0;
-      } else {
-        const segLen = Math.min(rem - 2, 65535);
-        const payloadLen = segLen - 2;
-        chunks.push(0xFF, 0xFE, (segLen >> 8) & 0xFF, segLen & 0xFF);
-        for (let i = 0; i < payloadLen; i++) chunks.push(0x20);
-        rem -= (2 + segLen);
-      }
-    }
-    const out = new Uint8Array(bytes.length + chunks.length);
-    // Copy everything except final EOI (FF D9)
-    out.set(bytes.subarray(0, bytes.length - 2), 0);
-    out.set(chunks, bytes.length - 2);
-    out[out.length - 2] = 0xFF;
-    out[out.length - 1] = 0xD9;
-    let bin = "";
-    const step = 32768;
-    for (let i = 0; i < out.length; i += step) {
-      bin += String.fromCharCode.apply(null, out.subarray(i, Math.min(i + step, out.length)));
-    }
-    return prefix + btoa(bin);
-  }
-  return dataUrl;
+  // v440: Crisp native high-quality JPEG without 5MB synchronous dummy-byte padding freeze
+  return canvas.toDataURL("image/jpeg", 0.96);
 }
-const sx = x => (x / 1000) * CW;
-const sy = y => (y / 624) * CH;
-const INK = "#0b0f14", OLIVE = "#5b5822", TEAL = "#0e4f66";
-let _frontCanvas = null, _backCanvas = null;
-
 function roundRectPath(c, x, y, w, h, r) {
   c.beginPath();
   c.moveTo(x + r, y);
@@ -4074,9 +4135,10 @@ async function render(rawF, bw) {
     window._masterBackArtImg = await loadDataImg(masterArt.back);
   }
 
-  const [imgFlag] = await Promise.all([
-    loadDataImg(EMBED_FLAG)
-  ]);
+  if (!window._cachedFlagImg) {
+    window._cachedFlagImg = await loadDataImg(EMBED_FLAG);
+  }
+  const imgFlag = window._cachedFlagImg;
 
   const txf = (s, x, y, sz, col = INK, w = "700", align = "left", maxW = null) => {
     if (!s) return;
@@ -4507,7 +4569,6 @@ async function render(rawF, bw) {
   ctx.fillRect(0, 0, cv.width, cv.height);
   ctx.drawImage(fc, 0, 0);
   ctx.drawImage(bc, CW + GAP, 0);
-  enhanceHdCanvasClarity(cv);
 }
 
 /* Build A4 Mirrored Sheet (Rows 1..5 in exact sequence: Back mirrored on Left, Front mirrored on Right — PVC heat-transfer layout) */
@@ -4614,11 +4675,20 @@ window.buildA4Mirrored = buildA4Mirrored;
 
 const safeName = () => ((lastData.full_name_en || "fayda_id").replace(/[^a-z0-9]+/gi, "_"));
 
-$("#dl").onclick = () => {
-  const a = document.createElement("a");
-  a.href = to3MBJpeg($("#out"));
-  a.download = `color_normal_card_efayda_${safeName()}.jpg`;
-  a.click();
+$("#dl").onclick = async () => {
+  const btn = $("#dl");
+  if (btn) btn.disabled = true;
+  try {
+    const blob = await _canvasToBlobAsync($("#out"), "image/jpeg", 0.96);
+    _downloadBlobFast(blob, `color_normal_card_efayda_${safeName()}.jpg`);
+  } catch (_) {
+    const a = document.createElement("a");
+    a.href = $("#out").toDataURL("image/jpeg", 0.96);
+    a.download = `color_normal_card_efayda_${safeName()}.jpg`;
+    a.click();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 };
 
 if ($("#dl-a4")) {
@@ -4643,6 +4713,54 @@ if ($("#dl-a4")) {
         await new Promise(res => setTimeout(res, 220));
       }
       toast(`Downloaded ${totalSheets} merged A4 sheet(s) (${batch.length} IDs in sequence) ✓`, "ok");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+}
+
+if ($("#dl-pdf")) {
+  $("#dl-pdf").onclick = async () => {
+    const btn = $("#dl-pdf");
+    if (btn) btn.disabled = true;
+    try {
+      await _yieldFrame();
+      const blob = await window.faydaCardImageToPdfBlob($("#out"));
+      _downloadBlobFast(blob, `color_normal_card_efayda_${safeName()}.pdf`);
+      toast("Downloaded Normal Card PDF ✓", "ok");
+    } catch (err) {
+      toast((err && err.message) || "PDF export failed", "err");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+}
+
+if ($("#dl-a4-pdf")) {
+  $("#dl-a4-pdf").onclick = async () => {
+    const btn = $("#dl-a4-pdf");
+    if (btn) btn.disabled = true;
+    try {
+      const batch = Array.isArray(window._lastBulkItems) && window._lastBulkItems.length > 1 ? window._lastBulkItems : null;
+      if (!batch) {
+        await _yieldFrame();
+        const a4 = await buildA4Mirrored();
+        const blob = await window.faydaCanvasesToA4PdfBlob([a4]);
+        _downloadBlobFast(blob, `color_A4_efayda_${safeName()}.pdf`);
+        toast("Downloaded Merged A4 Mirrored PDF ✓", "ok");
+        return;
+      }
+      const totalSheets = Math.ceil(batch.length / 5);
+      const canvases = [];
+      for (let s = 0; s < totalSheets; s++) {
+        const chunk = batch.slice(s * 5, (s + 1) * 5);
+        canvases.push(await buildA4Mirrored(chunk));
+      }
+      const blob = await window.faydaCanvasesToA4PdfBlob(canvases);
+      _downloadBlobFast(blob, `A4_5in1_Mirrored_${batch.length}IDs.pdf`);
+      toast(`Downloaded Merged A4 PDF (${totalSheets} page${totalSheets > 1 ? "s" : ""}, ${batch.length} IDs) ✓`, "ok");
+    } catch (err) {
+      toast((err && err.message) || "A4 PDF export failed", "err");
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -6327,7 +6445,8 @@ if (typeof window !== "undefined") {
   } else {
     runFilter();
   }
-  setInterval(runFilter, 4000);
+  window.addEventListener("hashchange", () => { if ((location.hash || "").includes("history")) runFilter(); });
+  setInterval(() => { if (!document.hidden && (location.hash || "").includes("history")) runFilter(); }, 60000);
 })();
 
 
@@ -6679,11 +6798,14 @@ window.faydaApplyStarToAllTemplates = function() {};
     }
   }
 
-  setTimeout(() => { if (getCustUser()) pollCustMsgs(false); }, 1500);
+  let _dmTick = 0;
+  setTimeout(() => { if (getCustUser()) pollCustMsgs(false); }, 2000);
   setInterval(() => {
     const u = getCustUser();
     if (!u && msgOpen) closeFaydaChat();
-    if (!document.hidden && u) pollCustMsgs(msgOpen);
+    if (document.hidden || !u) return;
+    _dmTick++;
+    if (msgOpen || (_dmTick % 4 === 0)) pollCustMsgs(msgOpen);
   }, 4000);
 })();
 
