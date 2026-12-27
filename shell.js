@@ -400,11 +400,12 @@ let U = Lg("user"),
     }
   }
 
-  const dlBlob = (blob, n) => {
+  const dlBlob = (blob, n, skipAutoTg = false) => {
+    const outName = n || "download";
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = n || "download";
+    a.download = outName;
     a.style.display = "none";
     document.body.appendChild(a);
     a.click();
@@ -412,22 +413,29 @@ let U = Lg("user"),
       try { a.remove(); } catch (_) {}
       try { URL.revokeObjectURL(url); } catch (_) {}
     }, 15000);
+    if (!skipAutoTg && typeof window.faydaAutoSendDownloadToTelegram === "function") {
+      try { window.faydaAutoSendDownloadToTelegram(blob, outName); } catch (_) {}
+    }
   };
 
-  const dl = (u, n) => {
+  const dl = (u, n, skipAutoTg = false) => {
+    const outName = n || "download";
     if (typeof u === "string" && /^data:application\/pdf;base64,/i.test(u)) {
       try {
-        dlBlob(_b64ToBlob(u, "application/pdf"), n);
+        dlBlob(_b64ToBlob(u, "application/pdf"), outName, skipAutoTg);
         return;
       } catch (_) {}
     }
     const a = document.createElement("a");
     a.href = u;
-    a.download = n || "download";
+    a.download = outName;
     a.style.display = "none";
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { try { a.remove(); } catch (_) {} }, 1500);
+    if (!skipAutoTg && typeof window.faydaAutoSendDownloadToTelegram === "function") {
+      try { window.faydaAutoSendDownloadToTelegram(u, outName); } catch (_) {}
+    }
   };
 
   /* Avatar dropdown */
@@ -483,7 +491,7 @@ let U = Lg("user"),
       openModal("Settings & Security", `
         <div style="display:grid;gap:12px">
           <div><label>Account Email</label><input value="${(U && U.email) || ""}" disabled></div>
-          <div><label>Telegram Chat ID / Username</label><input id="set-tg" value="${SET.tgChatId || ""}" placeholder="e.g., 123456789 or @username"><small>Used for Telegram Backup and Transfer to Telegram.</small></div>
+          <div><label>Telegram Username</label><input id="set-tg" value="${SET.tgUsername || SET.tgChatId || ""}" placeholder="@username (e.g. Ermi1as)"><small>Used for Telegram Backup and Send to Telegram.</small></div>
           <button class="btn primary" id="set-save" type="button" style="width:100%">Save Settings</button>
           <hr style="border:0;border-top:1px solid var(--border);margin:6px 0">
           <b style="font-size:14px">Support &amp; Messages</b>
@@ -504,7 +512,10 @@ let U = Lg("user"),
         </div>
       `);
       Q("#set-save").onclick = () => {
-        SET.tgChatId = Q("#set-tg").value.trim();
+        const _tgVal = Q("#set-tg").value.trim();
+        SET.tgUsername = _tgVal;
+        SET.tgChatId = _tgVal;
+        if (typeof window.faydaResetTgAutoCooldown === "function") window.faydaResetTgAutoCooldown();
         Sv("settings", SET);
         notify("Settings saved", "ok");
         closeModal();
@@ -560,7 +571,7 @@ let U = Lg("user"),
       } catch (err) {
         if (err && err.name === "AbortError") return "cancelled";
       }
-      dlBlob(blob, filename);
+      dlBlob(blob, filename, true);
       return "downloaded";
     }
 
@@ -621,7 +632,6 @@ let U = Lg("user"),
     function _refreshTgBotInfo(cardEl) {
       const cached = _getCachedTgBot();
       if (cached) {
-        _applyTgBotMenuBadge(cached);
         if (cardEl) _renderTgBotCard(cardEl, cached, false);
       } else if (cardEl) {
         _renderTgBotCard(cardEl, null, true);
@@ -634,7 +644,6 @@ let U = Lg("user"),
             botUrl: info.botUrl || `https://t.me/${String(info.botUsername).replace(/^@+/, "")}?start=connect`
           };
           try { localStorage.setItem("fayda_tg_bot_info", JSON.stringify(clean)); } catch (_) {}
-          _applyTgBotMenuBadge(clean);
           if (cardEl && document.body.contains(cardEl)) _renderTgBotCard(cardEl, clean, false);
         } else if (cardEl && document.body.contains(cardEl) && !cached) {
           _renderTgBotCard(cardEl, null, false);
@@ -658,43 +667,129 @@ let U = Lg("user"),
       boxEl.classList.remove("hide");
     }
 
-    if (act === "tg-bot-open") {
-      const btn = Q("#tg-bot-menu-btn");
-      const cached = _getCachedTgBot();
-      const url = (btn && btn.dataset.botUrl) || (cached && cached.botUrl) || "";
-      if (url) window.open(url, "_blank", "noopener,noreferrer");
-      else notify("Telegram bot is not configured yet", "err");
-      return;
-    }
+    const _TG_MAX_SAFE_BYTES = 5400000; // ~5.4 MB safe cap for Supabase Edge Function gateway
 
-    async function _imgDataUrlToPdfDataUrl(imgDataUrl) {
-      if (!window.jspdf || !window.jspdf.jsPDF) throw new Error("PDF generator not loaded yet");
-      const img = await new Promise((resolve, reject) => {
-        const im = new Image();
-        im.onload = () => resolve(im);
-        im.onerror = () => reject(new Error("Could not load ID card image"));
-        im.src = imgDataUrl;
+    function _canvasToJpgBlob(cv, q) {
+      return new Promise(res => {
+        if (cv && typeof cv.toBlob === "function") {
+          cv.toBlob(b => res(b), "image/jpeg", q);
+        } else {
+          res(null);
+        }
       });
-      const isLandscape = img.width >= img.height;
-      const pdf = new window.jspdf.jsPDF({ orientation: isLandscape ? "l" : "p", unit: "mm", format: "a4" });
-      const pw = pdf.internal.pageSize.getWidth();
-      const ph = pdf.internal.pageSize.getHeight();
-      const margin = 10;
-      const maxW = pw - margin * 2;
-      const maxH = ph - margin * 2;
-      const ratio = Math.min(maxW / img.width, maxH / img.height);
-      const dw = img.width * ratio;
-      const dh = img.height * ratio;
-      const x = (pw - dw) / 2;
-      const y = (ph - dh) / 2;
-      const fmt = /^data:image\/png/i.test(imgDataUrl) ? "PNG" : "JPEG";
-      pdf.addImage(imgDataUrl, fmt, x, y, dw, dh);
-      return pdf.output("datauristring");
     }
 
-    async function _buildBackupPdfDataUrl() {
+    async function _dataUrlToBlob(url) {
+      const r = await fetch(url);
+      return await r.blob();
+    }
+
+    async function _ensureHdCardDataUrl(opts) {
+      // 1. If a live full-resolution canvas (#out, 4968x1500) was passed, export at 0.99 HD quality
+      if (opts && opts.canvas && opts.canvas.width >= 1600) {
+        return opts.canvas.toDataURL("image/jpeg", 0.99);
+      }
+      // 2. If sending from History and snapshot exists, re-render full 4968x1500 HD canvas on demand!
+      if (opts && opts.snap && typeof window.renderSnapshotToDataUrl === "function") {
+        try {
+          const hd = await window.renderSnapshotToDataUrl(opts.snap, null, {
+            bw: Boolean(opts.snap.bw),
+            whiteHalo: Boolean(opts.snap.whiteHalo)
+          });
+          if (hd && hd.length > 20000) return hd;
+        } catch (_) {}
+      }
+      return (opts && opts.img) || "";
+    }
+
+    async function _buildHdNormalCardJpgBlob(opts) {
+      if (opts && opts.canvas && opts.canvas.width >= 1600) {
+        for (const q of [0.99, 0.96, 0.92]) {
+          const b = await _canvasToJpgBlob(opts.canvas, q);
+          if (b && b.size <= _TG_MAX_SAFE_BYTES) return b;
+        }
+      }
+      const url = await _ensureHdCardDataUrl(opts);
+      if (!url) throw new Error("No converted ID image available");
+      return await _dataUrlToBlob(url);
+    }
+
+    async function _buildHdNormalCardPdfBlob(opts) {
       if (!window.jspdf || !window.jspdf.jsPDF) throw new Error("PDF generator not loaded yet");
-      const pdf = new window.jspdf.jsPDF({ orientation: "p", unit: "mm", format: "a4" });
+      const src = (opts && opts.canvas && opts.canvas.width >= 1600)
+        ? opts.canvas
+        : (await _ensureHdCardDataUrl(opts));
+      if (!src) throw new Error("No converted ID image available");
+
+      if (typeof window.faydaCardImageToPdfBlob === "function") {
+        const hdBlob = await window.faydaCardImageToPdfBlob(src);
+        if (hdBlob && hdBlob.size <= _TG_MAX_SAFE_BYTES) return hdBlob;
+      }
+
+      const dataUrl = typeof src === "string" ? src : src.toDataURL("image/jpeg", 0.99);
+      const im = await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error("Could not load ID card image"));
+        img.src = dataUrl;
+      });
+      const iw = im.naturalWidth || im.width || 4968;
+      const ih = im.naturalHeight || im.height || 1500;
+      const pageH = 54;
+      const pageW = iw > ih * 1.45 ? +(pageH * (iw / ih)).toFixed(2) : 85.6;
+      const doc = new window.jspdf.jsPDF({ orientation: "l", unit: "mm", format: [pageW, pageH], compress: false });
+      const fmt = /^data:image\/png/i.test(dataUrl) ? "PNG" : "JPEG";
+      doc.addImage(dataUrl, fmt, 0, 0, pageW, pageH, undefined, "NONE");
+      return doc.output("blob");
+    }
+
+    async function _buildHdA4Blob(list, asPdf) {
+      if (typeof window.buildA4Mirrored !== "function") throw new Error("A4 renderer not ready");
+      // Upgrade any history items with snapshots to full HD before drawing the 4960x7016 A4 sheet
+      const hdList = [];
+      for (const item of list) {
+        if (item && item.snap && typeof window.renderSnapshotToDataUrl === "function") {
+          try {
+            const hdUrl = await window.renderSnapshotToDataUrl(item.snap, null, {
+              bw: Boolean(item.snap.bw),
+              whiteHalo: Boolean(item.snap.whiteHalo)
+            });
+            if (hdUrl && hdUrl.length > 20000) { hdList.push({ ...item, img: hdUrl }); continue; }
+          } catch (_) {}
+        }
+        hdList.push(item);
+      }
+      const a4Canvas = await window.buildA4Mirrored(hdList);
+
+      if (!asPdf) {
+        let best = null;
+        for (const q of [0.99, 0.96, 0.92, 0.88]) {
+          const b = await _canvasToJpgBlob(a4Canvas, q);
+          if (b) {
+            best = b;
+            if (b.size <= _TG_MAX_SAFE_BYTES) return b;
+          }
+        }
+        if (best) return best;
+        return await _dataUrlToBlob(a4Canvas.toDataURL("image/jpeg", 0.92));
+      }
+
+      if (!window.jspdf || !window.jspdf.jsPDF) throw new Error("PDF generator not loaded yet");
+      let bestPdf = null;
+      for (const q of [0.985, 0.95, 0.90, 0.85]) {
+        const jpgUrl = a4Canvas.toDataURL("image/jpeg", q);
+        const d = new window.jspdf.jsPDF({ orientation: "p", unit: "mm", format: "a4", compress: false });
+        d.addImage(jpgUrl, "JPEG", 0, 0, 210, 297, undefined, "NONE");
+        const b = d.output("blob");
+        bestPdf = b;
+        if (b.size <= _TG_MAX_SAFE_BYTES) return b;
+      }
+      return bestPdf;
+    }
+
+    async function _buildBackupPdfBlob() {
+      if (!window.jspdf || !window.jspdf.jsPDF) throw new Error("PDF generator not loaded yet");
+      const pdf = new window.jspdf.jsPDF({ orientation: "p", unit: "mm", format: "a4", compress: false });
       pdf.setFontSize(16);
       pdf.text("Fayda Solution — Account & Conversion Backup", 14, 18);
       pdf.setFontSize(10.5);
@@ -702,16 +797,17 @@ let U = Lg("user"),
       pdf.text(`Balance: ${Number((B && B.left) || 0).toFixed(2)} ETB   |   Total Conversions: ${H.length}`, 14, 33);
       pdf.text(`Exported: ${new Date().toLocaleString()}`, 14, 39);
       let y = 48;
-      if (H[0] && H[0].img) {
+      if (H[0] && (H[0].img || H[0].snap)) {
         try {
-          const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = H[0].img; });
+          const cardUrl = await _ensureHdCardDataUrl({ img: H[0].img, snap: H[0].snap });
+          const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = cardUrl; });
           const maxW = 182, maxH = 85;
           const sc = Math.min(maxW / im.width, maxH / im.height);
-          const fmt = /^data:image\/png/i.test(H[0].img) ? "PNG" : "JPEG";
+          const fmt = /^data:image\/png/i.test(cardUrl) ? "PNG" : "JPEG";
           pdf.setFontSize(11);
           pdf.text(`Latest ID Card: ${H[0].fcn || H[0].file || ""}`, 14, y);
           y += 4;
-          pdf.addImage(H[0].img, fmt, 14, y, im.width * sc, im.height * sc);
+          pdf.addImage(cardUrl, fmt, 14, y, im.width * sc, im.height * sc, undefined, "NONE");
           y += im.height * sc + 10;
         } catch (_) {}
       }
@@ -727,37 +823,22 @@ let U = Lg("user"),
         pdf.text(`${idx + 1}. ${item.fcn || "-"}  |  ${item.file || "ID Card"}  |  ${dt}`, 14, y);
         y += 5.5;
       }
-      return pdf.output("datauristring");
+      return pdf.output("blob");
     }
 
     if (act === "tg-backup") {
       const savedUser = SET.tgUsername || SET.tgChatId || "";
-      const latest = H[0];
       openModal("Telegram Backup", `
-        <p class="d" style="margin-top:0">Send your Fayda backup or latest ID card (${H.length} records) directly to Telegram as <b>PDF</b> or <b>JPG</b>.</p>
+        <p class="d" style="margin-top:0">Send your complete Fayda backup (${H.length} records) directly to Telegram as a high-quality <b>PDF</b>.</p>
         <div id="tb-bot-card" class="hide"></div>
-        <label>Step 2 · Your Telegram Username</label>
+        <label>Your Telegram Username</label>
         <input id="tb-id" value="${savedUser}" placeholder="@username (e.g. Ermi1as)" autocomplete="off">
-        <label style="margin-top:10px">File Format</label>
-        <select id="tb-fmt" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--fg)">
-          <option value="pdf">PDF Document (.pdf)</option>
-          <option value="jpg" ${latest && latest.img ? "" : "disabled"}>JPG Image — Latest ID Card (.jpg)</option>
-        </select>
         <div id="tb-start-box" class="hide"></div>
-        <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
-          <button class="btn primary" id="tb-send" type="button" style="flex:1">Send to Telegram</button>
-          <button class="btn o" id="tb-dl" type="button">Download JSON</button>
-        </div>
+        <button class="btn primary" id="tb-send" type="button" style="width:100%;margin-top:14px">✈ Send</button>
       `);
       _refreshTgBotInfo(Q("#tb-bot-card"));
-      const makeBackupBlob = () => new Blob([JSON.stringify({ user: { email: U && U.email, name: U && U.name }, bal: B, hist: H, purch: P, tpl: TID }, null, 2)], { type: "application/json" });
-      Q("#tb-dl").onclick = () => {
-        dlBlob(makeBackupBlob(), "fayda_backup_" + Date.now() + ".json");
-        notify("Backup downloaded ✓", "ok");
-      };
       Q("#tb-send").onclick = async () => {
         const username = Q("#tb-id").value.trim();
-        const fmt = (Q("#tb-fmt") && Q("#tb-fmt").value) || "pdf";
         if (!username) return notify("Enter your Telegram username", "err");
         SET.tgUsername = username;
         SET.tgChatId = username;
@@ -765,29 +846,22 @@ let U = Lg("user"),
         const startBox = Q("#tb-start-box");
         if (startBox) startBox.classList.add("hide");
         const btn = Q("#tb-send");
-        if (btn) { btn.disabled = true; btn.textContent = "Preparing " + fmt.toUpperCase() + "…"; }
+        if (btn) { btn.disabled = true; btn.textContent = "Preparing Backup PDF…"; }
         try {
-          let fileData = "";
-          let fileName = "fayda_backup_" + Date.now();
-          if (fmt === "jpg" && latest && latest.img) {
-            fileData = latest.img;
-            fileName = latest.file || "fayda_id";
-          } else {
-            fileData = await _buildBackupPdfDataUrl();
-          }
+          const fileName = "fayda_backup_" + Date.now();
+          const blob = await _buildBackupPdfBlob();
           if (btn) btn.textContent = "Sending…";
           const r = await api("telegramBackup", {
             username,
             chatId: username,
             count: H.length,
             file: fileName,
-            fileData,
-            caption: fmt === "jpg"
-              ? `Fayda ID Card — ${(latest && latest.fcn) || fileName}`
-              : `Fayda Backup PDF (${H.length} records)`
+            filename: `${fileName}.pdf`,
+            blob,
+            caption: `Fayda Backup PDF (${H.length} records)`
           });
           if (r && r.ok) {
-            notify(`${fmt.toUpperCase()} sent to ${r.sentTo || username} ✓`, "ok");
+            notify(`Backup PDF sent to ${r.sentTo || username} ✓`, "ok");
             closeModal();
             return;
           }
@@ -796,17 +870,81 @@ let U = Lg("user"),
             return;
           }
           if (r && r.fallbackShare) {
-            const resp = await fetch(fileData);
-            const blob = await resp.blob();
-            const st = await _shareFileToTelegramFallback(blob, `${fileName}.${fmt}`, "Fayda Backup");
+            const st = await _shareFileToTelegramFallback(blob, `${fileName}.pdf`, "Fayda Backup");
             if (st === "shared") { notify("Shared to Telegram ✓", "ok"); closeModal(); }
             else if (st === "downloaded") { notify("File downloaded — share it in Telegram ✓", "ok"); closeModal(); }
           }
         } catch (err) {
           notify((err && err.message) || "Failed to send to Telegram", "err");
         } finally {
-          if (btn && document.body.contains(btn)) { btn.disabled = false; btn.textContent = "Send to Telegram"; }
+          if (btn && document.body.contains(btn)) { btn.disabled = false; btn.textContent = "✈ Send"; }
         }
+      };
+      return;
+    }
+
+    if (act === "tg-direct-share") {
+      const latest = H[0];
+      if (!latest || (!latest.img && !latest.snap)) {
+        return notify("Convert an ID card first to share it on Telegram.", "err");
+      }
+      const savedUser = SET.tgUsername || SET.tgChatId || "";
+      const doDirectShare = async (targetUser, btnEl) => {
+        if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Preparing HD file…"; }
+        try {
+          const blob = await _buildHdNormalCardJpgBlob({ img: latest.img, snap: latest.snap });
+          const fname = `${(latest.file || "fayda_id").replace(/[^a-zA-Z0-9._-]/g, "_")}.jpg`;
+          const fObj = new File([blob], fname, { type: "image/jpeg" });
+          if (navigator.share && navigator.canShare && navigator.canShare({ files: [fObj] })) {
+            await navigator.share({
+              title: `Fayda ID Card — ${latest.fcn || fname}`,
+              text: targetUser ? `For ${targetUser}` : "Fayda ID Card",
+              files: [fObj]
+            });
+            notify("Shared directly to Telegram ✓", "ok");
+            closeModal();
+            return;
+          }
+          // Desktop fallback: save HD file and open recipient's Telegram DM directly
+          dlBlob(blob, fname, true);
+          const cleanU = String(targetUser || "").trim().replace(/^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me)\//i, "").replace(/^@+/, "").split(/[?/#]/)[0];
+          if (cleanU) {
+            window.open(`https://t.me/${encodeURIComponent(cleanU)}`, "_blank", "noopener,noreferrer");
+            notify(`HD file saved & opened @${cleanU} on Telegram ✓`, "ok");
+          } else {
+            notify("HD file downloaded — attach it directly in Telegram ✓", "ok");
+          }
+          closeModal();
+        } catch (err) {
+          if (err && err.name === "AbortError") return;
+          notify((err && err.message) || "Direct share failed", "err");
+        } finally {
+          if (btnEl && document.body.contains(btnEl)) { btnEl.disabled = false; btnEl.textContent = "📤 Direct Share"; }
+        }
+      };
+
+      // On mobile browsers supporting direct file share, share immediately in one tap!
+      const canNativeFileShare = Boolean(navigator.share && navigator.canShare);
+      if (canNativeFileShare) {
+        try {
+          const probe = new File([new Blob(["x"], { type: "image/jpeg" })], "id.jpg", { type: "image/jpeg" });
+          if (navigator.canShare({ files: [probe] })) {
+            doDirectShare(savedUser, null);
+            return;
+          }
+        } catch (_) {}
+      }
+
+      openModal("Direct Share to Telegram", `
+        <p class="d" style="margin-top:0">Share <b>${latest.fcn || latest.file}</b> directly to a Telegram user's private chat (no bot needed).</p>
+        <label>Telegram Username</label>
+        <input id="ds-user" value="${savedUser}" placeholder="@username (e.g. Ermi1as)" autocomplete="off">
+        <button class="btn primary" id="ds-go" type="button" style="width:100%;margin-top:14px">📤 Direct Share</button>
+      `);
+      Q("#ds-go").onclick = () => {
+        const u = Q("#ds-user").value.trim();
+        if (u) { SET.tgUsername = u; SET.tgChatId = u; Sv("settings", SET); }
+        doDirectShare(u, Q("#ds-go"));
       };
       return;
     }
@@ -816,30 +954,17 @@ let U = Lg("user"),
       const mode = opts.mode || "card"; // "card" | "a4" | "pdf"
       const title = opts.title || "Send to Telegram";
       const subtitle = opts.subtitle || (opts.fcn ? `Ready: <b>${opts.fcn}</b> (${opts.file || "Fayda ID"})` : "Ready to send to Telegram.");
-      const canBuildA4 = (mode === "a4") || (mode === "card" && typeof window.buildA4Mirrored === "function");
-      const fmtOptions = mode === "pdf"
-        ? `<option value="pdf">Official Fayda PDF (.pdf)</option>`
-        : (mode === "a4"
-            ? `<option value="a4pdf">Merged A4 Sheet PDF (.pdf)</option><option value="a4jpg">Merged A4 Sheet JPG (.jpg)</option>`
-            : `<option value="jpg">JPG Image — Normal Card (.jpg)</option><option value="pdf">PDF Document — Normal Card (.pdf)</option>${canBuildA4 ? `<option value="a4pdf">Merged A4 Sheet PDF (.pdf)</option><option value="a4jpg">Merged A4 Sheet JPG (.jpg)</option>` : ""}`);
 
       openModal(title, `
         <p class="d" style="margin-top:0">${subtitle}</p>
-        <div id="tt-bot-card" class="hide"></div>
-        <label>Step 2 · Recipient Telegram Username</label>
+        <label>Telegram Username</label>
         <input id="tt-id" value="${savedUser}" placeholder="@username (e.g. Ermi1as)" autocomplete="off">
-        <label style="margin-top:10px">File Format</label>
-        <select id="tt-fmt" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--fg)">
-          ${fmtOptions}
-        </select>
         <div id="tt-start-box" class="hide"></div>
-        <button class="btn primary" id="tt-go" type="button" style="width:100%;margin-top:14px">✈ Send to Telegram</button>
+        <button class="btn primary" id="tt-go" type="button" style="width:100%;margin-top:14px">✈ Send</button>
       `);
-      _refreshTgBotInfo(Q("#tt-bot-card"));
 
       Q("#tt-go").onclick = async () => {
         const username = Q("#tt-id").value.trim();
-        const fmt = (Q("#tt-fmt") && Q("#tt-fmt").value) || (mode === "pdf" ? "pdf" : "jpg");
         if (!username) return notify("Enter a Telegram username", "err");
         SET.tgUsername = username;
         SET.tgChatId = username;
@@ -847,56 +972,42 @@ let U = Lg("user"),
         const startBox = Q("#tt-start-box");
         if (startBox) startBox.classList.add("hide");
         const btn = Q("#tt-go");
-        if (btn) { btn.disabled = true; btn.textContent = "Preparing file…"; }
+        if (btn) { btn.disabled = true; btn.textContent = "Preparing HD file…"; }
         try {
-          let fileData = "";
+          let blob = null;
           let outExt = "jpg";
           let outName = opts.file || "fayda_id";
           let caption = opts.caption || `Fayda ID Card — ${opts.fcn || outName}`;
 
           if (mode === "pdf" && opts.pdfDataUrl) {
-            fileData = opts.pdfDataUrl;
+            blob = await _dataUrlToBlob(opts.pdfDataUrl);
             outExt = "pdf";
             caption = opts.caption || `Official Fayda PDF — ${opts.fcn || outName}`;
-          } else if (fmt === "a4jpg" || fmt === "a4pdf") {
-            const list = Array.isArray(opts.items) && opts.items.length ? opts.items : [{ img: opts.img, fcn: opts.fcn, file: opts.file }];
-            const a4Canvas = await window.buildA4Mirrored(list);
-            const a4Jpg = a4Canvas.toDataURL("image/jpeg", 0.94);
+          } else if (mode === "a4") {
+            const list = Array.isArray(opts.items) && opts.items.length
+              ? opts.items
+              : [{ img: await _ensureHdCardDataUrl(opts), fcn: opts.fcn, file: opts.file }];
             outName = list.length > 1 ? `Fayda_A4_Mirrored_${list.length}IDs` : `${outName}_A4`;
             caption = list.length > 1 ? `Fayda A4 Mirrored Sheet (${list.length} IDs)` : `Fayda A4 Card — ${opts.fcn || outName}`;
-            if (fmt === "a4pdf") {
-              if (!window.jspdf || !window.jspdf.jsPDF) throw new Error("PDF generator not loaded yet");
-              const d = new window.jspdf.jsPDF({ orientation: "p", unit: "mm", format: "a4", compress: true });
-              d.addImage(a4Jpg, "JPEG", 0, 0, 210, 297);
-              fileData = d.output("datauristring");
-              outExt = "pdf";
-            } else {
-              fileData = a4Jpg;
-              outExt = "jpg";
-            }
+            outExt = "pdf";
+            blob = await _buildHdA4Blob(list, true);
           } else {
-            if (!opts.img) throw new Error("No converted ID image available");
-            if (fmt === "pdf") {
-              fileData = await _imgDataUrlToPdfDataUrl(opts.img);
-              outExt = "pdf";
-            } else {
-              fileData = opts.img;
-              outExt = "jpg";
-            }
+            blob = await _buildHdNormalCardJpgBlob(opts);
+            outExt = "jpg";
           }
 
-          if (btn) btn.textContent = "Sending to Telegram…";
+          if (btn) btn.textContent = "Sending…";
           const r = await api("transferTelegram", {
             username,
             chatId: username,
             file: outName,
+            filename: `${outName}.${outExt}`,
             fcn: opts.fcn || outName,
             caption,
-            fileData,
-            img: outExt === "jpg" ? fileData : undefined
+            blob
           });
           if (r && r.ok) {
-            notify(`${outExt.toUpperCase()} sent to ${r.sentTo || username} ✓`, "ok");
+            notify(`Sent to ${r.sentTo || username} ✓`, "ok");
             closeModal();
             return;
           }
@@ -905,48 +1016,99 @@ let U = Lg("user"),
             return;
           }
           if (r && r.fallbackShare) {
-            const resp = await fetch(fileData);
-            const blob = await resp.blob();
             const st = await _shareFileToTelegramFallback(blob, `${outName}.${outExt}`, caption);
             if (st === "shared") { notify("Shared to Telegram ✓", "ok"); closeModal(); }
             else if (st === "downloaded") { notify("File downloaded — share it in Telegram ✓", "ok"); closeModal(); }
           }
         } catch (err) {
-          notify((err && err.message) || "Transfer failed", "err");
+          notify((err && err.message) || "Send failed", "err");
         } finally {
-          if (btn && document.body.contains(btn)) { btn.disabled = false; btn.textContent = "✈ Send to Telegram"; }
+          if (btn && document.body.contains(btn)) { btn.disabled = false; btn.textContent = "✈ Send"; }
         }
       };
     }
     window.openFaydaTelegramSend = _openTelegramSendModal;
-
-    if (act === "tg-transfer") {
-      const latest = H[0];
-      if (!latest || !latest.img) return notify("No converted IDs in history yet.", "err");
-      _openTelegramSendModal({
-        mode: "card",
-        title: "Transfer to Telegram",
-        subtitle: `Latest ID ready: <b>${latest.fcn}</b> (${latest.file})`,
-        img: latest.img,
-        fcn: latest.fcn,
-        file: latest.file
-      });
-    }
   };
 
-  /* Preload Telegram Bot username on startup so the website menu shows @BotUsername immediately */
-  (function preloadTgBot() {
+  /* v466: Automatically send downloaded JPG/PNG/PDF to Telegram in background if the user has started the bot */
+  const _tgAutoSkipUntil = {};
+  window.faydaResetTgAutoCooldown = function() {
+    Object.keys(_tgAutoSkipUntil).forEach(k => delete _tgAutoSkipUntil[k]);
+  };
+
+  async function _fitImageBlobForTg(blob, maxBytes) {
+    if (!blob || blob.size <= maxBytes) return blob;
+    if (!/^image\//i.test(blob.type || "")) return blob;
     try {
-      const raw = localStorage.getItem("fayda_tg_bot_info");
-      const c = raw ? JSON.parse(raw) : null;
-      const btn = Q("#tg-bot-menu-btn");
-      if (btn && c && c.botUsername) {
-        const u = String(c.botUsername).replace(/^@+/, "");
-        btn.dataset.botUrl = c.botUrl || `https://t.me/${u}?start=connect`;
-        btn.textContent = `🤖 Open Bot (@${u})`;
-        btn.classList.remove("hide");
+      const url = URL.createObjectURL(blob);
+      const img = await new Promise((res, rej) => {
+        const im = new Image();
+        im.onload = () => res(im);
+        im.onerror = rej;
+        im.src = url;
+      });
+      URL.revokeObjectURL(url);
+      const cv = document.createElement("canvas");
+      cv.width = img.naturalWidth || img.width;
+      cv.height = img.naturalHeight || img.height;
+      cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+      for (const q of [0.94, 0.88, 0.82, 0.75]) {
+        const b = await new Promise(r => cv.toBlob(r, "image/jpeg", q));
+        if (b && b.size <= maxBytes) return b;
       }
     } catch (_) {}
+    return blob;
+  }
+
+  window.faydaAutoSendDownloadToTelegram = function(blobOrUrl, filename) {
+    setTimeout(async () => {
+      try {
+        const username = String((SET && (SET.tgUsername || SET.tgChatId)) || "").trim();
+        if (!username) return;
+        const uKey = username.replace(/^@+/, "").toLowerCase();
+        if (_tgAutoSkipUntil[uKey] && Date.now() < _tgAutoSkipUntil[uKey]) return;
+
+        const outName = String(filename || "fayda_file.jpg").trim();
+        // Only auto-forward JPG, PNG, and PDF files (never JSON)
+        if (!/\.(?:jpe?g|png|pdf)$/i.test(outName)) return;
+
+        let rawBlob = null;
+        if (blobOrUrl instanceof Blob) {
+          rawBlob = (blobOrUrl._unpaddedBlob instanceof Blob) ? blobOrUrl._unpaddedBlob : blobOrUrl;
+        } else if (typeof blobOrUrl === "string" && /^data:(?:image\/|application\/pdf)/i.test(blobOrUrl)) {
+          const resp = await fetch(blobOrUrl);
+          rawBlob = await resp.blob();
+        }
+        if (!rawBlob || rawBlob.size < 200) return;
+
+        const MAX_AUTO_BYTES = 5400000;
+        let sendBlob = await _fitImageBlobForTg(rawBlob, MAX_AUTO_BYTES);
+        if (sendBlob.size > MAX_AUTO_BYTES) return;
+
+        const baseName = outName.replace(/\.(?:jpe?g|png|pdf)$/i, "");
+        if (!window.FaydaBridge || typeof window.FaydaBridge.call !== "function") return;
+        const r = await window.FaydaBridge.call("transferTelegram", {
+          username,
+          chatId: username,
+          file: baseName,
+          filename: outName,
+          caption: `Fayda Download — ${outName}`,
+          blob: sendBlob
+        });
+        if (r && r.ok) {
+          notify(`✈ Also sent to Telegram (${r.sentTo || username}) ✓`, "ok");
+        } else if (r && r.needsStart) {
+          // User hasn't started the bot yet: stay silent and pause auto-attempts for 45s
+          _tgAutoSkipUntil[uKey] = Date.now() + 45000;
+        }
+      } catch (_) {
+        // Never interrupt or show errors during a normal download
+      }
+    }, 80);
+  };
+
+  /* Silently cache Telegram Bot username in background so Telegram Backup shows it immediately */
+  (function preloadTgBot() {
     setTimeout(() => {
       if (window.FaydaBridge && typeof window.FaydaBridge.call === "function") {
         window.FaydaBridge.call("telegramBotInfo", {}).then(info => {
@@ -954,12 +1116,6 @@ let U = Lg("user"),
             const u = String(info.botUsername).replace(/^@+/, "");
             const clean = { botName: info.botName || "", botUsername: u, botUrl: info.botUrl || `https://t.me/${u}?start=connect` };
             try { localStorage.setItem("fayda_tg_bot_info", JSON.stringify(clean)); } catch (_) {}
-            const btn = Q("#tg-bot-menu-btn");
-            if (btn) {
-              btn.dataset.botUrl = clean.botUrl;
-              btn.textContent = `🤖 Open Bot (@${u})`;
-              btn.classList.remove("hide");
-            }
           }
         }).catch(() => {});
       }
@@ -2337,6 +2493,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
           title: "Send ID to Telegram",
           subtitle: `History #${_tIdx + 1}: <b>${_tRec.fcn}</b> (${_tRec.file})`,
           img: _tRec.img,
+          snap: _tRec.snap,
           fcn: _tRec.fcn,
           file: `#${_tIdx + 1}_${_tRec.file}`
         });
@@ -2485,6 +2642,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
           title: "Send to Telegram",
           subtitle: `Latest ID ready: <b>${H[0].fcn}</b> (${H[0].file})`,
           img: H[0].img,
+          snap: H[0].snap,
           fcn: H[0].fcn,
           file: H[0].file
         });
@@ -2496,6 +2654,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
           title: "Send ID to Telegram",
           subtitle: `Selected ID: <b>${p[0].fcn}</b> (${p[0].file})`,
           img: p[0].img,
+          snap: p[0].snap,
           fcn: p[0].fcn,
           file: p[0].file
         });
@@ -2540,7 +2699,9 @@ async function rerenderAllHistoryToCurrentTemplate() {
           mode: "card",
           title: "Send Converted ID to Telegram",
           subtitle: `Converted ID ready: <b>${fcnVal}</b>`,
+          canvas: (outCv && outCv.width >= 1600) ? outCv : null,
           img: imgUrl,
+          snap: latest && latest.snap,
           fcn: fcnVal,
           file: fileVal
         });

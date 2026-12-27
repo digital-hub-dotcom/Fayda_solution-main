@@ -800,14 +800,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "463",
+    version: "466",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v463", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v466", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -846,11 +846,12 @@ function _canvasToBlobAsync(cv, mime = "image/jpeg", quality = 0.95) {
   });
 }
 
-function _downloadBlobFast(blob, filename) {
+function _downloadBlobFast(blob, filename, skipAutoTg = false) {
+  const outName = filename || "fayda_export.jpg";
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = filename || "fayda_export.jpg";
+  a.download = outName;
   a.style.display = "none";
   document.body.appendChild(a);
   a.click();
@@ -858,6 +859,9 @@ function _downloadBlobFast(blob, filename) {
     try { a.remove(); } catch (_) {}
     try { URL.revokeObjectURL(url); } catch (_) {}
   }, 15000);
+  if (!skipAutoTg && typeof window.faydaAutoSendDownloadToTelegram === "function") {
+    try { window.faydaAutoSendDownloadToTelegram(blob, outName); } catch (_) {}
+  }
 }
 
 // v447: Zero-lag HD Blob helpers (<5ms ArrayBuffer splice; zero pixel loss)
@@ -887,7 +891,9 @@ async function _padJpegBlobToMinBytes(blob, minBytes) {
       }
     }
     parts.push(new Uint8Array([0xFF, 0xD9]));
-    return new Blob(parts, { type: "image/jpeg" });
+    const padded = new Blob(parts, { type: "image/jpeg" });
+    try { padded._unpaddedBlob = blob; } catch (_) {}
+    return padded;
   } catch (_) {
     return blob;
   }
@@ -904,7 +910,9 @@ async function _padPdfBlobToMinBytes(blob, minBytes) {
     const padBuf = new Uint8Array(linesCount * lineBytes.length);
     for (let i = 0; i < linesCount; i++) padBuf.set(lineBytes, i * lineBytes.length);
     // Append strictly AFTER %%EOF so xref & startxref byte offsets stay 100% spec-compliant for WPS Office / Acrobat
-    return new Blob([u8, new Uint8Array([10]), padBuf], { type: "application/pdf" });
+    const padded = new Blob([u8, new Uint8Array([10]), padBuf], { type: "application/pdf" });
+    try { padded._unpaddedBlob = blob; } catch (_) {}
+    return padded;
   } catch (_) {
     return blob;
   }
