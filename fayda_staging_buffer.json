@@ -1,0 +1,1017 @@
+{
+  "version": "463",
+  "status": "staged_for_template_mapping",
+  "createdAt": "2026-12-17T02:35:00+03:00",
+  "targetGrid": {
+    "referenceWidth": 1000,
+    "referenceHeight": 624,
+    "canvasWidth": 2400,
+    "canvasHeight": 1500,
+    "gutter": 168
+  },
+  "stagedFields": {
+    "full_name_am": "ጠይባ ሁሴን ገሊቤ",
+    "full_name_en": "Tayiba Husen Galibe",
+    "date_of_birth_eth": "11/06/1993",
+    "date_of_birth": "2001/Feb/18",
+    "sex_am": "ሴት",
+    "sex": "Female",
+    "expiry_date_eth": "2027/03/20",
+    "expiry_date": "2034/Nov/29",
+    "date_of_issue_eth": "2019/03/22",
+    "date_of_issue": "2026/Dec/01",
+    "fan_number": "3196824835609853",
+    "phone_number": "0987301413",
+    "nationality_am": "ኢትዮጵያዊ",
+    "nationality": "Ethiopian",
+    "region_am": "ኦሮሚያ",
+    "region": "Oromia",
+    "zone_am": "አርሲ",
+    "zone": "Arsi",
+    "woreda_am": "ሱዴ",
+    "woreda": "Sude",
+    "id_number": "8271-9768-0934",
+    "serial_number": "32683971",
+    "qr_data": ""
+  },
+  "templateCoordinateMap": {
+    "front": {
+      "full_name_am": {
+        "x": 398,
+        "y": 184,
+        "size": 23.5,
+        "weight": "800",
+        "align": "left",
+        "maxW": 520
+      },
+      "full_name_en": {
+        "x": 398,
+        "y": 217,
+        "size": 24.5,
+        "weight": "800",
+        "align": "left",
+        "maxW": 520
+      },
+      "date_of_birth_pair": {
+        "x": 398,
+        "y": 288,
+        "size": 25.5,
+        "weight": "800",
+        "align": "left",
+        "maxW": 420
+      },
+      "sex_pair": {
+        "x": 398,
+        "y": 358,
+        "size": 25.5,
+        "weight": "800",
+        "align": "left",
+        "maxW": 320
+      },
+      "expiry_date_pair": {
+        "x": 398,
+        "y": 428,
+        "size": 25.5,
+        "weight": "800",
+        "align": "left",
+        "maxW": 420
+      },
+      "fan_number": {
+        "x": 450,
+        "y": 468,
+        "boxW": 274,
+        "boxH": 112,
+        "textY": 493,
+        "barcodeY": 503
+      },
+      "date_of_issue_eth": {
+        "x": 39,
+        "y": 588,
+        "offset": 122,
+        "size": 18,
+        "rotateDeg": -90
+      },
+      "date_of_issue": {
+        "x": 39,
+        "y": 588,
+        "offset": 416,
+        "size": 18,
+        "rotateDeg": -90
+      },
+      "portrait_main": {
+        "x": 62,
+        "y": 156,
+        "w": 324,
+        "h": 414
+      },
+      "portrait_mini": {
+        "x": 818,
+        "y": 452,
+        "w": 106,
+        "h": 128
+      },
+      "fayda_wordmark": {
+        "x": 758,
+        "y": 372,
+        "w": 198,
+        "h": 78,
+        "keepGoldInBw": true
+      }
+    },
+    "back": {
+      "phone_number": {
+        "x": 55,
+        "y": 92,
+        "size": 28.5,
+        "weight": "800",
+        "align": "left",
+        "maxW": 380
+      },
+      "nationality_pair": {
+        "x": 55,
+        "y": 179,
+        "size": 26.5,
+        "weight": "800",
+        "align": "left",
+        "maxW": 380
+      },
+      "address": {
+        "x": 55,
+        "startY": 244,
+        "size": 25.5,
+        "weight": "800",
+        "align": "left",
+        "maxW": 580,
+        "stepAm": 30,
+        "stepEn": 38
+      },
+      "qr_box": {
+        "x": 448,
+        "y": 28,
+        "boxW": 518,
+        "boxH": 518,
+        "imgX": 460,
+        "imgY": 40,
+        "imgSize": 494
+      },
+      "fin_box": {
+        "x": 55,
+        "y": 510,
+        "boxW": 292,
+        "boxH": 40,
+        "textX": 118,
+        "textY": 538,
+        "size": 22
+      },
+      "serial_number": {
+        "x": 764,
+        "y": 564,
+        "boxW": 200,
+        "boxH": 36,
+        "textX": 816,
+        "textY": 589,
+        "size": 22
+      }
+    }
+  },
+  "inputSources": {
+    "front": "1000075551_3.png",
+    "back": "1000075553_3.png",
+    "profile": "1000075555_3.png"
+  },
+  "referenceOutput": "1000075700_2.jpg",
+  "colorPalette": {
+    "background_guilloche": {
+      "mint_green": "#B8EFE0",
+      "pale_aqua_lime": "#E0F5C8",
+      "gradient_range": "#B8EFE0 to #E0F5C8"
+    },
+    "emblem_and_watermark": {
+      "star_outline_light_green": "template-background-palette",
+      "fayda_amharic_gold_tan": "#B45E2A"
+    },
+    "field_labels_terracotta_ochre": "#B45E2A",
+    "field_labels_description": "Bold copper-brown / burnt sienna (#B45E2A) for ALL field labels AND the ፋይዳ watermark wordmark",
+    "primary_text_and_barcode_charcoal": "#1A1E22",
+    "logo_accent_navy_blue": "#0E3A5D",
+    "field_labels_applied_to_canvas_var": "lc & OLIVE"
+  },
+  "starVisibility": {
+    "defaultOpacity": 1.0,
+    "minOpacity": 0.0,
+    "maxOpacity": 1.0,
+    "adminControlKey": "star_opacity",
+    "starOutlineColor": "template-background-palette",
+    "sharpnessEnhanced": true,
+    "helper": "window.faydaDrawSharpStarWatermark",
+    "highContrastClarity": true,
+    "matchTemplateBackground": true,
+    "shadowRemoved": true,
+    "blendAlpha": 0.82
+  },
+  "telebirrVerification": {
+    "beneficiaryName": "Ermias",
+    "accounts": [
+      "0920889688",
+      "0902682361"
+    ],
+    "maskedPatterns": [
+      "2519****9688",
+      "2519****2361"
+    ],
+    "acceptsFullSmsAndReceiptCode": true,
+    "receiptBaseUrl": "https://transactioninfo.ethiotelecom.et/receipt/"
+  },
+  "adminVault": {
+    "table": "public.fayda_admin_secrets",
+    "setRpc": "fayda_admin_set_secret",
+    "listRpc": "fayda_admin_list_secrets",
+    "supportedPresets": [
+      "BIRRVERIFY_API_KEY",
+      "CHECK_ET_API_KEY",
+      "CHEKI_RELAY_URL",
+      "FAYDA_OIDC_CLIENT_ID",
+      "FAYDA_OIDC_PRIVATE_KEY_JWK"
+    ]
+  },
+  "faydaGlassEffect": {
+    "enabled": true,
+    "removed": false,
+    "mode": "exact-extracted-image-with-arc-fallback",
+    "sourceImage": "image_bcb5cf.jpg",
+    "helper": "window.faydaDrawExactMark",
+    "faOuterArcPreserved": true
+  },
+  "historySelectOnlyMode": true,
+  "fanLabelsFontBump": "+1 (16 -> 17)",
+  "portraitAdjust": {
+    "pullLeft": 4,
+    "pullRight": 6,
+    "pullUp": 12,
+    "keepBottomAsIs": true
+  },
+  "fanLabelsFontSize": 20,
+  "portraitGuard": {
+    "bottomEdgeTrim": true,
+    "rightShoulderContinuityGuard": true,
+    "keepFixedBoxPipeline": true
+  },
+  "starWatermark": {
+    "enabled": true,
+    "separatedOverlay": true,
+    "singleStarVerified": true,
+    "bakedStarRemovedFromMasterArt": true,
+    "bakedStarCorrAfter": {
+      "at808": -0.0149,
+      "at811": -0.0077
+    },
+    "asset": "star_watermark_v411.png",
+    "style": "woven_sharp_miter_pentagram_with_edge_gaps",
+    "rayToTipRatio": 1.0,
+    "defaultOpacity": 0.15,
+    "maxOpacity": 1.0,
+    "blendMode": "multiply",
+    "position": {
+      "cx": 811,
+      "cy": 315,
+      "w": 336,
+      "h": 336
+    },
+    "applyToAllTemplates": true,
+    "barWidthFraction": 0.048,
+    "rayBaseHalfWidthFraction": 0.0205,
+    "rayMidHalfWidthFraction": 0.0135,
+    "sharpMiteredTips": true,
+    "shinyTipsRemoved": true,
+    "wovenEdgeGaps": true,
+    "gapToBarWidthRatio": 0.35
+  },
+  "templatesUpdated": {
+    "count": 12,
+    "sourceImage": "image_e23ee5.jpg",
+    "customTemplatesAllowedAtAdmin": true,
+    "bridgeSync": {
+      "pollMs": 3000,
+      "broadcastChannel": "fayda_bridge_sync_v378",
+      "customTemplateKey": "fayda_custom_templates_v378"
+    }
+  },
+  "bridgeFix": {
+    "adminLoadsBridgeScript": true,
+    "storageEventFallback": true,
+    "outboxQueueKey": "fayda_bridge_outbox_v379",
+    "healthCheck": "window.faydaBridgeHealth()"
+  },
+  "supabaseRpcFix": {
+    "url": "https://uspcpkohblqmijsdhokg.supabase.co",
+    "endpoint": "/rest/v1/rpc/fayda_api",
+    "rpcFirst": true,
+    "adminLoginFixed": true,
+    "adminAutoPollMs": 8000,
+    "directMessageEnabled": true,
+    "schemaFile": "admin-repo/supabase_schema.sql"
+  },
+  "stack": "HTML/JS + Supabase SQL (PostgreSQL RPC)",
+  "adminUiFix": {
+    "starControlTab": "#p-templates",
+    "secretsVaultTab": "#p-settings",
+    "vaultRpcWired": true,
+    "autoAdminReauth": true,
+    "sqlStatusBadge": true,
+    "directMessageMobileOffsetPx": 76
+  },
+  "layerOpacityControls": {
+    "starOnly": true,
+    "starDefault": 0.15,
+    "minOpacity": 0.0,
+    "maxOpacity": 1.0,
+    "flagFixedFullOpacity": true,
+    "faydaLogoFixedFullOpacity": true
+  },
+  "adminSettingsParity": {
+    "appBackendConfig": true,
+    "veritasKey": true,
+    "verifyEtKey": true,
+    "birrVerifyKey": true,
+    "emailjsConfig": true,
+    "changeAdminPassword": true,
+    "templateControllerRoute": "#/templates",
+    "templateRouteAlias": "#/template",
+    "layerOpacitySync": [
+      "starOpacity",
+      "faydaOpacity",
+      "flagOpacity"
+    ]
+  },
+  "autoDeviceNav": {
+    "mobileBreakpointPx": 860,
+    "mobileNav": "bottomBar6Col",
+    "pcNav": "sidebar",
+    "directMessageOffsetMobilePx": 78,
+    "directMessageOffsetPcPx": 18
+  },
+  "faydaWordmark": {
+    "cleanedGreenishDebris": true,
+    "antiAliasedMetallicBronze": true,
+    "position": {
+      "x": 791,
+      "y": 382,
+      "w": 156,
+      "h": 62
+    }
+  },
+  "adminSliderFix": {
+    "dirtyLockMs": 30000,
+    "autoSaveOnRelease": true,
+    "autoTokenRetry": true
+  },
+  "v405AuditFixes": {
+    "bridgeTdzFixed": true,
+    "missingChatScriptRemoved": true,
+    "adminToastExposed": true,
+    "saveCfgPreservesStarOpacity": true,
+    "purchaseCloudSyncFixed": true,
+    "deadStarStubsCleaned": true
+  },
+  "directMessageUI": {
+    "floatingPillRemoved": true,
+    "removedFromAccountPopup": true,
+    "openedFromCustomerSettings": true,
+    "onDemandOnly": true,
+    "svgIcons": true,
+    "appliesToBothPortals": true
+  },
+  "template12Update": {
+    "id": 12,
+    "name": "Original Custom Security Sheet #12",
+    "personalContentRemoved": true,
+    "bakedStarRemoved": true,
+    "flagAndWordmarkRemoved": true,
+    "palette": [
+      "#baede2",
+      "#c4eedf",
+      "#d6eeda",
+      "#c4ecd1"
+    ],
+    "frontMasterSize": [
+      1024,
+      644
+    ],
+    "backMasterSize": [
+      1024,
+      644
+    ],
+    "frontAdminSize": [
+      498,
+      311
+    ],
+    "backAdminSize": [
+      492,
+      311
+    ],
+    "templates1to11Untouched": true,
+    "standaloneAssets": [
+      "template_12_front_clean.jpg",
+      "template_12_back_clean.jpg"
+    ]
+  },
+  "v408Fixes": {
+    "defaultStarOpacity": "15%",
+    "saveButtonRaceBugFixed": true,
+    "starFittedToOriginalTemplates": true,
+    "masterBakedStarShadowCleaned": true,
+    "directMessageMovedToSettings": true
+  },
+  "fanLabels": {
+    "x": 397,
+    "ys": [
+      501,
+      529,
+      557
+    ],
+    "size": 22,
+    "maxW": 46
+  },
+  "v409Fixes": {
+    "faydaWordmarkResizedAndCenteredOnGhost": true,
+    "fanLabelsFittedToRedBox": true,
+    "starTunnelBarAndRayWidthIncreased": true
+  },
+  "v410Fixes": {
+    "sharpMiteredStarTips": true,
+    "seamlessShinyTipGradient": true,
+    "twoPassMultiplyAndScreenBlend": true,
+    "exactBarRegistrationPreserved": true
+  },
+  "v411Fixes": {
+    "shinyTipsRemoved": true,
+    "wovenEdgeGapsAddedAtAll5Crossings": true,
+    "rayBaseGapsTrimmedParallelToBars": true,
+    "uniformSageTealMultiplyBlend": true
+  },
+  "portraitCutoutV412": {
+    "engine": "Universal CIELAB D65 Geodesic + Bilinear Wall Plane + Sobel Barrier + Any-Color Edge Decontamination",
+    "aiPipelineWiredInRender": true,
+    "cutoutCacheEnabled": true,
+    "nonDestructiveRawPortrait": true,
+    "tiers": [
+      "existing_transparency_bypass",
+      "optional_rembg_birefnet_u2net_human_seg_api",
+      "opt_in_imgly_background_removal_1_7_0_onnx",
+      "dual_pass_mediapipe_selfie_segmentation_with_cielab_refiner",
+      "offline_cielab_geodesic_wall_plane_cutout"
+    ],
+    "strengthControlId": "cycle-bg-strength",
+    "strengthLevels": {
+      "Gentle": 0.8,
+      "Auto": 1.0,
+      "Strong": 1.3,
+      "Max": 1.6
+    },
+    "defaultStrength": 1.0
+  },
+  "portraitCutoutV413": {
+    "deepFrameBorderStripper": true,
+    "haloLockFixInAiRefiner": true,
+    "engines": [
+      "existing_transparency_bypass",
+      "custom_rembg_birefnet_api",
+      "mediapipe_tasks_vision_selfie_multiclass_256x256_cpu",
+      "huggingface_transformers_xenova_modnet_webgpu_wasm",
+      "imgly_background_removal_1_7_0_isnet_quint8",
+      "legacy_mediapipe_selfie_segmentation_fallback",
+      "offline_cielab_geodesic_wall_plane_with_pocket_sweep"
+    ],
+    "uiControls": [
+      "toggle-photo-halo",
+      "cycle-bg-strength",
+      "cycle-bg-engine",
+      "open-clean-photo"
+    ],
+    "manualPhotoStudio": {
+      "tools": [
+        "magic_eraser_cielab_wand",
+        "erase_brush",
+        "restore_brush"
+      ],
+      "undoSteps": 15,
+      "touchAndMouseSupported": true
+    }
+  },
+  "portraitCutoutV414": {
+    "pixelAlignedUncroppedManualStudio": true,
+    "adaptiveIsSmoothWallGuard": true,
+    "wallRim1pxPrune": true,
+    "headroomCropRatio": 0.06,
+    "engines": [
+      "existing_transparency_bypass",
+      "custom_rembg_api_configurable_in_ui",
+      "mediapipe_tasks_vision_selfie_multiclass_256x256_cpu_with_v1_fallback",
+      "huggingface_transformers_xenova_modnet_fp32",
+      "huggingface_transformers_briaai_rmbg_1_4_noncommercial",
+      "imgly_background_removal_1_7_0_isnet_quint8_agpl",
+      "legacy_mediapipe_selfie_segmentation_fallback",
+      "offline_cielab_geodesic_wall_plane_adaptive_rim_prune"
+    ],
+    "bundledBackend": "rembg-backend/ (FastAPI + birefnet-portrait / u2net_human_seg)"
+  },
+  "v415Fixes": {
+    "rembgAlphaMattingValueErrorFallback": true,
+    "saveApiClearsManualCacheValidatesAndRerenders": true,
+    "clearUncroppedSnapshotOnAllPortraitLoads": true,
+    "consoleWarnOnApiOrOnnxFallback": true,
+    "offlineStarCachedInSw": true
+  },
+  "v416Fixes": {
+    "addressHyphenAndWordWrap": true,
+    "splitCharacters": [
+      "-",
+      "–",
+      "—"
+    ],
+    "maxAddressWidthSx": 384,
+    "leftEdgeSx": 55,
+    "qrWhiteBoxLeftSx": 448,
+    "maxAddressBaselineSy": 492,
+    "finWhiteBoxTopSy": 510,
+    "backLeftLabelsMaxWClamped": 384,
+    "dynamicVerticalCompressionAndFontFit": true
+  },
+  "v417Fixes": {
+    "removedButtons": [
+      "cycle-bg-strength",
+      "cycle-bg-engine",
+      "open-clean-photo"
+    ],
+    "removedCleanPhotoModalUI": true,
+    "silentBackgroundRemoval": true,
+    "modelLoadingToastsRemoved": true,
+    "staleLocalStorageEngineIgnored": true,
+    "silentSegmenterWarmupEnabled": true,
+    "keptButtons": [
+      "dl-a4",
+      "dl",
+      "dl-all-sep",
+      "pr-a4",
+      "toggle-profile-bw",
+      "toggle-photo-halo"
+    ],
+    "optionalApiStillSupportedSilently": true
+  },
+  "v418Fixes": {
+    "historyInvalidDateFixed": true,
+    "rootCause": "pullAdmin() and syncCloudSilent() wrote ts without t to shared localStorage['hist']; shell.js & admin.js called new Date(h.t) directly; v336 isTodayEntry() omitted item.t",
+    "sharedHelpers": [
+      "parseFaydaTs",
+      "fmtFaydaDateParts"
+    ],
+    "sqlConversionsIncludesT": true,
+    "mobileHistoryTablePolish": true,
+    "autoRepairsExistingHistRecords": true
+  },
+  "v419Fixes": {
+    "historyProfileModeButton4Modes": [
+      "color",
+      "bw",
+      "color-halo",
+      "bw-halo"
+    ],
+    "profileOnlyNeverGrayscalesTemplate": true,
+    "inPlaceUpdateNoAutoDownloadSpam": true,
+    "renderBooleanBwPrecedenceFixed": true,
+    "snapshotStoresAndRestoresWhiteHalo": true,
+    "legacyFlatCardFallbackAdded": true,
+    "preservesProfileModeOnTemplateSwitch": true
+  },
+  "v420OtpApi": {
+    "provider": "fcn.idprinters.org",
+    "requestOtpEndpoint": "https://fcn.idprinters.org/v1/api/resident/request-otp",
+    "verifyOtpEndpoint": "https://fcn.idprinters.org/v1/api/resident/verify-otp",
+    "requestPayload": {
+      "fanNumber": "16 digits"
+    },
+    "verifyPayload": {
+      "sessionId": "uuid",
+      "otp": "numeric"
+    },
+    "proxyEdgeFunction": "supabase-functions/fayda-otp/index.ts",
+    "secretEnvName": "FAYDA_IDPRINTERS_KEY",
+    "adminVaultFallbackKey": "FAYDA_IDPRINTERS_API_KEY",
+    "keyStoredInPublicFrontend": false
+  },
+  "v421PhoneAndFanOtp": {
+    "acceptsEthiopianPhoneOr16DigitFan": true,
+    "supportedPhoneFormats": [
+      "09XXXXXXXX",
+      "07XXXXXXXX",
+      "+2519XXXXXXXX",
+      "+2517XXXXXXXX",
+      "2519XXXXXXXX",
+      "2517XXXXXXXX"
+    ],
+    "inlineOtpPromptOnHomeTab": true,
+    "syncedPdfPageOtpFlow": true,
+    "uniqueDomPrefixes": {
+      "homeInline": "fi",
+      "pdfPage": "pd"
+    },
+    "optionalPhoneProviderSecrets": [
+      "FAYDA_PHONE_OTP_URL",
+      "FAYDA_PHONE_VERIFY_URL",
+      "FAYDA_PHONE_OTP_KEY"
+    ],
+    "adminVaultFallbackKeys": [
+      "FAYDA_IDPRINTERS_API_KEY",
+      "FAYDA_PHONE_OTP_URL",
+      "FAYDA_PHONE_VERIFY_URL",
+      "FAYDA_PHONE_OTP_API_KEY"
+    ],
+    "upstreamNote": "fcn.idprinters.org request-otp was documented with fanNumber (16-digit FAN); phone lookup uses FAYDA_PHONE_OTP_URL if set or attempts phoneNumber and reports a clear error if rejected."
+  },
+  "v422PhoneOtpOnly": {
+    "phoneOnlyOtpFlow": true,
+    "pdfDownloadRequiresPhoneNumber": true,
+    "forgotFinByPhoneOtp": true,
+    "optionalVaultKeys": [
+      "FAYDA_PHONE_OTP_URL",
+      "FAYDA_PHONE_VERIFY_URL",
+      "FAYDA_PHONE_OTP_API_KEY",
+      "FAYDA_FIN_LOOKUP_URL"
+    ]
+  },
+  "v423FanOtpFix": {
+    "restored16DigitFanFlow": true,
+    "edgeFunctionSlug": "fayda-otp",
+    "requiresSupabaseEdgeFunctionDeployed": true
+  },
+  "v425LostFanOrFin": {
+    "lostFanOrFinUsesPhoneOtp": true,
+    "pdfDownloadRequires16DigitFan": true
+  },
+  "v426Updates": {
+    "fanToPdfViaApi": true,
+    "lostFanAllowsNameAndPhoneSmsViaApi": true,
+    "fixedDuplicateFfBtnSyntaxError": true,
+    "fixedParseEthPhoneReferenceError": true,
+    "autoFillRecoveredFanButton": true
+  },
+  "v427Fixes": {
+    "avoidNonJwtBearerOnEdgeFunction": true,
+    "clearEdgeFunctionDeploymentAndJwtErrorMsg": true,
+    "topLevelCorsSafeTryCatchInEdgeFunction": true,
+    "fixedFanTabHeadingText": true
+  },
+  "v428SqlHttpOtp": {
+    "sqlPgsqlHttpExtensionEnabled": true,
+    "faydaApiHandlesOtpDirectlyInSql": true,
+    "edgeFunctionNoLongerRequired": true,
+    "edgeFunctionRemainsAutomaticFallback": true,
+    "secretStoredInAdminVault": "FAYDA_IDPRINTERS_API_KEY"
+  },
+  "v429Updates": {
+    "directMessageAddedUnderMenuAndTheme": true,
+    "directMessageUnreadBadges": [
+      "cust-msg-badge",
+      "set-dm-badge",
+      "dm-menu-badge",
+      "av-dm-badge"
+    ],
+    "directMessageBidirectionalAdminCustomer": true,
+    "idprintersApiPreSeededInSqlAndEdgeAndDirectFallback": true,
+    "pgsqlHttp25sTimeoutAdded": true
+  },
+  "v430TimeoutFix": {
+    "faydaApiStatementTimeout": "60s",
+    "curlTimeoutSeconds": 45,
+    "curlConnectTimeoutSeconds": 15,
+    "bridgeFallbackOnStatementTimeout": true,
+    "directFetchTimeoutMs": 45000
+  },
+  "v431Updates": {
+    "removedDownloadResidentJson": true,
+    "replacedWithFaydaPrintablePdfDownload": true,
+    "pdfReimportableAsInput": true,
+    "primaryButtonLabel": "ID Card (10 ETB)",
+    "secondaryButtonLabel": "Download PDF (10 ETB)",
+    "feeEtbEach": 10,
+    "deepBase64PdfAutoDetect": true
+  },
+  "v432Updates": {
+    "officialEfaydaPrintablePdfLayout": true,
+    "includesVerticalFrontAndBackDigitalCopyCards": true,
+    "includesNavyGoldHeaderVerticalDisclaimerAnd01_02_03Footer": true,
+    "fixedDateOfIssueAndNationalityAmDroppedInMapExactFaydaFields": true,
+    "smartUniversalResidentJsonAndNestedPdfMapper": true,
+    "sqlAndBridgeUniversalJVBERi0AndRawPdfDetect": true,
+    "feeEtbEach": 10
+  },
+  "v433ReliabilityFixes": {
+    "blobObjectUrlPdfDownloadBypassesChrome2MBDataUriLimit": true,
+    "strictPercentPdfMagicHeaderValidation": true,
+    "unifiedOtpIdCardMergesResidentJsonAndPdfWithAutoFallback": true,
+    "canvasSafeRemoteImageLoaderPreventsSecurityError": true,
+    "historyUnshiftPutsNewFanCardsAtTop": true,
+    "templateAndColorModePickerVisibleOnFanTab": true,
+    "companionPdfDownloadButtonOnResultCard": true
+  },
+  "v434FullPersonPortraitCutout": {
+    "drawPortraitFullContainAnchoredBottom": true,
+    "keepPrimaryAndFillHolesPreservesTorsoAndShoulders": true,
+    "refineMaskWithLabSideSeedLimit": 0.72,
+    "refineMaskWithLabLowerTorsoProtection": true,
+    "runPrecisionPersonCutoutSideSeedLimit": 0.72,
+    "cropAlphaCanvasPreservesBottomEdge": true,
+    "printablePdfPhotoContainFitAnchoredBottom": true
+  },
+  "v435NoLeftRightShoulderCut": {
+    "stripFrameBordersDarkLineOnlyFullHeightSinglePass": true,
+    "refineMaskWithLabFullWidthTorsoProtection": true,
+    "refineMaskWithLabFlankCapY": 0.64,
+    "runPrecisionPersonCutoutFlankCapY": 0.64,
+    "keepPrimaryAndFillHolesOuterShoulderAnchors": true,
+    "cropAlphaCanvasSnapsLeftRightBottomEdges": true,
+    "drawPortraitZeroHorizontalInset": true
+  },
+  "v436PortraitBoundaryBox": {
+    "mainPortraitBox": {
+      "x": 58,
+      "y": 120,
+      "w": 316,
+      "h": 456,
+      "right": 374,
+      "bottom": 576
+    },
+    "miniPortraitBox": {
+      "x": 822,
+      "y": 454,
+      "w": 98,
+      "h": 122
+    },
+    "whiteShirtShoulderProtectionInLabRefinement": true,
+    "pruneWallRimPixelsCapY": 0.62,
+    "cropAlphaCanvasPadTop": 0.02
+  },
+  "v437TemplateSwapperAndSmoothMirror": {
+    "swapModeInPlaceFontColorAndSizeOnly": true,
+    "noTemplateRerenderingOrOcrOnSwap": true,
+    "labelColor": "#B45E2A",
+    "valueColor": "#0b0f14",
+    "templateChoiceHiddenOnSwapTab": true,
+    "keepAsIsMirroredA4BothColorAndBwPreserved": true,
+    "removed35MPMainThreadBlurFreezeInBuildA4Mirrored": true,
+    "asyncBlobDownloadAndCreateImageBitmapDecoding": true
+  },
+  "v438AutoTelebirrVerification": {
+    "autoDetectExactPaidAmountFromReceipt": true,
+    "autoMatchEitherRecipientAccount": [
+      "0902682361",
+      "0920889688"
+    ],
+    "supportsMaskedTelebirrAccounts": true,
+    "multiSourceServerWaterfall": [
+      "fayda_credits",
+      "veritas",
+      "verify_et",
+      "check_et",
+      "custom_verifier",
+      "telebirr_direct"
+    ],
+    "neverCreatesPendingAdminApprovalForUnverified": true,
+    "recordsApprovedDepositsForAdminAuditOnly": true
+  },
+  "v439TelebirrApiEndpointFixes": {
+    "veritasPrimaryEndpoint": "https://verifyapi.leulzenebe.pro/verify-telebirr",
+    "veritasFallbackEndpoint": "https://verify.cicadagi.com/verify",
+    "verifyEtWaitMs": 8000,
+    "verifyEt202AsyncPolling": true,
+    "birrVerifyIntegrated": "https://api.birrverify.com/api/v1/verify",
+    "readsFaydaSecretsBeforeAdminVault": true,
+    "perProviderDiagnosticsAndAdminLiveTest": true
+  },
+  "v440UiCleanupAndSpeedBoost": {
+    "renamedSwapTab": "Order in Mirrored A4",
+    "removedBottomConvertAndColorBoxOnOrderInMirroredA4": true,
+    "removedDuplicateBulkPdfsTabAndBulkOrderWording": true,
+    "multiSheetKeepAsIsMirroredA4For5PlusIds": true,
+    "speedOptimizations": [
+      "preconnectAndDeferAll7CdnScripts",
+      "removed30MPBlurLoopFromRender",
+      "removed5MBDummyPaddingLoopFromTo3MBJpegAndAsyncBlobDownload",
+      "cachedDecodedFlagImage",
+      "fasterPdfViewportScaleAndSkipOcrWhenEmbeddedMetaPresent",
+      "stopped4sFullLocalStorageJsonParsingLoop",
+      "adaptiveDirectMessagePolling",
+      "cdnCacheFirstInServiceWorker"
+    ]
+  },
+  "v441PdfDownloadSupportEverywhere": {
+    "resultScreenMergedA4Pdf": true,
+    "resultScreenNormalCardPdf": true,
+    "resultScreenSeparateBatchPdfs": true,
+    "resultScreenGroupA4Pdfs": true,
+    "orderInMirroredA4ColorAndBwMultiPagePdf": true,
+    "historyRowIndividualCardPdf": true,
+    "historyMergedA4Exact210x297mmPdf": true
+  },
+  "v442Hotfix": {
+    "restoredCardCoordHelpersAndColors": [
+      "sx",
+      "sy",
+      "INK",
+      "OLIVE",
+      "TEAL",
+      "_frontCanvas",
+      "_backCanvas"
+    ]
+  },
+  "v443AffiliateFaydaOtpApi": {
+    "baseUrl": "https://otp.affiliate.pro.et/api/v1",
+    "sendOtpEndpoint": "POST /send-otp",
+    "verifyJsonEndpoint": "POST /verify-otp-json",
+    "verifyPdfEndpoint": "POST /verify-otp (binary arrayBuffer in Edge & Vercel functions)",
+    "balanceEndpoint": "GET /balance",
+    "opaqueSessionPreservedVerbatim": true,
+    "clientSideApiKeyRemoved": true,
+    "vercelServerlessProxyIncluded": "customer-repo/api/fayda-otp.js"
+  },
+  "v444PricingUpdate": {
+    "convertUsingFanFeeEtbEach": 15,
+    "otherConversionsFeeEtbEach": 10,
+    "fanRateConfigurableInAdminAndSupabase": true
+  },
+  "v445AffiliateOtpKeyConfigured": {
+    "otpProviderBase": "https://otp.affiliate.pro.et/api/v1",
+    "otpKeyMasked": "fayda_••••••••b086",
+    "storedServerSideOnlyInSupabase": true,
+    "convertUsingFanFeeEtb": 15,
+    "otherConversionsFeeEtb": 10
+  },
+  "v446OfficialEfaydaPdfAndPricingSplit": {
+    "fanIdCardFeeEtb": 15,
+    "fanDownloadPdfFeeEtb": 10,
+    "uploadPdfAndScreenshotFeeEtb": 10,
+    "orderInMirroredA4FeeEtb": 0,
+    "officialEfaydaPdfExactMatch": {
+      "softLightGraySpineWithGoldDiamondsAndCutTags": true,
+      "officialCircularNidWatermarkBehindName": true,
+      "exactTealTableColorsAndNumericGcDob": true,
+      "verticalMintToWarmSandGuillocheFrontAndBackCards": true,
+      "grayscaleFrontCardPortraitAndFormattedYmdMonDates": true,
+      "goldBorderedDisclaimerBoxWithNavyPillHeader": true,
+      "officialNavyFooterWithGoldCutTag": true
+    }
+  },
+  "v447OriginalApiPdfAndHdExports": {
+    "apiOriginalPdfPriority": true,
+    "fallbackPdfMatchesOfficialVerticalPillHeaderStarAndSecurityTrace": true,
+    "singlePdfHdMinBytes": 2150000,
+    "merged5CardA4HdMinBytes": 16252928,
+    "reducedBackgroundPollingLag": true,
+    "minimizedExplanatoryText": true
+  },
+  "v448EditablePdfAndOneTimeCharge": {
+    "removedResidentDetailsPreviewOnStep3": true,
+    "oneTimeChargePerActiveSessionUntilNewFanOrRefresh": true,
+    "oneTimeChargePerUnchangedUploadedFile": true,
+    "nativeEditableMultiObjectPdfWith5SeparateImages": true,
+    "unicodeEthiopicTtfInJsPdf": true
+  },
+  "v449PdfLibSeparateXObjects": {
+    "engine": "pdf-lib@1.17.1 + @pdf-lib/fontkit@1.1.1",
+    "useObjectStreams": false,
+    "separateRasterXObjects": [
+      "flag",
+      "nidBadge",
+      "cutTag",
+      "watermark",
+      "faydaMark",
+      "portraitPhoto",
+      "qrCode",
+      "frontDigitalCard",
+      "backDigitalCard"
+    ],
+    "wpsOfficeEditableImages": true,
+    "postEofSafePadding": true,
+    "standaloneNodeScriptIncluded": "pdf-generator/generate_fayda_pdf.mjs"
+  },
+  "v450ThreeScreenshotEngine": {
+    "autoClassifyProfileFrontBack": true,
+    "stripPhoneStatusBarAndNavChrome": true,
+    "cleanProfileEdgeBorderLines": true,
+    "guillocheRemovingOcrPreprocess": true,
+    "qrBboxAnchoredBackTextExtraction": true,
+    "rotatedVerticalIssueDateOcr": true,
+    "selectAllAtOnceMultiSlotFixed": true
+  },
+  "v451ExactOfficialPdfTemplates": {
+    "frontBlankTemplateAsset": "efayda_pdf_front_blank.jpg",
+    "backBlankTemplateAsset": "efayda_pdf_back_blank.jpg",
+    "cardLabelColor": "#5d5835 / #595b3b (olive-gold from official PDF)",
+    "cardValueColor": "#040400 (rich black from official PDF)",
+    "a4SheetLabelColor": "#547a87",
+    "a4SheetValueColor": "#235d71",
+    "a4HeaderNavy": "#194760",
+    "a4GoldAccent": "#f3b73b",
+    "pdfEngine": "pdf-lib (separate PNG/JPEG XObjects, useObjectStreams: false)"
+  },
+  "v452FullSystemI18n": {
+    "languages": [
+      "en",
+      "am",
+      "om",
+      "ti",
+      "so",
+      "aa"
+    ],
+    "languageNames": [
+      "English",
+      "አማርኛ",
+      "Afaan Oromoo",
+      "ትግርኛ",
+      "Soomaali",
+      "Qafar Af"
+    ],
+    "translatesFullDomAndDynamicRenders": true,
+    "module": "customer-repo/i18n.js"
+  },
+  "v453OfficialApiPdfOnly": {
+    "removedSelfGeneratedEfaydaPdfBuilder": true,
+    "removedBlankCardTemplateAssets": true,
+    "vercelApiHandlerCommonJs": "customer-repo/api/fayda-otp.js",
+    "vercelJsonMaxDuration": 60,
+    "strictOfficialApiBinaryPdfOnly": true
+  },
+  "v454ProxyDiagnosticsAndTelegramFix": {
+    "vercelOtpHealthEndpoint": true,
+    "supabaseEdgeOtpHealthEndpointReadsAdminKey": true,
+    "adminBinaryPdfProxyTestAndUrlSync": true,
+    "telegramBackupAndTransferFixed": true,
+    "telegramBotApiPlusMobileShareFallback": true,
+    "officialApiPdfOnlyNoSelfGeneration": true
+  },
+  "v455ActiveServerSideApiKey": {
+    "otpBase": "https://otp.affiliate.pro.et/api/v1",
+    "otpKeyMasked": "fayda_••••••••b086",
+    "configuredInVercelServerless": "customer-repo/api/fayda-otp.js",
+    "configuredInSupabaseEdge": "supabase-functions/fayda-otp/index.ts",
+    "configuredInSupabaseSql": "admin-repo/supabase_schema.sql",
+    "githubPagesFallbackProxy": "https://faydasolution-ashen.vercel.app/api/fayda-otp",
+    "zeroKeyInClientBrowserJs": true
+  },
+  "v456AdminLoginFixAndVercelVersionCheck": {
+    "cloudFirstAdminLoginMultiDevice": true,
+    "adminLoginInlineErrorAndEyeToggle": true,
+    "adminEmailOtpPasscodeReset": true,
+    "vercelApiHealthVersionTag": "v456",
+    "officialBinaryApiPdfActive": true
+  },
+  "v457VercelJsonWildcardFix": {
+    "vercelFunctionsPattern": "api/*.js",
+    "removedHardcodedApiTelegramPattern": true,
+    "maxDuration": 60
+  },
+  "v458PureGitHubPagesDeploy": {
+    "vercelFilesRemoved": true,
+    "sqlMovedOutOfAdminRepoToSupabaseSql": true,
+    "otpProxy": "Supabase Edge Function (fayda-otp)",
+    "zeroSecretsInCustomerOrAdminRepo": true
+  },
+  "v459PdfOverlayDuplicateFix": {
+    "whiteRectOperatorListOcclusionFilter": true,
+    "paintOrderHorizontalOverlapDedup": true,
+    "fixedBrokenBackspaceWordBoundaryRegexes": true,
+    "templatePlaceholderGuard": true,
+    "strict16DigitFanEnforcement": true,
+    "strictSingleSexAndNationalityValues": true
+  },
+  "v460TelegramUsernameDelivery": {
+    "edgeFunctionHandlesTelegram": "supabase-functions/fayda-otp/index.ts",
+    "userEntersTelegramUsernameOnly": true,
+    "autoUsernameToChatIdResolution": "fayda_secrets.tg_username_map + Telegram getUpdates + getChat + webhook",
+    "oneTapStartLinkIfFirstTime": true
+  },
+  "v461VisibleTelegramBotOnWebsite": {
+    "autoShowsLiveBotUsernameInWebsiteMenu": true,
+    "prominentStep1BotCardInTransferAndBackupModals": true,
+    "oneClickCopyAndOpenBotButtons": true,
+    "adminOneClickVerifyBotAndEnableWebhook": true
+  },
+  "v462TelegramJpgAndPdfDelivery": {
+    "edgeFunctionAcceptsPdfAndJpgInBothActions": true,
+    "telegramBackupSendsPdfOrJpg": true,
+    "telegramTransferSendsJpgOrPdf": true
+  },
+  "v463SendToTelegramEverywhere": {
+    "sendToTelegramAfterConvertButton": "#dl-tg",
+    "sendToTelegramOnEveryHistoryRow": "data-tg",
+    "sendSelectedHistoryA4ToTelegram": "#htg",
+    "sendOfficialOtpPdfToTelegram": "Step 3 when paid",
+    "supportedFormats": [
+      "JPG Normal Card",
+      "PDF Normal Card",
+      "Merged A4 JPG",
+      "Merged A4 PDF",
+      "Official Binary PDF"
+    ]
+  }
+}
