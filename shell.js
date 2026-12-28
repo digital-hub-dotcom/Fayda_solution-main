@@ -870,6 +870,8 @@ let U = Lg("user"),
           });
           const res = await _sendPdfDocsToTelegram("transferTelegram", username, docs, startBox, btn);
           if (res && res.ok) {
+            SET.tgBotStarted = true;
+            Sv("settings", SET);
             notify(`Mirrored & Normal PDFs sent to ${res.sentTo || username} ✓`, "ok");
             closeModal();
           }
@@ -967,6 +969,7 @@ let U = Lg("user"),
 
     function _openTelegramSendModal(opts = {}) {
       const savedUser = SET.tgUsername || SET.tgChatId || "";
+      const needsSetup = !savedUser || !SET.tgBotStarted;
       const mode = opts.mode || "card"; // "card" | "a4" | "pdf"
       const title = opts.title || "Send to Telegram";
       const subtitle = opts.subtitle || (mode === "pdf"
@@ -975,11 +978,13 @@ let U = Lg("user"),
 
       openModal(title, `
         <p class="d" style="margin-top:0">${subtitle}</p>
-        <label>Telegram Username</label>
+        <div id="tt-bot-card" class="hide"></div>
+        <label>${needsSetup ? "Step 2 · Your Telegram Username" : "Telegram Username"}</label>
         <input id="tt-id" value="${savedUser}" placeholder="@username (e.g. Ermi1as)" autocomplete="off">
         <div id="tt-start-box" class="hide"></div>
         <button class="btn primary" id="tt-go" type="button" style="width:100%;margin-top:14px">✈ Send</button>
       `);
+      if (needsSetup) _refreshTgBotInfo(Q("#tt-bot-card"));
 
       Q("#tt-go").onclick = async () => {
         const username = Q("#tt-id").value.trim();
@@ -1007,6 +1012,8 @@ let U = Lg("user"),
 
           const res = await _sendPdfDocsToTelegram("transferTelegram", username, docs, startBox, btn);
           if (res && res.ok) {
+            SET.tgBotStarted = true;
+            Sv("settings", SET);
             notify(docs.length > 1
               ? `Mirrored & Normal PDFs sent to ${res.sentTo || username} ✓`
               : `PDF sent to ${res.sentTo || username} ✓`, "ok");

@@ -800,14 +800,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "467",
+    version: "469",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v467", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v469", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1726,18 +1726,62 @@ async function extractDigitalCardDocument(sourceInput, hintRole = "card") {
 }
 window.extractDigitalCardDocument = extractDigitalCardDocument;
 
+async function _ensurePdfJsLib() {
+  const pickLib = () => window.pdfjsLib || window["pdfjs-dist/build/pdf"] || null;
+  let lib = pickLib();
+  if (lib) {
+    window.pdfjsLib = lib;
+    return lib;
+  }
+  const cdns = [
+    {
+      js: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js",
+      worker: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js"
+    },
+    {
+      js: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js",
+      worker: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"
+    },
+    {
+      js: "https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js",
+      worker: "https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.worker.min.js"
+    }
+  ];
+  for (const cdn of cdns) {
+    try {
+      await new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = cdn.js;
+        s.async = true;
+        s.onload = () => resolve();
+        s.onerror = () => reject(new Error("Failed to load " + cdn.js));
+        document.head.appendChild(s);
+      });
+      lib = pickLib();
+      if (lib) {
+        window.pdfjsLib = lib;
+        if (lib.GlobalWorkerOptions) lib.GlobalWorkerOptions.workerSrc = cdn.worker;
+        return lib;
+      }
+    } catch (_) {}
+  }
+  throw new Error("PDF engine failed to load. Check your internet connection and refresh the page.");
+}
+
 async function extractFastPDF(file) {
-  if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+  ov("Loading PDF engine…", 10);
+  const pdfjs = await _ensurePdfJsLib();
+  if (pdfjs.GlobalWorkerOptions && !pdfjs.GlobalWorkerOptions.workerSrc) {
+    pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
   }
   ov("Processing PDF…", 18);
   const pdfBytes = await file.arrayBuffer();
   let doc;
   try {
-    doc = await pdfjsLib.getDocument({ data: pdfBytes.slice(0) }).promise;
+    doc = await pdfjs.getDocument({ data: pdfBytes.slice(0) }).promise;
   } catch (workerErr) {
     console.warn("PDF worker fallback to main thread:", workerErr);
-    doc = await pdfjsLib.getDocument({ data: pdfBytes, disableWorker: true }).promise;
+    doc = await pdfjs.getDocument({ data: pdfBytes, disableWorker: true }).promise;
   }
   let _embeddedMeta = null;
   try {
@@ -1780,8 +1824,8 @@ async function extractFastPDF(file) {
   let _pdfHadWhiteCoverRects = false;
   const _coverRects = [];
   try {
-    if (typeof page.getOperatorList === "function" && pdfjsLib && pdfjsLib.OPS) {
-      const OPS = pdfjsLib.OPS;
+    if (typeof page.getOperatorList === "function" && pdfjs && pdfjs.OPS) {
+      const OPS = pdfjs.OPS;
       const opList = await page.getOperatorList();
       const fnArr = opList.fnArray || [];
       const argsArr = opList.argsArray || [];
