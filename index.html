@@ -253,12 +253,14 @@
 
     /* Pill Tabs */
     #tabs{
-      display:flex;background:var(--subtle);
-      border:1px solid var(--border);border-radius:14px;padding:5px;gap:5px;overflow-x:auto;
+      display:flex;flex-wrap:wrap;background:var(--subtle);
+      border:1px solid var(--border);border-radius:14px;padding:5px;gap:5px;
+      overflow-x:auto;scrollbar-width:none;
     }
+    #tabs::-webkit-scrollbar{display:none}
     #tabs button{
-      flex:1;background:none;border:0;border-radius:10px;
-      padding:10px 14px;font:inherit;font-size:14px;font-weight:600;
+      flex:1 1 auto;background:none;border:0;border-radius:10px;
+      padding:9px 12px;font:inherit;font-size:13.5px;font-weight:600;
       color:var(--muted);white-space:nowrap;cursor:pointer;transition:all .16s ease;
     }
     #tabs button:hover{color:var(--fg)}
@@ -457,6 +459,12 @@
     /* Modal */
     #modal-bg{position:fixed;inset:0;background:rgba(15,23,42,.5);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;z-index:45}
     .modal-box{background:var(--surface);border:1px solid var(--border);border-radius:18px;max-width:460px;width:100%;padding:22px;box-shadow:var(--shadow-lg)}
+    .edit-menu-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .edit-menu-grid .edit-full{grid-column:1/-1}
+    .edit-menu-btn{display:flex;align-items:center;justify-content:center;gap:8px;padding:13px 14px;border-radius:12px;border:1px solid var(--border-strong);background:var(--subtle);color:var(--fg);font:inherit;font-size:14.5px;font-weight:700;cursor:pointer;transition:all .15s ease;text-align:center}
+    .edit-menu-btn:hover{border-color:var(--brand);background:var(--brand-soft);color:var(--brand);transform:translateY(-1px)}
+    .edit-menu-btn.edit-back{background:var(--surface);color:var(--muted)}
+    .edit-menu-btn.edit-back:hover{color:var(--fg);border-color:var(--border-strong)}
 
     /* Mobile Bottom Navigation */
     #bnav{
@@ -1039,6 +1047,7 @@
             <div>
               <h2 id="rs-title" style="margin:0">ID Card Ready</h2>
               <small id="rs-sub" style="color:var(--muted)"></small>
+              <span id="rs-edit-fee-badge" class="hide" style="display:inline-block;margin-top:4px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:700"></span>
             </div>
             <button class="btn o" id="newconv" type="button">+ Convert Another</button>
           </div>
@@ -1050,6 +1059,7 @@
             <button class="btn o" id="dl" type="button">⬇ Download Normal Card JPG</button>
             <button class="btn o" id="dl-pdf" type="button">⬇ Download Normal Card PDF</button>
             <button class="btn primary" id="dl-tg" type="button">✈ Send to Telegram</button>
+            <button class="btn o" id="rs-edit-btn" type="button">✏️ Edit</button>
             <button class="btn o hide" id="dl-otp-pdf" type="button">⬇ Download Fayda PDF (10 ETB)</button>
             <button class="btn o hide" id="dl-all-sep" type="button">⬇ Download All Separate JPGs</button>
             <button class="btn o hide" id="dl-all-sep-pdf" type="button">⬇ Download All Separate PDFs</button>
@@ -1085,6 +1095,7 @@
             <button class="btn o" id="h-col" type="button">● Color</button>
             <button class="btn o" id="h-bw" type="button">◑ B&amp;W</button>
             <button class="btn o" id="h-halo" type="button">✦ Halo Bg</button>
+            <button class="btn o" id="h-edit" type="button">✏️ Edit</button>
           </div>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:12px">
@@ -1264,11 +1275,53 @@
       }
     });
   </script>
-  <script src="app.js?v=481" onerror="window.__APP_JS_MISSING__=true"></script>
-  <script src="fayda-bridge.js?v=481"></script>
+  <script>
+    window.__APP_JS_MISSING__ = false;
+    window.__APP_JS_LOAD_ERROR__ = "";
+    window.__loadFaydaAppJs = function () {
+      var urls = ["./app.js?v=484", "./app.js?v=484&r=" + Date.now(), "./app.js"];
+      return new Promise(function (resolve) {
+        if (typeof TABS !== "undefined" && typeof drawSlots === "function") {
+          window.__APP_JS_MISSING__ = false;
+          resolve(true);
+          return;
+        }
+        var idx = 0;
+        function tryNext() {
+          if (idx >= urls.length) {
+            window.__APP_JS_MISSING__ = true;
+            resolve(false);
+            return;
+          }
+          var u = urls[idx++];
+          var s = document.createElement("script");
+          s.src = u;
+          s.async = false;
+          s.onload = function () {
+            if (typeof TABS !== "undefined" && typeof drawSlots === "function") {
+              window.__APP_JS_MISSING__ = false;
+              window.__APP_JS_LOAD_ERROR__ = "";
+              resolve(true);
+            } else {
+              window.__APP_JS_LOAD_ERROR__ = "Loaded " + u + " but TABS/drawSlots did not initialize.";
+              tryNext();
+            }
+          };
+          s.onerror = function () {
+            window.__APP_JS_LOAD_ERROR__ = "Failed to load " + u;
+            tryNext();
+          };
+          document.head.appendChild(s);
+        }
+        tryNext();
+      });
+    };
+  </script>
+  <script src="./app.js?v=484" onerror="window.__APP_JS_MISSING__=true;window.__APP_JS_LOAD_ERROR__='Failed to load ./app.js?v=484';"></script>
+  <script src="fayda-bridge.js?v=484"></script>
   <script>window.DEFAULT_PAY=window.DEFAULT_PAY||[["Telebirr — Ermias Firew (Primary)","Ermias Firew Mulugeta","0902682361","Pay using Telebirr mobile money"],["Telebirr — Ermias Firew (Secondary)","Ermias Firew Mulugeta","0920889688","Pay using Telebirr mobile money"]];</script>
-<script src="i18n.js?v=481"></script>
-<script src="shell.js?v=481"></script>
+<script src="i18n.js?v=484"></script>
+<script src="shell.js?v=484"></script>
 <script>
   window.addEventListener("load", function () {
     if (document.querySelector("section.pg:not(.hide)")) return;

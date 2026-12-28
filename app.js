@@ -515,6 +515,69 @@ function collectAllCardData(incoming = {}) {
 
 window.collectAllCardData = collectAllCardData;
 
+window.faydaGetCurrentCardFields = function() {
+  return Object.assign({}, collectAllCardData({}));
+};
+
+window.faydaApplyCardEdits = async function(patch = {}, bwOverride = null) {
+  const safePatch = (patch && typeof patch === "object") ? patch : {};
+  const base = Object.assign({}, collectAllCardData({}));
+  const cleanPatch = {};
+
+  Object.keys(safePatch).forEach(k => {
+    const val = safePatch[k] == null ? "" : String(safePatch[k]).replace(/\s+/g, " ").trim();
+    cleanPatch[k] = val;
+    if (val === "") {
+      delete base[k];
+      try { if (lastData && typeof lastData === "object") delete lastData[k]; } catch (_) {}
+      if (window._lastRenderData && typeof window._lastRenderData === "object") delete window._lastRenderData[k];
+      if (window._lastMappedFaydaFields && typeof window._lastMappedFaydaFields === "object") delete window._lastMappedFaydaFields[k];
+      if (window._lastGoodPdfFields && typeof window._lastGoodPdfFields === "object") delete window._lastGoodPdfFields[k];
+      if (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) delete window.FAYDA_STAGING_JSON.stagedFields[k];
+    } else {
+      base[k] = val;
+      if (window._lastMappedFaydaFields && typeof window._lastMappedFaydaFields === "object") window._lastMappedFaydaFields[k] = val;
+      if (window._lastGoodPdfFields && typeof window._lastGoodPdfFields === "object") window._lastGoodPdfFields[k] = val;
+      if (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) window.FAYDA_STAGING_JSON.stagedFields[k] = val;
+    }
+    const domEl = document.getElementById("f-" + k);
+    if (domEl) domEl.value = val;
+  });
+
+  // Normalize through mapExactFaydaFields while letting intentional blanks stay blank
+  const priorCopy = Object.assign({}, window._lastGoodPdfFields || {}, window._lastMappedFaydaFields || {});
+  Object.keys(cleanPatch).forEach(k => {
+    if (cleanPatch[k] === "") delete priorCopy[k];
+    else priorCopy[k] = cleanPatch[k];
+  });
+  const normalized = mapExactFaydaFields(base, priorCopy);
+  Object.keys(cleanPatch).forEach(k => {
+    if (cleanPatch[k] === "") normalized[k] = "";
+  });
+
+  lastData = Object.assign({}, normalized);
+  window._lastRenderData = Object.assign({}, normalized);
+  window._lastMappedFaydaFields = Object.assign({}, normalized);
+  window._lastGoodPdfFields = Object.assign({}, normalized);
+  if (window.FAYDA_STAGING_JSON && typeof window.FAYDA_STAGING_JSON === "object") {
+    window.FAYDA_STAGING_JSON.stagedFields = Object.assign({}, normalized);
+  }
+  Object.keys(cleanPatch).forEach(k => {
+    const domEl = document.getElementById("f-" + k);
+    if (domEl) domEl.value = normalized[k] || "";
+  });
+
+  const useBw = (typeof bwOverride === "boolean") ? bwOverride : Boolean(window._bwProfile);
+  await render(normalized, useBw);
+
+  const outCv = $("#out");
+  const imgUrl = (outCv && outCv.width > 50 && outCv.height > 50) ? outCv.toDataURL("image/jpeg", 0.90) : "";
+  const snap = (typeof window.captureFullRenderSnapshot === "function")
+    ? window.captureFullRenderSnapshot(normalized, useBw, Boolean(window._whitePhotoHalo))
+    : null;
+  return { ok: true, fields: Object.assign({}, window._lastRenderData || normalized), img: imgUrl, snap };
+};
+
 window.applyTemplateWithFullData = async function(nextTpl, bw) {
   if (nextTpl && typeof nextTpl === "object") {
     window.TPL = nextTpl;
@@ -800,14 +863,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "481",
+    version: "484",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v481", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v484", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1418,6 +1481,8 @@ if ($("#newconv")) {
   $("#newconv").onclick = () => {
     bulkFiles = [];
     window._lastBulkItems = null;
+    window._faydaLiveEditCharge = null;
+    if (typeof window.faydaRefreshLiveEditBadge === "function") { try { window.faydaRefreshLiveEditBadge(); } catch (_) {} }
     if ($("#bulk-groups")) $("#bulk-groups").classList.add("hide");
     if ($("#dl-all-sep")) $("#dl-all-sep").classList.add("hide");
     if ($("#dl-all-sep-pdf")) $("#dl-all-sep-pdf").classList.add("hide");
@@ -2383,11 +2448,17 @@ async function extractFastPDF(file) {
     f.region    = dedupHalf(f.region);
     f.zone_am   = dedupHalf(f.zone_am);
     f.zone      = dedupHalf(f.zone);
+    const stripIfNotHyphenated = (val, termRe) => {
+      const t = String(val || "").replace(/\s+/g, " ").trim();
+      if (!t || /[-–—]\s*(?:አዲስ\s+አበባ|Addis\s+Ababa|ቦሌ|Bole)\s*$/i.test(t)) return t;
+      const cleaned = t.replace(termRe, " ").replace(/\s+/g, " ").trim();
+      return cleaned.length >= 2 ? cleaned : t;
+    };
     if (hadDummyMarkers) {
-      f.region_am = stripIfRemainder(f.region_am, /(?<![-–—]\s*)አዲስ\s+አበባ/g);
-      f.region    = stripIfRemainder(f.region, /(?<![-–—]\s*)\bAddis\s+Ababa\b/gi);
-      if (!/[-–—]\s*ቦሌ\s*$/.test(f.zone_am)) f.zone_am = stripIfRemainder(f.zone_am, /(?<![-–—]\s*)ቦሌ/g);
-      if (!/[-–—]\s*Bole\s*$/i.test(f.zone)) f.zone = stripIfRemainder(f.zone, /(?<![-–—]\s*)\bBole\b/gi);
+      f.region_am = stripIfNotHyphenated(f.region_am, /አዲስ\s+አበባ/g);
+      f.region    = stripIfNotHyphenated(f.region, /\bAddis\s+Ababa\b/gi);
+      f.zone_am   = stripIfNotHyphenated(f.zone_am, /ቦሌ/g);
+      f.zone      = stripIfNotHyphenated(f.zone, /\bBole\b/gi);
     }
 
     f.woreda_am = dedupHalf(f.woreda_am);
@@ -6189,6 +6260,10 @@ $("#dl").onclick = async () => {
   const btn = $("#dl");
   if (btn) btn.disabled = true;
   try {
+    if (typeof window.faydaEnsureEditDownloadPaid === "function") {
+      const paidRes = await window.faydaEnsureEditDownloadPaid("live", "download");
+      if (!paidRes || !paidRes.ok) return;
+    }
     const blob = await _canvasToBlobAsync($("#out"), "image/jpeg", 0.96);
     _downloadBlobFast(blob, `${safeName()}.jpg`);
   } catch (_) {
@@ -6207,6 +6282,10 @@ if ($("#dl-a4")) {
     if (btn) btn.disabled = true;
     try {
       const batch = Array.isArray(window._lastBulkItems) && window._lastBulkItems.length > 1 ? window._lastBulkItems : null;
+      if (typeof window.faydaEnsureEditDownloadPaid === "function") {
+        const paidRes = await window.faydaEnsureEditDownloadPaid(batch ? batch : "live", "download");
+        if (!paidRes || !paidRes.ok) return;
+      }
       if (!batch) {
         await _yieldFrame();
         const a4 = await buildA4Mirrored();
@@ -6234,6 +6313,10 @@ if ($("#dl-pdf")) {
     const btn = $("#dl-pdf");
     if (btn) btn.disabled = true;
     try {
+      if (typeof window.faydaEnsureEditDownloadPaid === "function") {
+        const paidRes = await window.faydaEnsureEditDownloadPaid("live", "download");
+        if (!paidRes || !paidRes.ok) return;
+      }
       await _yieldFrame();
       const blob = await window.faydaCardImageToPdfBlob($("#out"));
       _downloadBlobFast(blob, `${safeName()}.pdf`);
@@ -6252,6 +6335,10 @@ if ($("#dl-a4-pdf")) {
     if (btn) btn.disabled = true;
     try {
       const batch = Array.isArray(window._lastBulkItems) && window._lastBulkItems.length > 1 ? window._lastBulkItems : null;
+      if (typeof window.faydaEnsureEditDownloadPaid === "function") {
+        const paidRes = await window.faydaEnsureEditDownloadPaid(batch ? batch : "live", "download");
+        if (!paidRes || !paidRes.ok) return;
+      }
       if (!batch) {
         await _yieldFrame();
         const a4 = await buildA4Mirrored();
@@ -6280,6 +6367,10 @@ if ($("#dl-a4-pdf")) {
 if ($("#pr-a4")) {
   $("#pr-a4").onclick = async () => {
     const batch = Array.isArray(window._lastBulkItems) && window._lastBulkItems.length > 1 ? window._lastBulkItems : null;
+    if (typeof window.faydaEnsureEditDownloadPaid === "function") {
+      const paidRes = await window.faydaEnsureEditDownloadPaid(batch ? batch : "live", "print");
+      if (!paidRes || !paidRes.ok) return;
+    }
     const sheets = [];
     if (!batch) {
       sheets.push(to3MBJpeg(await buildA4Mirrored()));
@@ -6919,6 +7010,8 @@ async function _loadCanvasSafeImg(src) {
 }
 
 function _clearPrevCardState() {
+  window._faydaLiveEditCharge = null;
+  if (typeof window.faydaRefreshLiveEditBadge === "function") { try { window.faydaRefreshLiveEditBadge(); } catch (_) {} }
   qrImg = null;
   portraitImg = null;
   window._rawPortraitImg = null;

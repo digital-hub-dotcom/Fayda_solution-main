@@ -1045,8 +1045,11 @@ let U = Lg("user"),
             fcn: latest.fcn,
             file: latest.file
           });
+          const _tbUnpaid = _collectUnpaidEdited([latest]);
+          if (_tbUnpaid.length && !gate(_tbUnpaid.length, editUnitRate())) return;
           const res = await _sendPdfDocsToTelegram("transferTelegram", username, docs, startBox, btn);
           if (res && res.ok) {
+            if (_tbUnpaid.length) await window.faydaEnsureEditDownloadPaid([latest], "telegram");
             SET.tgBotStarted = true;
             Sv("settings", SET);
             notify(`Mirrored & Normal PDFs sent to ${res.sentTo || username} ✓`, "ok");
@@ -1070,6 +1073,8 @@ let U = Lg("user"),
       const doDirectShare = async (targetUser, btnEl) => {
         if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Preparing Print PDFs…"; }
         try {
+          const _dsPaid = await window.faydaEnsureEditDownloadPaid([latest], "telegram");
+          if (!_dsPaid || !_dsPaid.ok) return;
           const docs = await _buildPrintPdfPair({
             mode: "card",
             img: latest.img,
@@ -1156,8 +1161,14 @@ let U = Lg("user"),
         ? `Ready: <b>${opts.file || "Official Fayda PDF"}.pdf</b>`
         : `Ready to send <b>Mirrored PDF</b> &amp; <b>Normal PDF</b> for <b>${opts.fcn || opts.file || "Fayda ID"}</b>.`);
 
+      const _ttTargetRef = opts.editItems !== undefined ? opts.editItems : (Array.isArray(opts.items) && opts.items.length ? opts.items : null);
+      const _ttUnpaidInit = _ttTargetRef ? _collectUnpaidEdited(_ttTargetRef) : [];
+      const _ttFeeBanner = _ttUnpaidInit.length
+        ? `<div style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:10px;padding:8px 11px;font-size:12.5px;font-weight:700;margin-bottom:10px">Edited ID fee: ${_ttUnpaidInit.length} × ${editUnitRate()} ETB = ${(_ttUnpaidInit.length * editUnitRate()).toFixed(0)} ETB</div>`
+        : "";
       openModal(title, `
         <p class="d" style="margin-top:0">${subtitle}</p>
+        ${_ttFeeBanner}
         <div id="tt-bot-card" class="hide"></div>
         <label>${needsSetup ? "Step 2 · Telegram Phone or @username" : "Telegram Phone or @username"}</label>
         <input id="tt-id" value="${_escTgHtml(savedUser)}" placeholder="0912345678 or @username" autocomplete="off">
@@ -1191,8 +1202,11 @@ let U = Lg("user"),
             docs = await _buildPrintPdfPair(opts);
           }
 
+          const _ttUnpaidNow = _ttTargetRef ? _collectUnpaidEdited(_ttTargetRef) : [];
+          if (_ttUnpaidNow.length && !gate(_ttUnpaidNow.length, editUnitRate())) return;
           const res = await _sendPdfDocsToTelegram("transferTelegram", username, docs, startBox, btn);
           if (res && res.ok) {
+            if (_ttUnpaidNow.length) await window.faydaEnsureEditDownloadPaid(_ttTargetRef, "telegram");
             SET.tgBotStarted = true;
             Sv("settings", SET);
             notify(docs.length > 1
@@ -2073,6 +2087,182 @@ let U = Lg("user"),
     const r = Number(c.fanRate ?? c.fan_rate ?? CFG.fanRate ?? CFG.fan_rate ?? 15);
     return r > 0 ? r : 15;
   };
+  const editUnitRate = () => {
+    const c = Lg("app_cfg") || {};
+    const r = Number(c.editRate ?? c.edit_rate ?? CFG.editRate ?? CFG.edit_rate ?? 15);
+    return r > 0 ? r : 15;
+  };
+  window.faydaEditUnitRate = editUnitRate;
+
+  const _loadPaidEditIds = () => {
+    try {
+      const arr = JSON.parse(localStorage.getItem("fayda_paid_edits") || "[]");
+      return new Set(Array.isArray(arr) ? arr.slice(-150) : []);
+    } catch (_) {
+      return new Set();
+    }
+  };
+  window._faydaPaidEditCharges = window._faydaPaidEditCharges || _loadPaidEditIds();
+
+  const _persistPaidEditId = (id) => {
+    if (!id) return;
+    window._faydaPaidEditCharges.add(id);
+    try {
+      const arr = [...window._faydaPaidEditCharges].slice(-150);
+      localStorage.setItem("fayda_paid_edits", JSON.stringify(arr));
+    } catch (_) {}
+  };
+
+  const _makeEditChargeId = () => "ed_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 8);
+
+  const _isEditChargeUnpaid = (obj) => {
+    if (!obj) return false;
+    const id = obj.editChargeId || obj.id || "";
+    if (obj.editPaid === true || obj.paid === true) return false;
+    if (id && window._faydaPaidEditCharges && window._faydaPaidEditCharges.has(id)) return false;
+    if (typeof obj.editPending === "boolean") return obj.editPending;
+    if (typeof obj.paid === "boolean" && obj.id && String(obj.id).startsWith("ed_")) return !obj.paid;
+    return false;
+  };
+
+  const _collectUnpaidEdited = (itemsOrLive) => {
+    const out = [];
+    const seenIds = new Set();
+    const pushIfUnpaid = (obj) => {
+      if (!obj || !_isEditChargeUnpaid(obj)) return;
+      const key = obj.editChargeId || (String(obj.id || "").startsWith("ed_") ? obj.id : "") || obj.clientId || obj.fcn || String(out.length);
+      if (seenIds.has(key)) return;
+      seenIds.add(key);
+      out.push({ obj, key });
+    };
+    if (itemsOrLive === "live" || itemsOrLive === undefined || itemsOrLive === null) {
+      if (window._faydaLiveEditCharge) pushIfUnpaid(window._faydaLiveEditCharge);
+      if (Array.isArray(window._lastBulkItems)) {
+        window._lastBulkItems.forEach(pushIfUnpaid);
+      }
+    } else if (Array.isArray(itemsOrLive)) {
+      itemsOrLive.forEach(pushIfUnpaid);
+    } else if (typeof itemsOrLive === "object") {
+      pushIfUnpaid(itemsOrLive);
+    }
+    return out;
+  };
+
+  const _markEditChargesPaid = (unpaidList) => {
+    if (!Array.isArray(unpaidList) || !unpaidList.length) return;
+    const ids = new Set();
+    unpaidList.forEach(({ obj, key }) => {
+      const cid = obj.editChargeId || (String(obj.id || "").startsWith("ed_") ? obj.id : "") || key;
+      if (cid && String(cid).startsWith("ed_")) {
+        ids.add(cid);
+        _persistPaidEditId(cid);
+      }
+      if ("paid" in obj) obj.paid = true;
+      obj.editPaid = true;
+      obj.editPending = false;
+    });
+    if (window._faydaLiveEditCharge && ids.has(window._faydaLiveEditCharge.id)) {
+      window._faydaLiveEditCharge.paid = true;
+    }
+    H.forEach(r => {
+      if (r && r.editChargeId && ids.has(r.editChargeId)) {
+        r.editPaid = true;
+        r.editPending = false;
+      }
+    });
+    if (Array.isArray(window._lastBulkItems)) {
+      window._lastBulkItems.forEach(it => {
+        if (it && it.editChargeId && ids.has(it.editChargeId)) {
+          it.editPaid = true;
+          it.editPending = false;
+        }
+      });
+    }
+    saveH(true);
+    if (Q("#p-history") && !Q("#p-history").classList.contains("hide")) {
+      try { hist(); } catch (_) {}
+    }
+    if (typeof window.faydaRefreshLiveEditBadge === "function") {
+      try { window.faydaRefreshLiveEditBadge(); } catch (_) {}
+    }
+  };
+
+  window.faydaRefreshLiveEditBadge = () => {
+    const el = Q("#rs-edit-fee-badge");
+    if (!el) return;
+    const rate = editUnitRate();
+    const lc = window._faydaLiveEditCharge;
+    if (lc && _isEditChargeUnpaid(lc)) {
+      el.textContent = `Edited · ${rate} ETB on download`;
+      el.style.cssText = "display:inline-block;margin-top:4px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:700";
+      el.classList.remove("hide");
+    } else if (lc && (lc.paid || (lc.id && window._faydaPaidEditCharges.has(lc.id)))) {
+      el.textContent = `✓ Edit fee paid (${rate} ETB)`;
+      el.style.cssText = "display:inline-block;margin-top:4px;background:var(--ok-bg);color:var(--ok-fg);border:1px solid #86efac;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:700";
+      el.classList.remove("hide");
+    } else {
+      el.classList.add("hide");
+    }
+  };
+
+  let _editChargeBusy = false;
+  window.faydaEnsureEditDownloadPaid = async function (itemsOrLive, actionLabel = "download") {
+    const unpaid = _collectUnpaidEdited(itemsOrLive);
+    if (!unpaid.length) return { ok: true, charged: 0, count: 0 };
+    if (_editChargeBusy) return { ok: false, busy: true };
+
+    const rate = editUnitRate();
+    const count = unpaid.length;
+    const totalCost = +(count * rate).toFixed(2);
+    if (!gate(count, rate)) return { ok: false, insufficient: true, needed: totalCost };
+
+    const firstObj = unpaid[0].obj || {};
+    const fcnMeta = count === 1 ? String(firstObj.fcn || "EDITED") : `${count} edited IDs`;
+    const fileMeta = count === 1
+      ? `${_cleanDisplayName(firstObj.file || firstObj.fcn || "Document")} (edit)`
+      : `${count} edited IDs (${actionLabel})`;
+
+    _editChargeBusy = true;
+    try {
+      if (U && U.token && window.FaydaBridge && typeof window.FaydaBridge.call === "function") {
+        let res;
+        try {
+          res = await window.FaydaBridge.call("use", {
+            token: U.token,
+            cost: totalCost,
+            fcn: fcnMeta,
+            file: fileMeta
+          });
+        } catch (err) {
+          notify((err && err.message) || "Cannot verify balance — check your internet connection", "err");
+          return { ok: false, error: true };
+        }
+        if (res && res.bal) {
+          B = ensureBal(res.bal);
+          Sv("bal", B);
+          syncUserBal(true);
+          refresh();
+        }
+        if (!res || !res.ok) {
+          notify(`Insufficient balance (${totalCost} ETB needed for ${count} edited ID${count > 1 ? "s" : ""}) — deposit funds`, "err");
+          location.hash = "#/pricing";
+          return { ok: false, insufficient: true, needed: totalCost };
+        }
+      } else {
+        B = ensureBal(B);
+        B.left = Math.max(0, +(Number(B.left || 0) - totalCost).toFixed(2));
+        B.used = +(Number(B.used || 0) + totalCost).toFixed(2);
+        Sv("bal", B);
+        syncUserBal(true);
+        refresh();
+      }
+      _markEditChargesPaid(unpaid);
+      notify(`Charged ${totalCost} ETB (${count} edited ID${count > 1 ? "s" : ""}) ✓`, "ok");
+      return { ok: true, charged: totalCost, count };
+    } finally {
+      _editChargeBusy = false;
+    }
+  };
 
   function refresh() {
     syncUserBal(false);
@@ -2082,7 +2272,8 @@ let U = Lg("user"),
     const usedEtb = Number(B.used || 0);
     const totalEtb = Number(B.total || 0);
     const convLeft = Math.floor((leftEtb + 1e-6) / rate);
-    Q("#cl").innerHTML = `<b>${leftEtb.toFixed(2)} ETB</b> balance (${convLeft} conversions · ${rate} ETB/ID · FAN Card ${fRate} ETB) &nbsp;·&nbsp; Spent <b>${usedEtb.toFixed(2)} / ${totalEtb.toFixed(2)} ETB</b>`;
+    const eRate = editUnitRate();
+    Q("#cl").innerHTML = `<b>${leftEtb.toFixed(2)} ETB</b> balance (${convLeft} conversions · ${rate} ETB/ID · FAN Card ${fRate} ETB · Edit ${eRate} ETB) &nbsp;·&nbsp; Spent <b>${usedEtb.toFixed(2)} / ${totalEtb.toFixed(2)} ETB</b>`;
     Q("#cb").style.width = (totalEtb ? Math.min(100, (usedEtb / totalEtb) * 100) : 0) + "%";
     const curTabNow = (typeof getCurTab === "function") ? getCurTab() : "";
     const reqRate = curTabNow === "fan" ? fRate : rate;
@@ -2401,6 +2592,7 @@ swap: { h: "Order in Mirrored A4", d: "Free 5-slot Mirrored A4.", s: ["ID Card I
   }
 
   if (hasApp) {
+    try { sessionStorage.removeItem("fayda_app_retry_once"); } catch (_) {}
     Object.assign(TABS.two, { h: "3 Screenshot Basic ID", d: "Upload Profile, Front, and Back screenshots", s: ["Profile", "Front", "Back"] });
     TABS.fan = { h: "Convert using FAN", d: "Enter your 16-digit FAN number to receive an OTP and get your Fayda PDF / ID card.", s: [] };
 try {
@@ -2416,10 +2608,57 @@ try {
     }
   } else {
     const bar = Q("#errbar");
-    if (bar && window.__APP_JS_MISSING__) {
-      bar.textContent = "Note: app.js was not found in this folder. Upload app.js alongside index.html to enable ID conversion.";
+    const showMissingAppBar = (detail) => {
+      if (!bar) return;
+      const esc = (s) => String(s || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      const expectedUrl = new URL("./app.js?v=484", location.href).href;
+      const msg = detail
+        ? `app.js failed to load (${esc(detail)}). Upload app.js next to index.html (${esc(expectedUrl)}).`
+        : `Note: app.js was not found in this folder (${esc(expectedUrl)}). Upload app.js alongside index.html to enable ID conversion.`;
+      bar.innerHTML =
+        `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">` +
+          `<span>${msg}</span>` +
+          `<button type="button" id="errbar-retry-app" class="btn o" style="padding:5px 12px;font-size:12.5px;border-color:#991b1b;color:#991b1b;background:#fff">↻ Retry</button>` +
+        `</div>`;
       bar.classList.remove("hide");
+      const rBtn = Q("#errbar-retry-app");
+      if (rBtn) {
+        rBtn.onclick = async () => {
+          rBtn.disabled = true;
+          rBtn.textContent = "Retrying…";
+          try {
+            if ("caches" in window) {
+              const ks = await caches.keys();
+              await Promise.all(ks.map(k => caches.delete(k)));
+            }
+          } catch (_) {}
+          try { sessionStorage.removeItem("fayda_app_retry_once"); } catch (_) {}
+          location.replace(location.pathname + "?r=" + Date.now() + (location.hash || "#/home"));
+        };
+      }
+    };
+
+    if (window.__APP_JS_MISSING__ || typeof TABS === "undefined" || typeof drawSlots !== "function") {
+      if (typeof window.__loadFaydaAppJs === "function") {
+        window.__loadFaydaAppJs().then(ok => {
+          if (ok) {
+            if (bar) bar.classList.add("hide");
+            const onceKey = "fayda_app_retry_once";
+            let alreadyRetried = false;
+            try { alreadyRetried = Boolean(sessionStorage.getItem(onceKey)); } catch (_) {}
+            if (!alreadyRetried) {
+              try { sessionStorage.setItem(onceKey, "1"); } catch (_) {}
+              location.reload();
+            }
+          } else {
+            showMissingAppBar(window.__APP_JS_LOAD_ERROR__);
+          }
+        });
+      } else {
+        showMissingAppBar(window.__APP_JS_LOAD_ERROR__);
+      }
     }
+
     Q("#tabs").addEventListener("click", e => {
       const b = e.target.closest("button[data-t]");
       if (!b) return;
@@ -2507,6 +2746,8 @@ try {
         if (Q("#dl-all-sep")) {
           Q("#dl-all-sep").classList.remove("hide");
           Q("#dl-all-sep").onclick = async () => {
+            const _sepPaid = await window.faydaEnsureEditDownloadPaid(items, "download");
+            if (!_sepPaid || !_sepPaid.ok) return;
             for (let i = 0; i < items.length; i++) {
               if (items[i] && items[i].img) {
                 dl(items[i].img, `${String(i + 1).padStart(3, "0")}_${items[i].file}.jpg`);
@@ -2520,6 +2761,8 @@ try {
           Q("#dl-all-sep-pdf").classList.remove("hide");
           Q("#dl-all-sep-pdf").onclick = async () => {
             try {
+              const _sepPdfPaid = await window.faydaEnsureEditDownloadPaid(items, "download");
+              if (!_sepPdfPaid || !_sepPdfPaid.ok) return;
               for (let i = 0; i < items.length; i++) {
                 if (items[i] && items[i].img && typeof window.faydaCardImageToPdfBlob === "function") {
                   const blob = await window.faydaCardImageToPdfBlob(items[i].img);
@@ -2557,6 +2800,8 @@ try {
               const gIdx = +bp.dataset.dlGrpPdf;
               const chunk = items.slice(gIdx * 5, (gIdx + 1) * 5);
               try {
+                const _gPdfPaid = await window.faydaEnsureEditDownloadPaid(chunk, "download");
+                if (!_gPdfPaid || !_gPdfPaid.ok) return;
                 const a4 = await window.buildA4Mirrored(chunk);
                 const blob = await window.faydaCanvasesToA4PdfBlob([a4], chunk.length);
                 dlBlob(blob, window.faydaBatchFileName(chunk, "pdf"));
@@ -2570,6 +2815,8 @@ try {
             if (!b || typeof window.buildA4Mirrored !== "function") return;
             const gIdx = +b.dataset.dlGrp;
             const chunk = items.slice(gIdx * 5, (gIdx + 1) * 5);
+            const _gJpgPaid = await window.faydaEnsureEditDownloadPaid(chunk, "download");
+            if (!_gJpgPaid || !_gJpgPaid.ok) return;
             const a4 = await window.buildA4Mirrored(chunk);
             const blob = typeof window.faydaExportHdA4JpegBlob === "function" ? await window.faydaExportHdA4JpegBlob(a4, chunk.length) : null;
             if (blob) dlBlob(blob, window.faydaBatchFileName(chunk, "jpg"));
@@ -3246,9 +3493,15 @@ async function rerenderAllHistoryToCurrentTemplate() {
         : "";
       const leftLabel = _fmtDaysLeft(h);
       const leftColor = /^(?:[0-9]+h|[0-9]+m|Expired)/.test(leftLabel) ? "#b45309" : "var(--muted)";
-      const devTxt = h.device ? `<br><small style="color:var(--muted)">${_escTgHtml(h.device)}</small>` : "";
+      const _editFeePill = _isEditChargeUnpaid(h)
+        ? ` <span style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d;padding:1px 6px;border-radius:6px;font-size:10.5px;font-weight:700;white-space:nowrap">Edit: ${Number(h.editFee || editUnitRate())} ETB</span>`
+        : "";
+      const devTxt = (h.device ? `<br><small style="color:var(--muted)">${_escTgHtml(h.device)}</small>` : "") + _editFeePill;
+      const editRowBtn = (h.snap && h.snap.fields)
+        ? `<button class="btn o" style="padding:4px 7px;font-size:11.5px;line-height:1" data-edit="${k}" type="button" title="Edit ID Details" aria-label="Edit ID Details">✏️</button>`
+        : "";
       const dlLinks = hasAnyImg
-        ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><a href="#" data-d="${k}" style="color:var(--brand);font-weight:700;text-decoration:none">↓ JPG</a><a href="#" data-dp="${k}" style="color:var(--brand);font-weight:700;text-decoration:none">↓ PDF</a><a href="#" data-tg="${k}" style="color:#0284c7;font-weight:700;text-decoration:none">✈ TG</a>${(() => { const pm = _getHistProfObj(h); return `<button class="btn o" style="padding:4px 8px;font-size:11.5px;white-space:nowrap;${pm.style}" data-bw="${k}" type="button">${pm.label}</button>`; })()}${eyeBtn}</div>`
+        ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><a href="#" data-d="${k}" style="color:var(--brand);font-weight:700;text-decoration:none">↓ JPG</a><a href="#" data-dp="${k}" style="color:var(--brand);font-weight:700;text-decoration:none">↓ PDF</a><a href="#" data-tg="${k}" style="color:#0284c7;font-weight:700;text-decoration:none">✈ TG</a>${(() => { const pm = _getHistProfObj(h); return `<button class="btn o" style="padding:4px 8px;font-size:11.5px;white-space:nowrap;${pm.style}" data-bw="${k}" type="button">${pm.label}</button>`; })()}${editRowBtn}${eyeBtn}</div>`
         : `<span style="color:${h.tgSent ? "#0369a1" : "#b45309"};font-size:12px;font-weight:600" title="${h.tgSent ? "Copy saved in Telegram chat" : "No card image stored in cloud — re-convert or check Telegram"}">${h.tgSent ? "In Telegram" : "No image"}</span>`;
       return `<tr><td><label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="checkbox" data-k="${k}" ${sel.has(k) ? "checked" : ""} style="width:auto"><b>#${k + 1}</b>${rowBadge}</label></td><td style="word-break:break-word;overflow-wrap:anywhere"><b>${_escTgHtml(dispFile)}</b><br><small style="color:var(--muted)">${_escTgHtml(h.fcn || "—")}</small>${previewBox}</td><td>${_kindBadgeHtml(h.kind, h.tgSent)}${devTxt}</td><td>${_fmtHistDate(h)}<br><small style="color:${leftColor};font-weight:600;white-space:nowrap">${leftLabel}</small></td><td>${dlLinks}</td></tr>`;
     }).join("") : `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:28px">No history in the last 7 days.</td></tr>`;
@@ -3318,7 +3571,8 @@ async function rerenderAllHistoryToCurrentTemplate() {
           img: _tImg,
           snap: _tRec.snap,
           fcn: _tRec.fcn,
-          file: `${_tName}.pdf`
+          file: `${_tName}.pdf`,
+          editItems: [_tRec]
         });
       }
       return;
@@ -3329,6 +3583,8 @@ async function rerenderAllHistoryToCurrentTemplate() {
       if (!_dRec) return;
       const _dImg = _dRec.img || await _ensureHistoryRowImage(_dRec);
       if (!_dImg) return notify("Card image unavailable", "err");
+      const _dPaid = await window.faydaEnsureEditDownloadPaid([_dRec], "download");
+      if (!_dPaid || !_dPaid.ok) return;
       dl(_dImg, `${_cleanDisplayName(_dRec.file || _dRec.fcn)}.jpg`);
       return;
     }
@@ -3338,6 +3594,8 @@ async function rerenderAllHistoryToCurrentTemplate() {
       if (!_pRec) return;
       const _pImg = _pRec.img || await _ensureHistoryRowImage(_pRec);
       if (!_pImg) return notify("Card image unavailable", "err");
+      const _pPaid = await window.faydaEnsureEditDownloadPaid([_pRec], "download");
+      if (!_pPaid || !_pPaid.ok) return;
       const _pName = `${_cleanDisplayName(_pRec.file || _pRec.fcn)}.pdf`;
       try {
         if (typeof window.faydaCardImageToPdfBlob === "function") {
@@ -3355,6 +3613,12 @@ async function rerenderAllHistoryToCurrentTemplate() {
       } catch (err) {
         notify((err && err.message) || "PDF export failed", "err");
       }
+      return;
+    }
+    const editBtn = e.target.closest("[data-edit]");
+    if (editBtn) {
+      e.preventDefault();
+      _openEditIdModal({ mode: "history", idx: +editBtn.dataset.edit });
       return;
     }
     const bwBtn = e.target.closest("[data-bw]");
@@ -3487,6 +3751,8 @@ async function rerenderAllHistoryToCurrentTemplate() {
     const builder = mirrored ? window.buildA4Mirrored : (window.buildA4Normal || window.buildA4Mirrored);
     if (typeof builder !== "function") return notify("A4 renderer not ready", "err");
     if (asPdf && (!window.jspdf || !window.jspdf.jsPDF)) return notify("PDF library failed to load", "err");
+    const _a4Paid = await window.faydaEnsureEditDownloadPaid(p, "download");
+    if (!_a4Paid || !_a4Paid.ok) return;
     const prevTxt = btnEl ? btnEl.textContent : "";
     if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Building A4…"; }
     try {
@@ -3524,6 +3790,8 @@ async function rerenderAllHistoryToCurrentTemplate() {
       const btn = Q("#hj");
       const p = await picksAsync(btn);
       if (!p.length) return;
+      const _hjPaid = await window.faydaEnsureEditDownloadPaid(p, "download");
+      if (!_hjPaid || !_hjPaid.ok) return;
       for (let i = 0; i < p.length; i++) {
         dl(p[i].img, `${_cleanDisplayName(p[i].file || p[i].fcn)}.jpg`);
         await new Promise(res => setTimeout(res, 60));
@@ -3537,6 +3805,8 @@ async function rerenderAllHistoryToCurrentTemplate() {
       const p = await picksAsync(btn);
       if (!p.length) return;
       if (!window.jspdf || !window.jspdf.jsPDF) return notify("PDF library failed to load", "err");
+      const _hspPaid = await window.faydaEnsureEditDownloadPaid(p, "download");
+      if (!_hspPaid || !_hspPaid.ok) return;
       const prevTxt = btn.textContent;
       btn.disabled = true;
       try {
@@ -3636,6 +3906,299 @@ async function rerenderAllHistoryToCurrentTemplate() {
   if (Q("#h-bw"))   Q("#h-bw").onclick   = () => _applyModeToSelected(Q("#h-bw"), "bw");
   if (Q("#h-halo")) Q("#h-halo").onclick = () => _applyModeToSelected(Q("#h-halo"), "halo");
 
+  const _EDIT_ID_SECTIONS = {
+    name: {
+      title: "Change Name",
+      icon: "👤",
+      fields: [
+        { key: "full_name_en", label: "Full Name (English)", placeholder: "e.g. Zubeyda Kedir Tikse" },
+        { key: "full_name_am", label: "Full Name (Amharic) / ሙሉ ስም", placeholder: "e.g. ዙቤይዳ ከዲር ቲክሴ" }
+      ]
+    },
+    birth: {
+      title: "Change Birth",
+      icon: "🎂",
+      fields: [
+        { key: "date_of_birth", label: "Date of Birth (GC)", placeholder: "YYYY/Mon/DD (e.g. 1985/Sep/11)" },
+        { key: "date_of_birth_eth", label: "Date of Birth (EC)", placeholder: "DD/MM/YYYY (e.g. 01/01/1978)" }
+      ]
+    },
+    region: {
+      title: "Change Region",
+      icon: "🗺",
+      fields: [
+        { key: "region", label: "Region (English)", placeholder: "e.g. Oromia" },
+        { key: "region_am", label: "Region (Amharic) / ክልል", placeholder: "e.g. ኦሮሚያ" }
+      ]
+    },
+    zone: {
+      title: "Change Zone",
+      icon: "📍",
+      fields: [
+        { key: "zone", label: "Zone / Subcity (English)", placeholder: "e.g. Adama City Administration - Bole" },
+        { key: "zone_am", label: "Zone / Subcity (Amharic) / ዞን", placeholder: "e.g. አዳማ ከተማ አስተዳደር - ቦሌ" }
+      ]
+    },
+    woreda: {
+      title: "Change Woreda",
+      icon: "🏠",
+      fields: [
+        { key: "woreda", label: "Woreda (English)", placeholder: "e.g. Daka Adi" },
+        { key: "woreda_am", label: "Woreda (Amharic) / ወረዳ", placeholder: "e.g. ደካ አዲ" }
+      ]
+    },
+    phone: {
+      title: "Change Phone",
+      icon: "☎️",
+      fields: [
+        { key: "phone_number", label: "Phone Number", placeholder: "09XXXXXXXX / 07XXXXXXXX", inputmode: "tel" }
+      ]
+    }
+  };
+
+  function _openEditIdModal(opts = {}) {
+    const mode = opts.mode === "history" ? "history" : "live";
+    const histIdx = Number.isInteger(opts.idx) ? opts.idx : -1;
+    const rec = mode === "history" ? H[histIdx] : null;
+
+    if (mode === "live") {
+      const outCv = Q("#out");
+      if (!outCv || outCv.width < 100 || typeof window.faydaApplyCardEdits !== "function") {
+        return notify("Convert an ID card first to edit details", "err");
+      }
+    } else {
+      if (!rec) return notify("Select a row in History to edit", "err");
+      if (!rec.snap || !rec.snap.fields) {
+        return notify("No editable details stored for this older copy — re-convert to edit.", "err");
+      }
+    }
+
+    const readFields = () => {
+      if (mode === "history") return Object.assign({}, (rec && rec.snap && rec.snap.fields) || {});
+      if (typeof window.faydaGetCurrentCardFields === "function") return window.faydaGetCurrentCardFields();
+      return Object.assign({}, window._lastRenderData || {});
+    };
+
+    const getLabel = () => {
+      const f = readFields();
+      const nm = _cleanDisplayName(f.full_name_en || f.fan_number || (rec && rec.file) || "ID Card");
+      return mode === "history" ? `#${histIdx + 1} · ${nm}` : nm;
+    };
+
+    function renderEditMenu(statusMsg = "") {
+      const eRate = editUnitRate();
+      const targetState = mode === "history" ? rec : window._faydaLiveEditCharge;
+      const feePill = (targetState && _isEditChargeUnpaid(targetState))
+        ? `<div style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:9px;padding:6px 10px;font-size:12.5px;font-weight:700">Download fee: ${eRate} ETB</div>`
+        : (targetState && (targetState.editPaid || targetState.paid))
+          ? `<div class="ok" style="display:block;border-radius:9px;padding:6px 10px;font-size:12.5px">✓ ${eRate} ETB edit fee paid</div>`
+          : `<div style="color:var(--muted);font-size:12.5px;font-weight:600">Edit fee: ${eRate} ETB per ID on download</div>`;
+      const bannerHtml = statusMsg
+        ? `<div class="ok" style="display:block;border-radius:10px;padding:8px 12px;margin-bottom:10px;font-size:13px">${_escTgHtml(statusMsg)}</div>`
+        : "";
+      openModal("Edit ID Details", `
+        <div style="display:grid;gap:12px">
+          <div>
+            <p class="d" style="margin:0">Choose what you want to change.</p>
+            <small style="color:var(--brand);font-weight:700">${_escTgHtml(getLabel())}</small>
+          </div>
+          ${feePill}
+          ${bannerHtml}
+          <div class="edit-menu-grid">
+            <button type="button" class="edit-menu-btn" data-edit-cat="name">👤 Change Name</button>
+            <button type="button" class="edit-menu-btn" data-edit-cat="birth">🎂 Change Birth</button>
+            <button type="button" class="edit-menu-btn edit-full" data-edit-cat="region">🗺 Change Region</button>
+            <button type="button" class="edit-menu-btn" data-edit-cat="zone">📍 Change Zone</button>
+            <button type="button" class="edit-menu-btn" data-edit-cat="woreda">🏠 Change Woreda</button>
+            <button type="button" class="edit-menu-btn edit-full" data-edit-cat="phone">☎️ Change Phone</button>
+            <button type="button" class="edit-menu-btn edit-full edit-back" id="edit-id-close">◀️ Back</button>
+          </div>
+        </div>
+      `);
+      Q("#m-body").querySelectorAll("[data-edit-cat]").forEach(btn => {
+        btn.onclick = () => renderEditFieldForm(btn.dataset.editCat);
+      });
+      const closeBtn = Q("#edit-id-close");
+      if (closeBtn) closeBtn.onclick = closeModal;
+    }
+
+    function renderEditFieldForm(catKey) {
+      const cfg = _EDIT_ID_SECTIONS[catKey];
+      if (!cfg) return renderEditMenu();
+      const cur = readFields();
+      const inputsHtml = cfg.fields.map(fd => `
+        <div>
+          <label for="eid-${fd.key}">${_escTgHtml(fd.label)}</label>
+          <input id="eid-${fd.key}" type="text" ${fd.inputmode ? `inputmode="${fd.inputmode}"` : ""} value="${_escTgHtml(cur[fd.key] || "")}" placeholder="${_escTgHtml(fd.placeholder || "")}" autocomplete="off">
+        </div>
+      `).join("");
+
+      openModal(`${cfg.icon} ${cfg.title}`, `
+        <form id="edit-id-form" style="display:grid;grid-template-columns:1fr;gap:12px">
+          <small style="color:var(--brand);font-weight:700">${_escTgHtml(getLabel())}</small>
+          ${inputsHtml}
+          <div style="display:flex;gap:10px;margin-top:4px">
+            <button type="button" class="btn o" id="edit-id-back" style="flex:1">◀️ Back</button>
+            <button type="submit" class="btn primary" id="edit-id-save" style="flex:1.4">✓ Save</button>
+          </div>
+        </form>
+      `);
+
+      const firstInp = Q("#eid-" + cfg.fields[0].key);
+      if (firstInp) setTimeout(() => { try { firstInp.focus(); firstInp.select(); } catch (_) {} }, 30);
+
+      const backBtn = Q("#edit-id-back");
+      if (backBtn) backBtn.onclick = () => renderEditMenu();
+
+      const formEl = Q("#edit-id-form");
+      if (formEl) {
+        formEl.onsubmit = async ev => {
+          ev.preventDefault();
+          const saveBtn = Q("#edit-id-save");
+          if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "Updating…"; }
+          const patch = {};
+          cfg.fields.forEach(fd => {
+            const el = Q("#eid-" + fd.key);
+            patch[fd.key] = el ? el.value.trim() : "";
+          });
+          if (catKey === "phone" && patch.phone_number) {
+            const normP = patch.phone_number.replace(/[^\d+]/g, "");
+            const pm = /^(?:\+?251|0)?([79]\d{8})$/.exec(normP);
+            if (pm) patch.phone_number = "0" + pm[1];
+          }
+          try {
+            if (mode === "live") {
+              const prevFcn = String((readFields().fan_number || "")).replace(/\D/g, "");
+              const res = await window.faydaApplyCardEdits(patch);
+              if (res && res.ok) {
+                const updatedName = _cleanDisplayName(res.fields.full_name_en || res.fields.fan_number || "Document");
+                if (Array.isArray(window._lastBulkItems) && window._lastBulkItems.length === 1) {
+                  window._lastBulkItems[0] = Object.assign({}, window._lastBulkItems[0], {
+                    fcn: res.fields.fan_number || window._lastBulkItems[0].fcn,
+                    file: updatedName,
+                    img: res.img || window._lastBulkItems[0].img,
+                    snap: res.snap || window._lastBulkItems[0].snap
+                  });
+                }
+                const eRate = editUnitRate();
+                const existingLive = window._faydaLiveEditCharge;
+                const chargeId = (existingLive && _isEditChargeUnpaid(existingLive)) ? existingLive.id : _makeEditChargeId();
+                window._faydaLiveEditCharge = {
+                  id: chargeId,
+                  editChargeId: chargeId,
+                  paid: false,
+                  editPaid: false,
+                  editPending: true,
+                  fee: eRate,
+                  editFee: eRate,
+                  fcn: res.fields.fan_number || prevFcn || "—",
+                  file: updatedName
+                };
+                if (Array.isArray(window._lastBulkItems) && window._lastBulkItems.length === 1) {
+                  window._lastBulkItems[0].editChargeId = chargeId;
+                  window._lastBulkItems[0].editPending = true;
+                  window._lastBulkItems[0].editPaid = false;
+                  window._lastBulkItems[0].editFee = eRate;
+                }
+                const targetH = (H[0] && (
+                  !prevFcn ||
+                  String(H[0].fcn || "").replace(/\D/g, "") === prevFcn ||
+                  String(H[0].fcn || "").replace(/\D/g, "") === String(res.fields.fan_number || "").replace(/\D/g, "")
+                ) && (!Array.isArray(window._lastBulkItems) || window._lastBulkItems.length <= 1)) ? H[0] : null;
+                if (targetH) {
+                  if (res.img) { targetH.img = res.img; targetH.hasImg = true; }
+                  if (res.snap) targetH.snap = res.snap;
+                  if (catKey === "name" && (res.fields.full_name_en || res.fields.fan_number)) {
+                    targetH.file = updatedName;
+                  }
+                  if (res.fields.fan_number) targetH.fcn = res.fields.fan_number;
+                  targetH.editChargeId = chargeId;
+                  targetH.editPending = true;
+                  targetH.editPaid = false;
+                  targetH.editFee = eRate;
+                  saveH();
+                  _pushHistoryToCloud(targetH, targetH.img).catch(() => {});
+                }
+                if (typeof window.faydaRefreshLiveEditBadge === "function") window.faydaRefreshLiveEditBadge();
+                notify(`${cfg.title} saved · ${eRate} ETB on download`, "ok");
+                renderEditMenu(`✓ ${cfg.title} updated · ${eRate} ETB on download`);
+              } else {
+                notify("Could not update card", "err");
+              }
+            } else {
+              if (typeof window.renderSnapshotToDataUrl !== "function") {
+                throw new Error("Card renderer not ready — refresh and try again.");
+              }
+              const nextFields = Object.assign({}, rec.snap.fields || {});
+              Object.keys(patch).forEach(k => { nextFields[k] = patch[k]; });
+              const nextSnap = Object.assign({}, rec.snap, { fields: nextFields });
+              const targetTpl = (rec.tplId && (window.ALL_TPLS || []).find(t => String(t.id) === String(rec.tplId))) || window.TPL;
+              const modeObj = _getHistProfObj(rec);
+              const nextUrl = await window.renderSnapshotToDataUrl(nextSnap, targetTpl, { bw: modeObj.bw, whiteHalo: modeObj.halo });
+              if (!nextUrl) throw new Error("Failed to re-render updated card");
+              const eRate = editUnitRate();
+              const hChargeId = _isEditChargeUnpaid(rec) && rec.editChargeId ? rec.editChargeId : _makeEditChargeId();
+              rec.snap = nextSnap;
+              rec.img = nextUrl;
+              rec.hasImg = true;
+              rec.editChargeId = hChargeId;
+              rec.editPending = true;
+              rec.editPaid = false;
+              rec.editFee = eRate;
+              if (catKey === "name" && (nextFields.full_name_en || nextFields.fan_number)) {
+                rec.file = _cleanDisplayName(nextFields.full_name_en || nextFields.fan_number || rec.file);
+              }
+              if (histIdx === 0 && window._lastRenderData) {
+                const liveFan = String(window._lastRenderData.fan_number || "").replace(/\D/g, "");
+                const recFan = String(rec.fcn || nextFields.fan_number || "").replace(/\D/g, "");
+                if (liveFan && liveFan === recFan) {
+                  window._faydaLiveEditCharge = {
+                    id: hChargeId, editChargeId: hChargeId, paid: false, editPaid: false,
+                    editPending: true, fee: eRate, editFee: eRate, fcn: rec.fcn, file: rec.file
+                  };
+                  if (typeof window.faydaRefreshLiveEditBadge === "function") window.faydaRefreshLiveEditBadge();
+                }
+              }
+              saveH();
+              hist();
+              _pushHistoryToCloud(rec, nextUrl).catch(() => {});
+              if (_histPvOpen) await updateHistoryMirrorPreview();
+              notify(`${cfg.title} saved · ${eRate} ETB on download`, "ok");
+              renderEditMenu(`✓ ${cfg.title} updated · ${eRate} ETB on download`);
+            }
+          } catch (err) {
+            notify((err && err.message) || "Update failed", "err");
+            if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "✓ Save"; }
+          }
+        };
+      }
+    }
+
+    renderEditMenu();
+  }
+  window.openFaydaEditIdModal = _openEditIdModal;
+
+  if (Q("#rs-edit-btn")) {
+    Q("#rs-edit-btn").onclick = () => _openEditIdModal({ mode: "live" });
+  }
+  if (Q("#h-edit")) {
+    Q("#h-edit").onclick = () => {
+      const chosen = [...sel].filter(k => Number.isInteger(k) && k >= 0 && k < H.length).sort((a, b) => a - b);
+      if (chosen.length) {
+        if (chosen.length > 1) notify(`Editing #${chosen[0] + 1} (select 1 row to edit another)`);
+        _openEditIdModal({ mode: "history", idx: chosen[0] });
+        return;
+      }
+      const editableIdx = H.findIndex(r => r && r.snap && r.snap.fields);
+      if (editableIdx >= 0) {
+        _openEditIdModal({ mode: "history", idx: editableIdx });
+        return;
+      }
+      if (!H.length) return notify("No history in the last 7 days", "err");
+      _openEditIdModal({ mode: "history", idx: 0 });
+    };
+  }
+
   if (Q("#htg")) {
     Q("#htg").onclick = async () => {
       const btn = Q("#htg");
@@ -3650,7 +4213,8 @@ async function rerenderAllHistoryToCurrentTemplate() {
           img: p[0].img,
           snap: p[0].snap,
           fcn: p[0].fcn,
-          file: `${name}.pdf`
+          file: `${name}.pdf`,
+          editItems: p
         });
       } else {
         const batchName = window.faydaBatchFileName ? window.faydaBatchFileName(p, "pdf") : `${p.length} IDs.pdf`;
@@ -3660,7 +4224,8 @@ async function rerenderAllHistoryToCurrentTemplate() {
           subtitle: `${p.length} selected IDs · Mirrored &amp; Normal A4 PDFs`,
           items: p,
           fcn: `${p.length} IDs`,
-          file: batchName
+          file: batchName,
+          editItems: p
         });
       }
     };
@@ -3674,14 +4239,16 @@ async function rerenderAllHistoryToCurrentTemplate() {
       const batch = Array.isArray(window._lastBulkItems) && window._lastBulkItems.length > 1 ? window._lastBulkItems : null;
       const fullName = (window.lastData && window.lastData.full_name_en) || (latest && _cleanDisplayName(latest.file)) || "Document";
       window.openFaydaTelegramSend && window.openFaydaTelegramSend(batch
-        ? { mode: "a4", title: `Send ${Math.min(5, batch.length)} IDs to Telegram`, subtitle: `${Math.min(5, batch.length)} IDs · Mirrored &amp; Normal A4 PDFs`, items: batch.slice(0, 5), file: window.faydaBatchFileName(batch.slice(0, 5), "pdf") }
-        : { mode: "card", title: "Send to Telegram", subtitle: fullName, canvas: hasLive ? outCv : null, img: latest && latest.img, snap: latest && latest.snap, fcn: (window.lastData && window.lastData.fan_number) || fullName, file: `${_cleanDisplayName(fullName)}.pdf` }
+        ? { mode: "a4", title: `Send ${Math.min(5, batch.length)} IDs to Telegram`, subtitle: `${Math.min(5, batch.length)} IDs · Mirrored &amp; Normal A4 PDFs`, items: batch.slice(0, 5), file: window.faydaBatchFileName(batch.slice(0, 5), "pdf"), editItems: batch.slice(0, 5) }
+        : { mode: "card", title: "Send to Telegram", subtitle: fullName, canvas: hasLive ? outCv : null, img: latest && latest.img, snap: latest && latest.snap, fcn: (window.lastData && window.lastData.fan_number) || fullName, file: `${_cleanDisplayName(fullName)}.pdf`, editItems: "live" }
       );
     };
   }
   Q("#hp2").onclick = async () => {
     const p = await picksAsync(Q("#hp2"));
     if (!p.length) return;
+    const _hp2Paid = await window.faydaEnsureEditDownloadPaid(p, "print");
+    if (!_hp2Paid || !_hp2Paid.ok) return;
     const w = open("");
     if (!w) return notify("Allow popups to print", "err");
     if (typeof window.buildA4Mirrored === "function") {
