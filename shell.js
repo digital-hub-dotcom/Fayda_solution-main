@@ -810,9 +810,14 @@ let U = Lg("user"),
       for (let i = 0; i < docs.length; i++) {
         const doc = docs[i];
         if (btnEl) btnEl.textContent = docs.length > 1 ? `Sending PDF ${i + 1}/${docs.length}…` : "Sending PDF…";
+        const ma = window._faydaTgMiniApp;
+        const cleanTarget = String(username || "").replace(/^@+/, "").trim().toLowerCase();
+        const maU = ma && ma.username ? ma.username.replace(/^@+/, "").toLowerCase() : "";
+        const useMiniChatId = (ma && ma.chatId && (cleanTarget === ma.chatId || (maU && cleanTarget === maU))) ? ma.chatId : undefined;
         const r = await api(actionName, {
           username,
-          chatId: username,
+          chatId: useMiniChatId || username,
+          miniAppChatId: useMiniChatId,
           file: doc.file,
           filename: doc.filename,
           fcn: doc.caption,
@@ -1061,9 +1066,13 @@ let U = Lg("user"),
 
         const baseName = outName.replace(/\.pdf$/i, "");
         if (!window.FaydaBridge || typeof window.FaydaBridge.call !== "function") return;
+        const ma = window._faydaTgMiniApp;
+        const maU = ma && ma.username ? ma.username.replace(/^@+/, "").toLowerCase() : "";
+        const useMiniChatId = (ma && ma.chatId && (uKey === ma.chatId || (maU && uKey === maU))) ? ma.chatId : undefined;
         const r = await window.FaydaBridge.call("transferTelegram", {
           username,
-          chatId: username,
+          chatId: useMiniChatId || username,
+          miniAppChatId: useMiniChatId,
           file: baseName,
           filename: outName,
           caption: `Fayda Print PDF — ${outName}`,
@@ -1077,6 +1086,37 @@ let U = Lg("user"),
       } catch (_) {}
     }, 80);
   };
+
+  /* v470: Telegram Mini App integration (auto-expand + auto-detect @username & numeric chat_id) */
+  (function initTelegramMiniApp() {
+    try {
+      const tg = window.Telegram && window.Telegram.WebApp;
+      if (!tg) return;
+      const hasSession = Boolean(tg.initData || (tg.initDataUnsafe && tg.initDataUnsafe.user));
+      if (!hasSession) return;
+      try { tg.ready(); } catch (_) {}
+      try { tg.expand(); } catch (_) {}
+      try { if (typeof tg.disableVerticalSwipes === "function") tg.disableVerticalSwipes(); } catch (_) {}
+
+      const u = tg.initDataUnsafe && tg.initDataUnsafe.user;
+      if (u && u.id) {
+        const cid = String(u.id);
+        const uname = u.username ? ("@" + String(u.username).replace(/^@+/, "")) : "";
+        window._faydaTgMiniApp = {
+          active: true,
+          chatId: cid,
+          username: uname,
+          firstName: u.first_name || ""
+        };
+        SET.tgMiniAppChatId = cid;
+        SET.tgUsername = uname || SET.tgUsername || cid;
+        SET.tgChatId = cid;
+        SET.tgBotStarted = true;
+        Sv("settings", SET);
+        if (typeof window.faydaResetTgAutoCooldown === "function") window.faydaResetTgAutoCooldown();
+      }
+    } catch (_) {}
+  })();
 
   /* Silently cache Telegram Bot username in background so Telegram Backup shows it immediately */
   (function preloadTgBot() {

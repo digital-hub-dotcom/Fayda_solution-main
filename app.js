@@ -800,14 +800,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "469",
+    version: "471",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v469", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v471", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1807,16 +1807,22 @@ async function extractFastPDF(file) {
      Removes hidden dummy template text covered by white rectangles (e.g. Abebe Kebede Tesfaye,
      0000111122223333, Addis Ababa, Bole, 01) so overlaid API PDFs never duplicate fields. */
   const tc = await page.getTextContent();
+  const _hasLockWatermark = tc.items.some(it => it && it.str && /FAYDA_LOCK_V1/i.test(it.str));
   const rawItems = tc.items
     .map((it, idx) => {
       const s = (it && it.str) ? it.str.trim() : "";
       if (!s) return null;
       const tr = it.transform || [9, 0, 0, 9, 0, 0];
-      const fs = Math.max(5, Math.hypot(tr[0] || 0, tr[1] || 0) || Math.abs(tr[3] || 9) || 9);
+      const rawFs = Math.hypot(tr[0] || 0, tr[1] || 0) || Math.abs(tr[3] || 0) || Math.abs(it.height || 0);
+      const rawW = Math.abs(it.width || 0);
+      // Drop micro-scaled FAYDA_LOCK_V1 decoy/anti-scrape text (1pt-2pt invisible placeholder layer in API PDFs)
+      if (rawFs > 0 && rawFs < 3.6) return null;
+      if (_hasLockWatermark && s.length >= 2 && rawW > 0 && (rawW / s.length) < 1.8) return null;
+      const fs = Math.max(5, rawFs || 9);
       const x = (tr[4] || 0) / PW;
       const y = 1 - (tr[5] || 0) / PH;
-      const w = Math.max((it.width || 0) / PW, (s.length * fs * 0.42) / PW);
-      return { t: s, x, x1: x + w, y, w, font: it.fontName || "", order: idx };
+      const w = Math.max(rawW / PW, (s.length * fs * 0.42) / PW);
+      return { t: s, x, x1: x + w, y, w, fs: rawFs || fs, font: it.fontName || "", order: idx };
     })
     .filter(Boolean);
 
@@ -2130,19 +2136,56 @@ async function extractFastPDF(file) {
     return c;
   };
   const parseDatePair = (txt) => {
-    const clean = (txt || "").replace(/[^\w\/|\s.-]/g, " ");
-    const ec = (clean.match(/\d{4}[\/.-]\d{2}[\/.-]\d{2}/) || [""])[0].replace(/[.-]/g, "/");
-    const gc = (clean.match(/\d{4}[\/.-][A-Za-z]{3}[\/.-]\d{2}/) || [""])[0].replace(/[.-]/g, "/");
-    return [ec, gc];
+    const clean = (txt || "").replace(/[^\w\/|\s.-]/g, " ").replace(/\s+/g, " ").trim();
+    const normEc = (d) => {
+      if (!d) return "";
+      const s = d.replace(/[.-]/g, "/");
+      const mDmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+      if (mDmy) return `${mDmy[3]}/${mDmy[2].padStart(2, "0")}/${mDmy[1].padStart(2, "0")}`;
+      const mYmd = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(s);
+      if (mYmd) return `${mYmd[1]}/${mYmd[2].padStart(2, "0")}/${mYmd[3].padStart(2, "0")}`;
+      return s;
+    };
+    const normGc = (d) => {
+      if (!d) return "";
+      const s = d.replace(/[.-]/g, "/");
+      const mMon = /^(\d{4})\/([A-Za-z]{3})\/(\d{1,2})$/.exec(s);
+      if (mMon) {
+        const mon = mMon[2].charAt(0).toUpperCase() + mMon[2].slice(1).toLowerCase();
+        return `${mMon[1]}/${mon}/${mMon[3].padStart(2, "0")}`;
+      }
+      const mNum = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(s);
+      if (mNum) {
+        const mi = parseInt(mNum[2], 10) - 1;
+        if (mi >= 0 && mi < 12) return `${mNum[1]}/${MONS[mi]}/${mNum[3].padStart(2, "0")}`;
+      }
+      return fmtGC(s);
+    };
+
+    const parts = clean.split("|").map(p => p.trim()).filter(Boolean);
+    const dateRe = /\b(?:\d{4}[\/.-](?:[A-Za-z]{3}|\d{1,2})[\/.-]\d{1,2}|\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4})\b/g;
+    if (parts.length >= 2) {
+      const m1 = parts[0].match(dateRe);
+      const m2 = parts[1].match(dateRe);
+      if (m1 && m2) return [normEc(m1[0]), normGc(m2[0])];
+    }
+    const all = clean.match(dateRe) || [];
+    if (all.length >= 2) {
+      return [normEc(all[0]), normGc(all[1])];
+    }
+    const ec = (clean.match(/\d{4}[\/.-]\d{2}[\/.-]\d{2}|\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4}/) || [""])[0];
+    const gc = (clean.match(/\d{4}[\/.-][A-Za-z]{3}[\/.-]\d{2}/) || [""])[0];
+    return [normEc(ec), normGc(gc)];
   };
 
   const _hasMetaNums = Boolean(_embeddedMeta && _embeddedMeta.expiry_date && _embeddedMeta.date_of_issue && _embeddedMeta.id_number);
   if (!_hasMetaNums) try {
     if (!engWorker) engWorker = await Tesseract.createWorker("eng");
+    // Tightened crops (v471): excludes header labels above Expiry and QR pixels above FIN
     const [rExp, rIss, rFin] = await Promise.all([
-      engWorker.recognize(prepStrip(cropCanvas(pgCv, 0.685, 0.318, 0.175, 0.028))),
+      engWorker.recognize(prepStrip(cropCanvas(pgCv, 0.688, 0.326, 0.165, 0.020))),
       engWorker.recognize(prepStrip(cropCanvas(pgCv, 0.890, 0.130, 0.035, 0.145, -90))),
-      engWorker.recognize(prepStrip(cropCanvas(pgCv, 0.805, 0.572, 0.115, 0.030)))
+      engWorker.recognize(prepStrip(cropCanvas(pgCv, 0.818, 0.580, 0.105, 0.022)))
     ]);
 
     const [expEc, expGc] = parseDatePair(rExp.data.text);
@@ -2153,7 +2196,8 @@ async function extractFastPDF(file) {
     if (issEc) f.date_of_issue_eth = issEc;
     if (issGc) f.date_of_issue = issGc;
 
-    const finM = rFin.data.text.replace(/[^\d\s]/g, " ").match(/\b(\d{4})\s*(\d{4})\s*(\d{4})\b/);
+    const finClean = (rFin.data.text || "").replace(/[Oo]/g, "0").replace(/[Il|]/g, "1").replace(/[^\d\s]/g, " ");
+    const finM = finClean.match(/\b(\d{4})\s*(\d{4})\s*(\d{4})\b/) || finClean.replace(/\s+/g, "").match(/(\d{4})(\d{4})(\d{4})/);
     if (finM) f.id_number = `${finM[1]} ${finM[2]} ${finM[3]}`;
   } catch (err) {
     console.warn("Micro-OCR skipped:", err);
@@ -2301,10 +2345,16 @@ async function extractFastPDF(file) {
     f.nationality = dedupHalf(f.nationality || "Ethiopian") || "Ethiopian";
     if (f.nationality_am) f.nationality_am = dedupHalf(f.nationality_am);
 
-    f.region_am = dedupHalf(stripIfRemainder(f.region_am, /አዲስ\s+አበባ/g));
-    f.region    = dedupHalf(stripIfRemainder(f.region, /\bAddis\s+Ababa\b/gi));
-    f.zone_am   = dedupHalf(stripIfRemainder(f.zone_am, /ቦሌ/g));
-    f.zone      = dedupHalf(stripIfRemainder(f.zone, /\bBole\b/gi));
+    f.region_am = dedupHalf(f.region_am);
+    f.region    = dedupHalf(f.region);
+    f.zone_am   = dedupHalf(f.zone_am);
+    f.zone      = dedupHalf(f.zone);
+    if (hadDummyMarkers) {
+      f.region_am = stripIfRemainder(f.region_am, /(?<![-–—]\s*)አዲስ\s+አበባ/g);
+      f.region    = stripIfRemainder(f.region, /(?<![-–—]\s*)\bAddis\s+Ababa\b/gi);
+      if (!/[-–—]\s*ቦሌ\s*$/.test(f.zone_am)) f.zone_am = stripIfRemainder(f.zone_am, /(?<![-–—]\s*)ቦሌ/g);
+      if (!/[-–—]\s*Bole\s*$/i.test(f.zone)) f.zone = stripIfRemainder(f.zone, /(?<![-–—]\s*)\bBole\b/gi);
+    }
 
     f.woreda_am = dedupHalf(f.woreda_am);
     f.woreda    = dedupHalf(f.woreda);
