@@ -1070,14 +1070,21 @@
         <div class="top">
           <div>
             <h1>Conversion History</h1>
-            <p class="d" style="margin:0">Total: <b id="ht">0</b> &nbsp;·&nbsp; <small style="color:var(--muted)">7-day cross-device sync · auto-clears from SQL after 7 days (Telegram copies stay in Telegram)</small></p>
+            <p class="d" style="margin:0"><small style="color:var(--muted)">only stay seven day</small></p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn primary" id="ha4" type="button">⬇ Download Merged 5-in-1 A4 (JPG)</button>
-            <button class="btn o" id="hf" type="button">⬇ Download Merged A4 (PDF)</button>
-            <button class="btn o" id="hj" type="button">⬇ Download Separate JPGs</button>
+            <button class="btn primary" id="ha4" type="button">⬇ Merged A4 Mirrored (JPG)</button>
+            <button class="btn o" id="hf" type="button">⬇ Merged A4 Mirrored (PDF)</button>
+            <button class="btn o" id="hnj" type="button">⬇ Merged A4 Normal (JPG)</button>
+            <button class="btn o" id="hnf" type="button">⬇ Merged A4 Normal (PDF)</button>
+            <button class="btn o" id="hj" type="button">⬇ Separate JPGs</button>
+            <button class="btn o" id="hsp" type="button">⬇ Separate PDFs</button>
             <button class="btn o" id="hp2" type="button">🖨 Print A4</button>
             <button class="btn primary" id="htg" type="button">✈ Send to Telegram</button>
+            <button class="btn o" id="hpv" type="button">👁 Preview</button>
+            <button class="btn o" id="h-col" type="button">● Color</button>
+            <button class="btn o" id="h-bw" type="button">◑ B&amp;W</button>
+            <button class="btn o" id="h-halo" type="button">✦ Halo Bg</button>
           </div>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:12px">
@@ -1088,11 +1095,18 @@
           </div>
         </div>
         <div id="hist-a4-preview" class="card hide" style="margin-top:12px;background:var(--subtle)">
-          <div class="top" style="margin-bottom:8px">
-            <b id="hist-a4-title">5-Row Mirrored A4 Sheet Preview (Rows 1 → 5 in Sequence)</b>
-            <small id="hist-a4-seq" style="color:var(--brand);font-weight:700"></small>
+          <div class="top" style="margin-bottom:8px;gap:8px;flex-wrap:wrap">
+            <div>
+              <b id="hist-a4-title">A4 Preview</b><br>
+              <small id="hist-a4-seq" style="color:var(--brand);font-weight:700"></small>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              <button class="btn primary" id="hist-pv-mir" type="button" style="padding:5px 10px;font-size:12px">Mirrored</button>
+              <button class="btn o" id="hist-pv-nor" type="button" style="padding:5px 10px;font-size:12px">Normal</button>
+              <button class="btn o" id="hist-pv-close" type="button" style="padding:5px 10px;font-size:12px">✕</button>
+            </div>
           </div>
-          <canvas id="hist-a4-cv" style="width:100%;max-height:460px;object-fit:contain;border-radius:10px;border:1px solid var(--border);background:#fff"></canvas>
+          <canvas id="hist-a4-cv" style="width:100%;max-height:520px;object-fit:contain;border-radius:10px;border:1px solid var(--border);background:#fff"></canvas>
         </div>
         <div class="card" style="padding:0;overflow:auto;margin-top:12px">
           <table>
@@ -1250,11 +1264,11 @@
       }
     });
   </script>
-  <script src="app.js?v=477" onerror="window.__APP_JS_MISSING__=true"></script>
-  <script src="fayda-bridge.js?v=477"></script>
+  <script src="app.js?v=481" onerror="window.__APP_JS_MISSING__=true"></script>
+  <script src="fayda-bridge.js?v=481"></script>
   <script>window.DEFAULT_PAY=window.DEFAULT_PAY||[["Telebirr — Ermias Firew (Primary)","Ermias Firew Mulugeta","0902682361","Pay using Telebirr mobile money"],["Telebirr — Ermias Firew (Secondary)","Ermias Firew Mulugeta","0920889688","Pay using Telebirr mobile money"]];</script>
-<script src="i18n.js?v=477"></script>
-<script src="shell.js?v=477"></script>
+<script src="i18n.js?v=481"></script>
+<script src="shell.js?v=481"></script>
 <script>
   window.addEventListener("load", function () {
     if (document.querySelector("section.pg:not(.hide)")) return;

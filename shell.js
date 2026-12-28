@@ -2747,10 +2747,11 @@ try {
     }
   });
 
+  const _CLOUD_THUMB_MAX_CHARS = 780000;
   function _makeCloudThumb(src) {
     return new Promise(resolve => {
       if (!src) return resolve("");
-      if (typeof src === "string" && /^data:image\//i.test(src) && src.length <= 240000) {
+      if (typeof src === "string" && /^data:image\/(?:jpeg|jpg|png|webp);base64,/i.test(src) && src.length <= 320000) {
         return resolve(src);
       }
       const finish = (im) => {
@@ -2758,16 +2759,24 @@ try {
           const w0 = im.naturalWidth || im.width || 0;
           const h0 = im.naturalHeight || im.height || 0;
           if (!w0 || !h0) return resolve("");
-          const maxW = 1400;
-          const sc = Math.min(1, maxW / w0);
+          const steps = [
+            [1400, 0.78],
+            [1200, 0.70],
+            [1000, 0.62],
+            [850, 0.54],
+            [700, 0.48]
+          ];
           const cv = document.createElement("canvas");
-          cv.width = Math.max(1, Math.round(w0 * sc));
-          cv.height = Math.max(1, Math.round(h0 * sc));
-          cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
-          const q76 = cv.toDataURL("image/jpeg", 0.76);
-          if (q76.length <= 400000) return resolve(q76);
-          const q62 = cv.toDataURL("image/jpeg", 0.62);
-          resolve(q62.length <= 400000 ? q62 : "");
+          const ctx = cv.getContext("2d");
+          for (const [maxW, q] of steps) {
+            const sc = Math.min(1, maxW / w0);
+            cv.width = Math.max(1, Math.round(w0 * sc));
+            cv.height = Math.max(1, Math.round(h0 * sc));
+            ctx.drawImage(im, 0, 0, cv.width, cv.height);
+            const url = cv.toDataURL("image/jpeg", q);
+            if (url && url.length <= _CLOUD_THUMB_MAX_CHARS) return resolve(url);
+          }
+          resolve("");
         } catch (_) {
           resolve("");
         }
@@ -2807,6 +2816,8 @@ try {
       entry.expiresAt = r.item.expiresAt || entry.expiresAt;
       entry.hasImg = Boolean(r.item.hasImg || entry.img);
       saveH(true);
+    } else if (r && r.error) {
+      console.warn("History cloud sync warning:", r.error);
     }
   }
 
@@ -2908,7 +2919,20 @@ try {
     merged.sort((a, b) => (_normTs(b) || 0) - (_normTs(a) || 0));
     H.length = 0;
     merged.forEach(x => H.push(x));
+    [...sel].forEach(k => { if (!Number.isInteger(k) || k < 0 || k >= H.length) sel.delete(k); });
     saveH(true);
+
+    // Self-heal up to 5 cloud rows that are missing img_thumb when this device still holds local img
+    if (!window._faydaImgBackfillSet) window._faydaImgBackfillSet = new Set();
+    let bfCount = 0;
+    for (const r of H) {
+      if (bfCount >= 5) break;
+      if (r && r.cloudId && !r.hasImg && r.img && r.img.length > 50 && !window._faydaImgBackfillSet.has(r.cloudId)) {
+        window._faydaImgBackfillSet.add(r.cloudId);
+        bfCount++;
+        _pushHistoryToCloud(r, r.img).catch(() => {});
+      }
+    }
   }
 
   async function _ensureHistoryRowImage(rec) {
@@ -2971,41 +2995,38 @@ try {
         clean.forEach(x => H.push(x));
       }
     }
+    [...sel].forEach(k => { if (!Number.isInteger(k) || k < 0 || k >= H.length) sel.delete(k); });
     window.__faydaHistoryCache = H.slice();
-    try {
-      const compact = H.map((rec, idx) => {
-        if (!rec) return rec;
-        const _ms = _normTs(rec);
-        if (Number.isFinite(_ms)) { rec = Object.assign({}, rec, { t: _ms, ts: _ms }); }
-        // Keep full img on the 6 most recent records so localStorage stays under quota
-        if (idx < Math.max(0, H.length - 6) && rec.img && rec.img.length > 180000) {
-          const copy = Object.assign({}, rec);
-          delete copy.snap;
-          delete copy._origImg;
-          return copy;
-        }
-        if (rec._origImg && rec._origImg.length > 180000) {
-          const copy = Object.assign({}, rec);
-          delete copy._origImg;
-          return copy;
-        }
-        return rec;
-      });
-      Sv("hist", compact);
-      return;
-    } catch (_) {}
-    for (let i = 0; i < H.length - 1; i++) {
+    const trySetHist = (arr) => {
       try {
-        const copy = H.map((rec, idx) => {
-          if (!rec) return rec;
-          const c = Object.assign({}, rec);
-          delete c._origImg;
-          if (idx <= i) { delete c.snap; delete c.img; }
-          return c;
-        });
-        Sv("hist", copy);
-        return;
-      } catch (_) {}
+        localStorage.setItem("hist", JSON.stringify(arr));
+        return true;
+      } catch (_) {
+        return false;
+      }
+    };
+    // H is newest-first (idx 0 = #1): keep snap on newest 6, keep img on newest 20
+    const compact = H.map((rec, idx) => {
+      if (!rec) return rec;
+      const _ms = _normTs(rec);
+      const copy = Number.isFinite(_ms) ? Object.assign({}, rec, { t: _ms, ts: _ms }) : Object.assign({}, rec);
+      if (copy._origImg && copy._origImg.length > 180000) delete copy._origImg;
+      if (idx >= 6) delete copy.snap;
+      if (idx >= 20 && copy.img && copy.img.length > 120000) delete copy.img;
+      return copy;
+    });
+    if (trySetHist(compact)) return;
+
+    // Quota exceeded: strip snap then img from OLDEST rows first (never wipe #1-#5!)
+    for (let i = H.length - 1; i >= 0; i--) {
+      const copy = compact.map((rec, idx) => {
+        if (!rec) return rec;
+        const c = Object.assign({}, rec);
+        delete c._origImg;
+        if (idx >= i) { delete c.snap; delete c.img; }
+        return c;
+      });
+      if (trySetHist(copy)) return;
     }
   }
 
@@ -3093,24 +3114,61 @@ async function rerenderAllHistoryToCurrentTemplate() {
     };
   }
 
-  async function updateHistoryMirrorPreview() {
+  let _histPvMode = "mirrored";
+  let _histPvOpen = false;
+  async function updateHistoryMirrorPreview(forceShow, btnEl) {
     const box = Q("#hist-a4-preview");
     const cv = Q("#hist-a4-cv");
     if (!box || !cv) return;
-    const orderedKeys = [...sel].sort((a, b) => a - b);
-    const selectedItems = orderedKeys.map(k => H[k]).filter(h => h && h.img);
-    if (!selectedItems.length || typeof window.buildA4Mirrored !== "function") {
+    if (forceShow === true) _histPvOpen = true;
+    if (forceShow === false) { _histPvOpen = false; box.classList.add("hide"); return; }
+    if (!_histPvOpen) return;
+
+    const p = await picksAsync(btnEl || null, { allowLatestFallback: Boolean(forceShow === true) });
+    if (!p.length) {
       box.classList.add("hide");
+      _histPvOpen = false;
       return;
     }
+    const orderedKeys = [...sel].filter(k => Number.isInteger(k) && k >= 0 && k < H.length).sort((a, b) => a - b).slice(0, _MAX_BATCH_IDS);
+    const builder = (_histPvMode === "normal" && typeof window.buildA4Normal === "function")
+      ? window.buildA4Normal
+      : window.buildA4Mirrored;
+    if (typeof builder !== "function") return notify("A4 renderer not ready", "err");
+
     box.classList.remove("hide");
-    if (Q("#hist-a4-seq")) {
-      Q("#hist-a4-seq").textContent = selectedItems.map((it, idx) => `Row ${idx + 1}: #${orderedKeys[idx] + 1} (${it.fcn})`).join(" · ");
+    if (Q("#hist-a4-title")) {
+      Q("#hist-a4-title").textContent = `${_histPvMode === "normal" ? "Normal" : "Mirrored"} A4 Preview (${p.length} ID${p.length > 1 ? "s" : ""})`;
     }
-    const a4 = await window.buildA4Mirrored(selectedItems);
+    if (Q("#hist-a4-seq")) {
+      Q("#hist-a4-seq").textContent = p.map((it, idx) => {
+        const rowNum = orderedKeys[idx] !== undefined ? `#${orderedKeys[idx] + 1}` : `#${H.indexOf(it) + 1}`;
+        return `Row ${idx + 1}: ${rowNum} (${_cleanDisplayName(it.file || it.fcn)})`;
+      }).join(" · ");
+    }
+    if (Q("#hist-pv-mir")) Q("#hist-pv-mir").className = _histPvMode === "mirrored" ? "btn primary" : "btn o";
+    if (Q("#hist-pv-nor")) Q("#hist-pv-nor").className = _histPvMode === "normal" ? "btn primary" : "btn o";
+
+    const a4 = await builder(p);
     cv.width = a4.width;
     cv.height = a4.height;
     cv.getContext("2d").drawImage(a4, 0, 0);
+    if (forceShow === true) {
+      try { box.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (_) {}
+    }
+  }
+
+  function _syncHistSelModeBtns() {
+    const colBtn = Q("#h-col"), bwBtn = Q("#h-bw"), haloBtn = Q("#h-halo");
+    if (!colBtn && !bwBtn && !haloBtn) return;
+    const chosen = [...sel].filter(k => Number.isInteger(k) && k >= 0 && k < H.length).map(k => H[k]).filter(Boolean);
+    const hasSel = chosen.length > 0;
+    const allBw = hasSel && chosen.every(r => _getHistProfObj(r).bw);
+    const allColor = hasSel && chosen.every(r => !_getHistProfObj(r).bw);
+    const allHalo = hasSel && chosen.every(r => _getHistProfObj(r).halo);
+    if (colBtn) colBtn.style.cssText = allColor ? "background:#1c5468;color:#ffffff;border-color:#1c5468" : "";
+    if (bwBtn) bwBtn.style.cssText = allBw ? "background:#1e293b;color:#ffffff;border-color:#1e293b" : "";
+    if (haloBtn) haloBtn.style.cssText = allHalo ? "background:#ecfdf5;color:#0f766e;border-color:#14b8a6" : "";
   }
 
   window._histRevealed = window._histRevealed || new Set();
@@ -3165,7 +3223,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
         if (Number.isFinite(_ms) && (_rec.t !== _ms || _rec.ts !== _ms)) { _rec.t = _ms; _rec.ts = _ms; }
       }
     }
-    Q("#ht").textContent = H.length;
+    if (Q("#ht")) Q("#ht").textContent = H.length;
     rp = +Q("#rp").value;
     const maxPg = Math.max(0, Math.ceil(H.length / rp) - 1);
     if (pg > maxPg) pg = maxPg;
@@ -3191,13 +3249,14 @@ async function rerenderAllHistoryToCurrentTemplate() {
       const devTxt = h.device ? `<br><small style="color:var(--muted)">${_escTgHtml(h.device)}</small>` : "";
       const dlLinks = hasAnyImg
         ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><a href="#" data-d="${k}" style="color:var(--brand);font-weight:700;text-decoration:none">↓ JPG</a><a href="#" data-dp="${k}" style="color:var(--brand);font-weight:700;text-decoration:none">↓ PDF</a><a href="#" data-tg="${k}" style="color:#0284c7;font-weight:700;text-decoration:none">✈ TG</a>${(() => { const pm = _getHistProfObj(h); return `<button class="btn o" style="padding:4px 8px;font-size:11.5px;white-space:nowrap;${pm.style}" data-bw="${k}" type="button">${pm.label}</button>`; })()}${eyeBtn}</div>`
-        : `<span style="color:var(--muted);font-size:12px">${h.tgSent ? "In Telegram" : "Synced"}</span>`;
+        : `<span style="color:${h.tgSent ? "#0369a1" : "#b45309"};font-size:12px;font-weight:600" title="${h.tgSent ? "Copy saved in Telegram chat" : "No card image stored in cloud — re-convert or check Telegram"}">${h.tgSent ? "In Telegram" : "No image"}</span>`;
       return `<tr><td><label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="checkbox" data-k="${k}" ${sel.has(k) ? "checked" : ""} style="width:auto"><b>#${k + 1}</b>${rowBadge}</label></td><td style="word-break:break-word;overflow-wrap:anywhere"><b>${_escTgHtml(dispFile)}</b><br><small style="color:var(--muted)">${_escTgHtml(h.fcn || "—")}</small>${previewBox}</td><td>${_kindBadgeHtml(h.kind, h.tgSent)}${devTxt}</td><td>${_fmtHistDate(h)}<br><small style="color:${leftColor};font-weight:600;white-space:nowrap">${leftLabel}</small></td><td>${dlLinks}</td></tr>`;
     }).join("") : `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:28px">No history in the last 7 days.</td></tr>`;
     Q("#hp").textContent = `Page ${pg + 1} of ${Math.max(1, Math.ceil(H.length / rp))}`;
     Q("#sl").innerHTML = `Selected: <b>${sel.size}</b>/5`;
     Q("#pv").disabled = pg < 1;
     Q("#nx").disabled = (pg + 1) * rp >= H.length;
+    _syncHistSelModeBtns();
   }
 
   if (Q("#hb")) {
@@ -3219,21 +3278,26 @@ async function rerenderAllHistoryToCurrentTemplate() {
     });
   }
 
-  if (Q("#sel-seq")) {
-    Q("#sel-seq").onclick = () => {
-      if (!H.length) return notify("No conversions in history yet", "err");
+  const _bindSelNext5 = (btnEl) => {
+    if (!btnEl) return;
+    btnEl.onclick = () => {
+      if (!H.length) return notify("No history in the last 7 days", "err");
       const curMax = sel.size ? Math.max(...sel) : -1;
       let start = curMax + 1;
       if (start >= H.length) start = 0;
       sel.clear();
-      for (let i = start; i < Math.min(H.length, start + 5); i++) sel.add(i);
+      const end = Math.min(H.length, start + 5);
+      for (let i = start; i < end; i++) sel.add(i);
       pg = Math.floor(start / (+Q("#rp").value || 10));
       hist();
-      notify(`Selected IDs #${start + 1}–#${Math.min(H.length, start + 5)} in sequence for 5-in-1 A4`, "ok");
+      if (_histPvOpen) updateHistoryMirrorPreview();
+      notify(`Selected #${start + 1}–#${end} (max 5)`, "ok");
     };
-  }
+  };
+  _bindSelNext5(Q("#sel-next5"));
+  _bindSelNext5(Q("#sel-seq"));
   if (Q("#sel-clear")) {
-    Q("#sel-clear").onclick = () => { sel.clear(); hist(); };
+    Q("#sel-clear").onclick = () => { sel.clear(); hist(); if (_histPvOpen) updateHistoryMirrorPreview(false); };
   }
 
   Q("#hb").onclick = async e => {
@@ -3318,6 +3382,8 @@ async function rerenderAllHistoryToCurrentTemplate() {
           }
           saveH();
           hist();
+          _pushHistoryToCloud(rec, nextUrl).catch(() => {});
+          if (_histPvOpen) updateHistoryMirrorPreview();
           notify(nextObj.note, "ok");
         } else {
           notify("Could not update profile photo mode", "err");
@@ -3336,6 +3402,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
       if (c.checked && sel.size >= 5) { c.checked = false; notify("Select up to 5 IDs per A4 sheet", "err"); }
       else c.checked ? sel.add(k) : sel.delete(k);
       hist();
+      if (_histPvOpen) updateHistoryMirrorPreview();
     }
   };
 
@@ -3343,90 +3410,257 @@ async function rerenderAllHistoryToCurrentTemplate() {
   Q("#nx").onclick = () => { pg++; hist(); };
   Q("#rp").onchange = () => { pg = 0; hist(); };
 
-  const picks = () => [...sel].sort((a, b) => a - b).map(k => H[k]).filter(h => h && h.img);
-  Q("#hj").onclick = async () => {
-    const p = picks();
-    if (!p.length) return notify("Select 1 to 5 IDs in History first", "err");
-    for (let i = 0; i < p.length; i++) {
-      dl(p[i].img, `${_cleanDisplayName(p[i].file || p[i].fcn)}.jpg`);
-      await new Promise(res => setTimeout(res, 40));
+  const _MAX_BATCH_IDS = 5;
+
+  async function picksAsync(btnEl, opts = {}) {
+    const allowLatestFallback = Boolean(opts.allowLatestFallback);
+    const chosenIndices = [...sel]
+      .filter(k => Number.isInteger(k) && k >= 0 && k < H.length)
+      .sort((a, b) => a - b);
+
+    if (chosenIndices.length > _MAX_BATCH_IDS) {
+      notify(`Maximum ${_MAX_BATCH_IDS} IDs at a time — using first ${_MAX_BATCH_IDS}`, "err");
     }
-    notify(`Downloaded ${p.length} separate ID JPG(s) ✓`, "ok");
-  };
-  if (Q("#ha4")) {
-    Q("#ha4").onclick = async () => {
-      const p = picks();
-      if (!p.length) return notify("Select 1 to 5 IDs in History first", "err");
-      if (typeof window.buildA4Mirrored !== "function") return notify("A4 renderer not ready", "err");
-      const a4 = await window.buildA4Mirrored(p);
-      if (typeof window.faydaExportHdA4JpegBlob === "function") {
-        const blob = await window.faydaExportHdA4JpegBlob(a4, p.length);
-        dlBlob(blob, window.faydaBatchFileName(p, "jpg"));
-      } else {
-        dl(a4.toDataURL("image/jpeg", 0.98), window.faydaBatchFileName(p, "jpg"));
+    let indices = chosenIndices.slice(0, _MAX_BATCH_IDS);
+
+    if (!indices.length) {
+      if (!allowLatestFallback) {
+        notify("Select 1 to 5 IDs in History first", "err");
+        return [];
       }
-      notify(`Downloaded merged ${p.length}-ID A4 Mirrored sheet (Rows 1–${p.length}) ✓`, "ok");
-    };
+      if (!H.length) {
+        notify("No history in the last 7 days", "err");
+        return [];
+      }
+      // Pick the first row (up to newest 10) that has or might have an image
+      const latestIdx = H.findIndex((r, idx) => idx < 10 && r && (r.img || r.hasImg));
+      indices = [latestIdx >= 0 ? latestIdx : 0];
+    }
+
+    const recs = indices.map(k => ({ idx: k, rec: H[k] })).filter(x => x.rec);
+    const needCloudIds = recs
+      .filter(x => !x.rec.img && x.rec.cloudId && x.rec.hasImg)
+      .map(x => Number(x.rec.cloudId))
+      .filter(n => Number.isFinite(n) && n > 0);
+
+    const prevTxt = btnEl ? btnEl.textContent : "";
+    if (needCloudIds.length && window.FaydaBridge && typeof window.FaydaBridge.getHistoryImages === "function") {
+      if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Loading…"; }
+      try {
+        const imgs = await window.FaydaBridge.getHistoryImages(needCloudIds);
+        let updated = false;
+        recs.forEach(({ rec }) => {
+          if (rec && rec.cloudId && !rec.img && imgs && imgs[String(rec.cloudId)]) {
+            rec.img = imgs[String(rec.cloudId)];
+            rec.hasImg = true;
+            updated = true;
+          }
+        });
+        if (updated) {
+          saveH(true);
+          if (Q("#p-history") && !Q("#p-history").classList.contains("hide")) hist();
+        }
+      } catch (_) {
+      } finally {
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = prevTxt; }
+      }
+    }
+
+    const ready = recs.filter(x => x.rec && x.rec.img && x.rec.img.length > 50);
+    const missing = recs.filter(x => !x.rec || !x.rec.img || x.rec.img.length <= 50);
+
+    if (!ready.length) {
+      const nums = indices.map(i => `#${i + 1}`).join(", ");
+      notify(`No saved card image for ${nums} (re-convert or check Telegram).`, "err");
+      return [];
+    }
+    if (missing.length && chosenIndices.length > 0) {
+      const missNums = missing.map(x => `#${x.idx + 1}`).join(", ");
+      notify(`Skipped ${missNums} (no saved image)`, "err");
+    }
+    return ready.map(x => x.rec).slice(0, _MAX_BATCH_IDS);
   }
-  Q("#hf").onclick = async () => {
-    const p = picks();
-    if (!p.length) return notify("Select 1 to 5 IDs in History first", "err");
-    if (!window.jspdf || !window.jspdf.jsPDF) return notify("PDF library failed to load", "err");
+
+  async function _exportMergedA4(btnEl, mirrored, asPdf) {
+    const p = await picksAsync(btnEl);
+    if (!p.length) return;
+    const builder = mirrored ? window.buildA4Mirrored : (window.buildA4Normal || window.buildA4Mirrored);
+    if (typeof builder !== "function") return notify("A4 renderer not ready", "err");
+    if (asPdf && (!window.jspdf || !window.jspdf.jsPDF)) return notify("PDF library failed to load", "err");
+    const prevTxt = btnEl ? btnEl.textContent : "";
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Building A4…"; }
     try {
-      if (typeof window.buildA4Mirrored === "function") {
-        const a4 = await window.buildA4Mirrored(p);
+      const a4 = await builder(p);
+      if (asPdf) {
+        const outName = window.faydaBatchFileName ? window.faydaBatchFileName(p, "pdf") : `${p.length} IDs.pdf`;
         if (typeof window.faydaCanvasesToA4PdfBlob === "function") {
           const blob = await window.faydaCanvasesToA4PdfBlob([a4], p.length);
-          dlBlob(blob, window.faydaBatchFileName(p, "pdf"));
+          dlBlob(blob, outName);
         } else {
-          const d = new jspdf.jsPDF({ orientation: "p", unit: "mm", format: "a4", compress: true });
-          d.addImage(a4.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, 210, 297);
-          dlBlob(d.output("blob"), window.faydaBatchFileName(p, "pdf"));
+          const d = new window.jspdf.jsPDF({ orientation: "p", unit: "mm", format: "a4", compress: false });
+          d.addImage(a4.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, 210, 297, undefined, "NONE");
+          dlBlob(d.output("blob"), outName);
         }
-        notify(`Downloaded merged ${p.length}-ID A4 Mirrored PDF ✓`, "ok");
+        notify(`Downloaded ${mirrored ? "Mirrored" : "Normal"} A4 PDF (${p.length} ID${p.length > 1 ? "s" : ""}) ✓`, "ok");
       } else {
-        const d = new jspdf.jsPDF({ orientation: "l", unit: "mm", format: [179, 54], compress: true });
-        p.forEach((h, i) => { if (i) d.addPage([179, 54], "l"); d.addImage(h.img, "JPEG", 0, 0, 179, 54); });
-        dlBlob(d.output("blob"), "fayda_ids.pdf");
+        const outName = window.faydaBatchFileName ? window.faydaBatchFileName(p, "jpg") : `${p.length} IDs.jpg`;
+        if (typeof window.faydaExportHdA4JpegBlob === "function") {
+          const blob = await window.faydaExportHdA4JpegBlob(a4, p.length);
+          dlBlob(blob, outName);
+        } else {
+          dl(a4.toDataURL("image/jpeg", 0.96), outName);
+        }
+        notify(`Downloaded ${mirrored ? "Mirrored" : "Normal"} A4 JPG (${p.length} ID${p.length > 1 ? "s" : ""}) ✓`, "ok");
       }
     } catch (err) {
-      notify((err && err.message) || "PDF export failed", "err");
+      notify((err && err.message) || "Export failed", "err");
+    } finally {
+      if (btnEl) { btnEl.disabled = false; btnEl.textContent = prevTxt; }
     }
-  };
+  }
+
+  if (Q("#hj")) {
+    Q("#hj").onclick = async () => {
+      const btn = Q("#hj");
+      const p = await picksAsync(btn);
+      if (!p.length) return;
+      for (let i = 0; i < p.length; i++) {
+        dl(p[i].img, `${_cleanDisplayName(p[i].file || p[i].fcn)}.jpg`);
+        await new Promise(res => setTimeout(res, 60));
+      }
+      notify(`Downloaded ${p.length} JPG(s) ✓`, "ok");
+    };
+  }
+  if (Q("#hsp")) {
+    Q("#hsp").onclick = async () => {
+      const btn = Q("#hsp");
+      const p = await picksAsync(btn);
+      if (!p.length) return;
+      if (!window.jspdf || !window.jspdf.jsPDF) return notify("PDF library failed to load", "err");
+      const prevTxt = btn.textContent;
+      btn.disabled = true;
+      try {
+        for (let i = 0; i < p.length; i++) {
+          btn.textContent = `PDF ${i + 1}/${p.length}…`;
+          const outName = `${_cleanDisplayName(p[i].file || p[i].fcn)}.pdf`;
+          if (typeof window.faydaCardImageToPdfBlob === "function") {
+            const blob = await window.faydaCardImageToPdfBlob(p[i].img);
+            dlBlob(blob, outName);
+          } else {
+            const pdfDoc = new window.jspdf.jsPDF({ orientation: "l", unit: "mm", format: [179, 54], compress: false });
+            pdfDoc.addImage(p[i].img, "JPEG", 0, 0, 179, 54, undefined, "NONE");
+            dlBlob(pdfDoc.output("blob"), outName);
+          }
+          await new Promise(res => setTimeout(res, 60));
+        }
+        notify(`Downloaded ${p.length} PDF(s) ✓`, "ok");
+      } catch (err) {
+        notify((err && err.message) || "PDF export failed", "err");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prevTxt;
+      }
+    };
+  }
+  if (Q("#ha4")) Q("#ha4").onclick = () => _exportMergedA4(Q("#ha4"), true, false);
+  if (Q("#hf"))  Q("#hf").onclick  = () => _exportMergedA4(Q("#hf"), true, true);
+  if (Q("#hnj")) Q("#hnj").onclick = () => _exportMergedA4(Q("#hnj"), false, false);
+  if (Q("#hnf")) Q("#hnf").onclick = () => _exportMergedA4(Q("#hnf"), false, true);
+
+  async function _applyModeToSelected(btnEl, actionKind) {
+    const p = await picksAsync(btnEl);
+    if (!p.length) return;
+    const prevTxt = btnEl ? btnEl.textContent : "";
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Applying…"; }
+    const turnHaloOn = actionKind === "halo"
+      ? !p.every(r => _getHistProfObj(r).halo)
+      : null;
+    try {
+      let updated = 0;
+      for (let i = 0; i < p.length; i++) {
+        const rec = p[i];
+        const curObj = _getHistProfObj(rec);
+        const nextBw = actionKind === "bw" ? true : (actionKind === "color" ? false : curObj.bw);
+        const nextHalo = actionKind === "halo" ? Boolean(turnHaloOn) : curObj.halo;
+        const targetKey = nextBw ? (nextHalo ? "bw-halo" : "bw") : (nextHalo ? "color-halo" : "color");
+        const modeObj = _HIST_PROF_MODES.find(m => m.key === targetKey) || _HIST_PROF_MODES[0];
+
+        if (!rec.snap && !rec._origImg && rec.img) rec._origImg = rec.img;
+        const nextUrl = await _renderHistRecMode(rec, modeObj, null);
+        if (nextUrl) {
+          rec.img = nextUrl;
+          rec.profileMode = modeObj.key;
+          if (rec.snap) {
+            rec.snap.bw = modeObj.bw;
+            rec.snap.whiteHalo = modeObj.halo;
+          }
+          _pushHistoryToCloud(rec, nextUrl).catch(() => {});
+          updated++;
+        }
+      }
+      saveH();
+      hist();
+      if (_histPvOpen) await updateHistoryMirrorPreview();
+      if (updated) {
+        const lbl = actionKind === "bw" ? "B&W" : (actionKind === "color" ? "Color" : (turnHaloOn ? "Halo Bg ON" : "Halo Bg OFF"));
+        notify(`${lbl} applied to ${updated} ID${updated > 1 ? "s" : ""} ✓`, "ok");
+      } else {
+        notify("Could not update selected row(s)", "err");
+      }
+    } catch (err) {
+      notify((err && err.message) || "Update failed", "err");
+    } finally {
+      if (btnEl) { btnEl.disabled = false; btnEl.textContent = prevTxt; }
+    }
+  }
+
+  if (Q("#hpv")) {
+    Q("#hpv").onclick = async () => {
+      if (_histPvOpen && Q("#hist-a4-preview") && !Q("#hist-a4-preview").classList.contains("hide")) {
+        updateHistoryMirrorPreview(false);
+        return;
+      }
+      await updateHistoryMirrorPreview(true, Q("#hpv"));
+    };
+  }
+  if (Q("#hist-pv-mir")) {
+    Q("#hist-pv-mir").onclick = () => { _histPvMode = "mirrored"; updateHistoryMirrorPreview(true, Q("#hist-pv-mir")); };
+  }
+  if (Q("#hist-pv-nor")) {
+    Q("#hist-pv-nor").onclick = () => { _histPvMode = "normal"; updateHistoryMirrorPreview(true, Q("#hist-pv-nor")); };
+  }
+  if (Q("#hist-pv-close")) {
+    Q("#hist-pv-close").onclick = () => updateHistoryMirrorPreview(false);
+  }
+  if (Q("#h-col"))  Q("#h-col").onclick  = () => _applyModeToSelected(Q("#h-col"), "color");
+  if (Q("#h-bw"))   Q("#h-bw").onclick   = () => _applyModeToSelected(Q("#h-bw"), "bw");
+  if (Q("#h-halo")) Q("#h-halo").onclick = () => _applyModeToSelected(Q("#h-halo"), "halo");
+
   if (Q("#htg")) {
-    Q("#htg").onclick = () => {
-      const p = picks();
-      if (!p.length) {
-        if (!H.length || !H[0].img) return notify("No conversions in history yet", "err");
+    Q("#htg").onclick = async () => {
+      const btn = Q("#htg");
+      const p = await picksAsync(btn, { allowLatestFallback: true });
+      if (!p.length) return;
+      if (p.length === 1) {
+        const name = _cleanDisplayName(p[0].file || p[0].fcn);
         window.openFaydaTelegramSend && window.openFaydaTelegramSend({
           mode: "card",
           title: "Send to Telegram",
-          subtitle: `Latest ID ready: <b>${H[0].fcn}</b> (${H[0].file})`,
-          img: H[0].img,
-          snap: H[0].snap,
-          fcn: H[0].fcn,
-          file: H[0].file
-        });
-        return;
-      }
-      if (p.length === 1) {
-        window.openFaydaTelegramSend && window.openFaydaTelegramSend({
-          mode: "card",
-          title: "Send ID to Telegram",
-          subtitle: `Selected ID: <b>${p[0].fcn}</b> (${p[0].file})`,
+          subtitle: name,
           img: p[0].img,
           snap: p[0].snap,
           fcn: p[0].fcn,
-          file: p[0].file
+          file: `${name}.pdf`
         });
       } else {
+        const batchName = window.faydaBatchFileName ? window.faydaBatchFileName(p, "pdf") : `${p.length} IDs.pdf`;
         window.openFaydaTelegramSend && window.openFaydaTelegramSend({
           mode: "a4",
           title: `Send ${p.length} IDs to Telegram`,
-          subtitle: `Ready to send merged <b>${p.length}-in-1 A4 Mirrored</b> sheet directly to Telegram.`,
+          subtitle: `${p.length} selected IDs · Mirrored &amp; Normal A4 PDFs`,
           items: p,
-          fcn: `${p.length} IDs A4 Sheet`,
-          file: `Fayda_A4_Mirrored_${p.length}IDs`
+          fcn: `${p.length} IDs`,
+          file: batchName
         });
       }
     };
@@ -3440,14 +3674,14 @@ async function rerenderAllHistoryToCurrentTemplate() {
       const batch = Array.isArray(window._lastBulkItems) && window._lastBulkItems.length > 1 ? window._lastBulkItems : null;
       const fullName = (window.lastData && window.lastData.full_name_en) || (latest && _cleanDisplayName(latest.file)) || "Document";
       window.openFaydaTelegramSend && window.openFaydaTelegramSend(batch
-        ? { mode: "a4", title: "Send to Telegram", subtitle: `${batch.length} IDs`, items: batch.slice(0, 5), file: window.faydaBatchFileName(batch.slice(0, 5), "pdf") }
+        ? { mode: "a4", title: `Send ${Math.min(5, batch.length)} IDs to Telegram`, subtitle: `${Math.min(5, batch.length)} IDs · Mirrored &amp; Normal A4 PDFs`, items: batch.slice(0, 5), file: window.faydaBatchFileName(batch.slice(0, 5), "pdf") }
         : { mode: "card", title: "Send to Telegram", subtitle: fullName, canvas: hasLive ? outCv : null, img: latest && latest.img, snap: latest && latest.snap, fcn: (window.lastData && window.lastData.fan_number) || fullName, file: `${_cleanDisplayName(fullName)}.pdf` }
       );
     };
   }
   Q("#hp2").onclick = async () => {
-    const p = picks();
-    if (!p.length) return notify("Select 1 to 5 IDs in History first", "err");
+    const p = await picksAsync(Q("#hp2"));
+    if (!p.length) return;
     const w = open("");
     if (!w) return notify("Allow popups to print", "err");
     if (typeof window.buildA4Mirrored === "function") {

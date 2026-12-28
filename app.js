@@ -800,14 +800,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "477",
+    version: "481",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v477", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v481", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -6436,10 +6436,10 @@ window.applyProfileModeToCardImage = async function(srcUrl, mode) {
   const fx = (x) => (x / 1000) * fw;
   const fy = (y) => (y / 624) * fh;
 
-  const mx = Math.round(fx(68)), my = Math.round(fy(168));
-  const mw = Math.max(1, Math.round(fx(312))), mh = Math.max(1, Math.round(fy(396)));
-  const gx = Math.round(fx(824)), gy = Math.round(fy(460));
-  const gw = Math.max(1, Math.round(fx(94))), gh = Math.max(1, Math.round(fy(114)));
+  const mx = Math.round(fx(58)), my = Math.round(fy(120));
+  const mw = Math.max(1, Math.round(fx(316))), mh = Math.max(1, Math.round(fy(456)));
+  const gx = Math.round(fx(822)), gy = Math.round(fy(454));
+  const gw = Math.max(1, Math.round(fx(98))), gh = Math.max(1, Math.round(fy(122)));
 
   const prevUncrop = window._faydaLastCutoutUncropped;
   const prevInfo = window._faydaLastCutoutInfo;
@@ -6470,12 +6470,12 @@ window.applyProfileModeToCardImage = async function(srcUrl, mode) {
       // Soft white halo clipped safely inside the portrait column (leaves issue dates & right text crisp)
       ctx.save();
       ctx.beginPath();
-      ctx.rect(fx(46), fy(138), fx(348), fy(438));
+      ctx.rect(fx(46), fy(108), fx(344), fy(474));
       ctx.clip();
-      const hx = fx(224), hy = fy(345), hr = fx(192);
-      const hg = ctx.createRadialGradient(hx, hy, fx(28), hx, hy, hr);
+      const hx = fx(216), hy = fy(358), hr = fx(215);
+      const hg = ctx.createRadialGradient(hx, hy, fx(30), hx, hy, hr);
       hg.addColorStop(0, "rgba(255,255,255,0.96)");
-      hg.addColorStop(0.56, "rgba(255,255,255,0.82)");
+      hg.addColorStop(0.58, "rgba(255,255,255,0.82)");
       hg.addColorStop(1, "rgba(255,255,255,0)");
       ctx.fillStyle = hg;
       ctx.beginPath();
