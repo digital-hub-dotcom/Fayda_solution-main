@@ -368,6 +368,8 @@
     "Verify & Sign In": { am: "አረጋግጥ እና ግባ", om: "Mirkaneessi & Seeni", ti: "ኣረጋግጽ እሞ እቶ", so: "Xaqiiji & Soo Gal", aa: "Diggoyis & Culus" },
     "Verify & Create Account": { am: "አረጋግጥ እና መለያ ፍጠር", om: "Mirkaneessi & Herrega Uumi", ti: "ኣረጋግጽ እሞ ኣካውንት ፍጠር", so: "Xaqiiji & Samee Akoon", aa: "Diggoyis & Akawunt Hada" },
     "Resend Code": { am: "ኮድ እንደገና ላክ", om: "Koodii Deebisii Ergi", ti: "ኮድ እንደገና ስደድ", so: "Dib u Dir Koodhka", aa: "Kood Qagitta Rub" },
+    "👥 Help / Group": { am: "👥 እገዛ / ግሩፕ", om: "👥 Gargaarsa / Garee", ti: "👥 ሓገዝ / ጉጅለ", so: "👥 Caawimaad / Koox", aa: "👥 Catan / Gurup" },
+    "▶ Open Bot Chat": { am: "▶ ቦቱን ክፈት", om: "▶ Botii Bani", ti: "▶ ቦት ክፈት", so: "▶ Fur Bot-ka", aa: "▶ Bot Fak" },
     "Download JSON": { am: "JSON አውርድ", om: "JSON Buusi", ti: "JSON ኣውርድ", so: "Soo Deji JSON", aa: "JSON Oobis" },
     "Clear": { am: "አጽዳ", om: "Qulqulleessi", ti: "ኣጽሪ", so: "Nadiifi", aa: "Dug" },
     "+ Add More": { am: "+ ተጨማሪ ጨምር", om: "+ Dabalata Dabali", ti: "+ ተወሳኺ ወስኽ", so: "+ Ku Dar Kale", aa: "+ Osos" },

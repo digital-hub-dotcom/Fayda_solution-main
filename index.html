@@ -871,12 +871,38 @@
             <p class="d" id="lt">Sign in to your account</p>
 
             <div class="auth-tabs" id="auth-method-tabs" role="tablist">
-              <button type="button" class="auth-tab on" data-auth="email" role="tab" aria-selected="true">Email</button>
-              <button type="button" class="auth-tab" data-auth="telegram" role="tab" aria-selected="false">Telegram</button>
+              <button type="button" class="auth-tab on" data-auth="telegram" role="tab" aria-selected="true">Telegram</button>
+              <button type="button" class="auth-tab" data-auth="email" role="tab" aria-selected="false">Email</button>
             </div>
 
+            <!-- Telegram Auth Form (Phone Number OR @username -> sends to Telegram, NOT SMS) -->
+            <form id="tf" style="display:grid;grid-template-columns:1fr;gap:12px">
+              <button type="button" id="tg-miniapp-btn" class="tg-btn hide" style="width:100%">✈ Continue with Telegram Mini App</button>
+              <div id="tg-su-name-row" class="hide" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+                <div><label>First Name</label><input id="tg-fn" type="text" placeholder="John"></div>
+                <div><label>Last Name</label><input id="tg-ln" type="text" placeholder="Doe"></div>
+              </div>
+              <div>
+                <label>Telegram Phone or @username</label>
+                <input id="tg-auth-user" type="text" placeholder="0912345678 or @username" autocomplete="off">
+                <small id="tg-auth-hint" style="display:block;color:#94a3b8;font-size:12px;margin-top:4px">Code is sent to your Telegram bot chat (not SMS).</small>
+              </div>
+              <div id="tg-new-hint" style="background:rgba(2,132,199,.14);color:#e0f2fe;border:1px solid rgba(56,189,248,.35);border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.45"><div><b>New here?</b> Your 6-digit code &amp; PDFs are sent to our Telegram bot (not SMS). Tap <b>Start</b> once (and <b>Share Phone</b> if using your phone).</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><a id="tg-hint-bot-btn" href="#" target="_blank" rel="noopener noreferrer" class="tg-btn hide" style="flex:1;min-width:130px;text-align:center;text-decoration:none;padding:9px 10px;font-size:12.5px">▶ Open Bot</a><a id="tg-hint-grp-btn" href="https://t.me/digital2060" target="_blank" rel="noopener noreferrer" style="flex:1;min-width:130px;text-align:center;text-decoration:none;padding:9px 10px;font-size:12.5px;font-weight:700;border-radius:8px;background:#162731;color:#f8fafc;border:1px solid rgba(148,163,184,.4)">👥 Help / Group</a></div></div>
+              <div id="tg-auth-start-box" class="hide"></div>
+              <button type="button" id="tg-send-otp-btn" class="tg-btn" style="width:100%">Send Code to Telegram</button>
+              <div id="tg-otp-step" class="hide" style="display:grid;gap:10px;padding-top:6px">
+                <div id="tg-sent-hint" class="hide" style="background:rgba(16,185,129,.14);color:#d1fae5;border:1px solid rgba(52,211,153,.4);border-radius:10px;padding:9px 11px;font-size:12.5px;line-height:1.45"></div>
+                <div>
+                  <label>6-Digit Verification Code</label>
+                  <input id="tg-otp-code" type="text" inputmode="numeric" maxlength="6" placeholder="123456" autocomplete="one-time-code">
+                </div>
+                <button type="submit" id="tg-verify-btn" class="btn fayda-mint" style="width:100%">Verify &amp; Sign In</button>
+                <button type="button" id="tg-resend-btn" class="btn o" style="width:100%;background:#162731;color:#f8fafc;border-color:rgba(148,163,184,.38)">Resend Code</button>
+              </div>
+            </form>
+
             <!-- Email Auth Form -->
-            <form id="lf" style="display:grid;grid-template-columns:1fr;gap:12px">
+            <form id="lf" class="hide" style="display:grid;grid-template-columns:1fr;gap:12px">
               <div id="su-name-row" class="hide" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
                 <div><label>First Name</label><input id="fn" type="text" placeholder="John"></div>
                 <div><label>Last Name</label><input id="ln" type="text" placeholder="Doe"></div>
@@ -885,7 +911,7 @@
               <div id="su-tg-wrap" class="hide">
                 <label>Telegram Phone or @username <span style="font-weight:400;color:#94a3b8">(optional)</span></label>
                 <input id="su-tg" type="text" placeholder="0912345678 or @username" autocomplete="off">
-                <small style="display:block;color:#94a3b8;font-size:12px;margin-top:4px">Sent to Telegram (not SMS) for automatic PDF delivery.</small>
+                <small id="tg-email-hint" style="display:block;color:#94a3b8;font-size:12px;margin-top:4px">Sent to Telegram (not SMS). <a href="https://t.me/digital2060" target="_blank" rel="noopener noreferrer" style="color:#48e5a7;font-weight:700;text-decoration:none">Need help? Join Group</a></small>
               </div>
               <div>
                 <label>Password</label>
@@ -904,31 +930,7 @@
               <button class="btn fayda-mint" type="submit" style="width:100%;margin-top:6px">Sign In</button>
             </form>
 
-            <!-- Telegram Auth Form (Phone Number OR @username -> sends to Telegram, NOT SMS) -->
-            <form id="tf" class="hide" style="display:grid;grid-template-columns:1fr;gap:12px">
-              <button type="button" id="tg-miniapp-btn" class="tg-btn hide" style="width:100%">✈ Continue with Telegram Mini App</button>
-              <div id="tg-su-name-row" class="hide" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-                <div><label>First Name</label><input id="tg-fn" type="text" placeholder="John"></div>
-                <div><label>Last Name</label><input id="tg-ln" type="text" placeholder="Doe"></div>
-              </div>
-              <div>
-                <label>Telegram Phone or @username</label>
-                <input id="tg-auth-user" type="text" placeholder="0912345678 or @username" autocomplete="off">
-                <small id="tg-auth-hint" style="display:block;color:#94a3b8;font-size:12px;margin-top:4px">Code is sent to your Telegram bot chat (not SMS).</small>
-              </div>
-              <div id="tg-auth-start-box" class="hide"></div>
-              <button type="button" id="tg-send-otp-btn" class="tg-btn" style="width:100%">Send Code to Telegram</button>
-              <div id="tg-otp-step" class="hide" style="display:grid;gap:10px;padding-top:6px">
-                <div>
-                  <label>6-Digit Verification Code</label>
-                  <input id="tg-otp-code" type="text" inputmode="numeric" maxlength="6" placeholder="123456" autocomplete="one-time-code">
-                </div>
-                <button type="submit" id="tg-verify-btn" class="btn fayda-mint" style="width:100%">Verify &amp; Sign In</button>
-                <button type="button" id="tg-resend-btn" class="btn o" style="width:100%;color:#e2e8f0;border-color:rgba(148,163,184,.35)">Resend Code</button>
-              </div>
-            </form>
-
-            <p id="fg-wrap" style="text-align:center;margin:14px 0 0;font-size:14px">
+            <p id="fg-wrap" class="hide" style="text-align:center;margin:14px 0 0;font-size:14px">
               <a href="#" id="fg" style="color:#48e5a7;font-weight:700;text-decoration:none">Forgot password?</a>
             </p>
             <p style="text-align:center;margin-top:16px;font-size:14px">
@@ -1248,11 +1250,11 @@
       }
     });
   </script>
-  <script src="app.js?v=475" onerror="window.__APP_JS_MISSING__=true"></script>
-  <script src="fayda-bridge.js?v=475"></script>
+  <script src="app.js?v=477" onerror="window.__APP_JS_MISSING__=true"></script>
+  <script src="fayda-bridge.js?v=477"></script>
   <script>window.DEFAULT_PAY=window.DEFAULT_PAY||[["Telebirr — Ermias Firew (Primary)","Ermias Firew Mulugeta","0902682361","Pay using Telebirr mobile money"],["Telebirr — Ermias Firew (Secondary)","Ermias Firew Mulugeta","0920889688","Pay using Telebirr mobile money"]];</script>
-<script src="i18n.js?v=475"></script>
-<script src="shell.js?v=475"></script>
+<script src="i18n.js?v=477"></script>
+<script src="shell.js?v=477"></script>
 <script>
   window.addEventListener("load", function () {
     if (document.querySelector("section.pg:not(.hide)")) return;

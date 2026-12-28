@@ -727,7 +727,12 @@ let U = Lg("user"),
     }
 
     if (act === "tg-support") {
-      window.open("https://t.me/digital2060", "_blank", "noopener,noreferrer");
+      let gUrl = "https://t.me/digital2060";
+      try {
+        const c = JSON.parse(localStorage.getItem("fayda_tg_bot_info") || "null");
+        if (c && c.groupUrl) gUrl = c.groupUrl;
+      } catch (_) {}
+      window.open(gUrl, "_blank", "noopener,noreferrer");
       return;
     }
 
@@ -811,9 +816,12 @@ let U = Lg("user"),
           const clean = {
             botName: info.botName || "",
             botUsername: String(info.botUsername).replace(/^@+/, ""),
-            botUrl: info.botUrl || `https://t.me/${String(info.botUsername).replace(/^@+/, "")}?start=connect`
+            botUrl: info.botUrl || `https://t.me/${String(info.botUsername).replace(/^@+/, "")}?start=connect`,
+            groupUrl: info.groupUrl || "https://t.me/digital2060",
+            miniAppUrl: info.miniAppUrl || ""
           };
           try { localStorage.setItem("fayda_tg_bot_info", JSON.stringify(clean)); localStorage.setItem("fayda_tg_bot_info_ts", String(Date.now())); } catch (_) {}
+            if (typeof window._syncTgAuthHints === "function") window._syncTgAuthHints(clean);
           if (cardEl && document.body.contains(cardEl)) _renderTgBotCard(cardEl, clean, false);
         } else if (cardEl && document.body.contains(cardEl) && !cached) {
           _renderTgBotCard(cardEl, null, false);
@@ -1297,8 +1305,9 @@ let U = Lg("user"),
         window.FaydaBridge.call("telegramBotInfo", {}).then(info => {
           if (info && info.ok && info.botUsername) {
             const u = String(info.botUsername).replace(/^@+/, "");
-            const clean = { botName: info.botName || "", botUsername: u, botUrl: info.botUrl || `https://t.me/${u}?start=connect` };
+            const clean = { botName: info.botName || "", botUsername: u, botUrl: info.botUrl || `https://t.me/${u}?start=connect`, groupUrl: info.groupUrl || "https://t.me/digital2060", miniAppUrl: info.miniAppUrl || "" };
             try { localStorage.setItem("fayda_tg_bot_info", JSON.stringify(clean)); localStorage.setItem("fayda_tg_bot_info_ts", String(Date.now())); } catch (_) {}
+            if (typeof window._syncTgAuthHints === "function") window._syncTgAuthHints(clean);
           }
       }).catch(() => {});
     }
@@ -1393,7 +1402,7 @@ let U = Lg("user"),
   Q("#bell").onclick = () => notify("No new notifications");
 
   /* login */
-  let authMethod = "email";
+  let authMethod = "telegram";
   function syncAuthModeUI() {
     const isSu = Boolean(signup);
     const isTg = authMethod === "telegram";
@@ -1431,6 +1440,7 @@ let U = Lg("user"),
     const tgWeb = window.Telegram && window.Telegram.WebApp;
     const hasInitData = Boolean(tgWeb && typeof tgWeb.initData === "string" && tgWeb.initData.length > 10);
     if (Q("#tg-miniapp-btn")) Q("#tg-miniapp-btn").classList.toggle("hide", !hasInitData);
+    if (typeof window._syncTgAuthHints === "function") window._syncTgAuthHints();
   }
 
   document.querySelectorAll("#auth-method-tabs .auth-tab").forEach(btn => {
@@ -1718,16 +1728,51 @@ let U = Lg("user"),
     syncFromCloud();
   };
 
+  function _readTgBotCacheSafe() {
+    try {
+      const c = JSON.parse(localStorage.getItem("fayda_tg_bot_info") || "null");
+      return (c && typeof c === "object") ? c : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function _syncTgAuthHints(override) {
+    const c = { ..._readTgBotCacheSafe(), ...(override || {}) };
+    const botU = String(c.botUsername || "").replace(/^@+/, "");
+    const botUrl = c.botUrl || (botU ? `https://t.me/${botU}?start=signup` : "");
+    const grpUrl = c.groupUrl || "https://t.me/digital2060";
+
+    const botBtn = Q("#tg-hint-bot-btn");
+    if (botBtn) {
+      if (botUrl) {
+        botBtn.href = botUrl;
+        botBtn.textContent = botU ? `▶ Open @${botU}` : "▶ Open Bot";
+        botBtn.classList.remove("hide");
+      } else {
+        botBtn.classList.add("hide");
+      }
+    }
+    const grpBtn = Q("#tg-hint-grp-btn");
+    if (grpBtn) grpBtn.href = grpUrl;
+
+    const emHint = Q("#tg-email-hint");
+    if (emHint) {
+      emHint.innerHTML =
+        `Sent to Telegram (not SMS). ` +
+        (botUrl ? `<a href="${_escTgHtml(botUrl)}" target="_blank" rel="noopener noreferrer" style="color:#48e5a7;font-weight:700;text-decoration:none">Open Bot</a> · ` : "") +
+        `<a href="${_escTgHtml(grpUrl)}" target="_blank" rel="noopener noreferrer" style="color:#93c5fd;font-weight:700;text-decoration:none">Help / Group</a>`;
+    }
+  }
+  window._syncTgAuthHints = _syncTgAuthHints;
+
   function _renderTgAuthStartHint(res) {
     const box = Q("#tg-auth-start-box");
     if (!box) return;
-    let cachedBot = "";
-    try {
-      const c = JSON.parse(localStorage.getItem("fayda_tg_bot_info") || "null");
-      if (c && c.botUsername) cachedBot = String(c.botUsername).replace(/^@+/, "");
-    } catch (_) {}
-    const botU = ((res && res.botUsername) || cachedBot || "").replace(/^@+/, "");
+    const c = _readTgBotCacheSafe();
+    const botU = ((res && res.botUsername) || c.botUsername || "").replace(/^@+/, "");
     const botUrl = (res && res.botUrl) || (botU ? `https://t.me/${botU}?start=auth` : "");
+    const grpUrl = (res && res.groupUrl) || c.groupUrl || "https://t.me/digital2060";
     const msg = (res && res.error) || (botU ? `Open @${botU} on Telegram and tap Start once (plus Share My Phone Number if using phone), then request your code again.` : "Open our Telegram bot and tap Start once.");
     const btnLbl = (res && res.needsPhoneShare)
       ? `▶ Open @${_escTgHtml(botU)} · Start &amp; Share Phone`
@@ -1735,7 +1780,10 @@ let U = Lg("user"),
     box.innerHTML =
       `<div style="background:rgba(245,158,11,.15);color:#fde68a;border:1px solid rgba(251,191,36,.4);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.45">` +
         `<div>${_escTgHtml(msg)}</div>` +
-        (botUrl ? `<a href="${botUrl}" target="_blank" rel="noopener noreferrer" class="tg-btn" style="display:block;text-align:center;margin-top:8px;text-decoration:none">${btnLbl}</a>` : "") +
+        `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">` +
+          (botUrl ? `<a href="${_escTgHtml(botUrl)}" target="_blank" rel="noopener noreferrer" class="tg-btn" style="flex:1;min-width:140px;text-align:center;text-decoration:none">${btnLbl}</a>` : "") +
+          `<a href="${_escTgHtml(grpUrl)}" target="_blank" rel="noopener noreferrer" style="flex:1;min-width:120px;text-align:center;text-decoration:none;padding:10px 12px;font-weight:700;border-radius:8px;background:#162731;color:#f8fafc;border:1px solid rgba(148,163,184,.4)">👥 Help / Group</a>` +
+        `</div>` +
       `</div>`;
     box.classList.remove("hide");
   }
@@ -1795,7 +1843,22 @@ let U = Lg("user"),
         return;
       }
       if (r && r.ok) {
-        notify(`6-digit code sent to Telegram (${r.sentTo || target}) — not SMS ✓`, "ok");
+        const c = _readTgBotCacheSafe();
+        const botU = String(r.botUsername || c.botUsername || "").replace(/^@+/, "");
+        const botUrl = r.botUrl || c.botUrl || (botU ? `https://t.me/${botU}` : "");
+        const grpUrl = r.groupUrl || c.groupUrl || "https://t.me/digital2060";
+        if (botU) _syncTgAuthHints({ botUsername: botU, botUrl, groupUrl: grpUrl });
+        const sentHint = Q("#tg-sent-hint");
+        if (sentHint) {
+          sentHint.innerHTML =
+            `<div><b>✓ Code sent to Telegram</b> (${_escTgHtml(r.sentTo || target)}) — open ${botU ? `<b>@${_escTgHtml(botU)}</b>` : "our bot"} to read your 6-digit code.</div>` +
+            `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:7px">` +
+              (botUrl ? `<a href="${_escTgHtml(botUrl)}" target="_blank" rel="noopener noreferrer" class="tg-btn" style="flex:1;min-width:120px;text-align:center;text-decoration:none;padding:8px 10px;font-size:12.5px">▶ Open Bot Chat</a>` : "") +
+              `<a href="${_escTgHtml(grpUrl)}" target="_blank" rel="noopener noreferrer" style="flex:1;min-width:120px;text-align:center;text-decoration:none;padding:8px 10px;font-size:12.5px;font-weight:700;border-radius:8px;background:#162731;color:#f8fafc;border:1px solid rgba(148,163,184,.4)">👥 Help / Group</a>` +
+            `</div>`;
+          sentHint.classList.remove("hide");
+        }
+        notify(`6-digit code sent to Telegram (${r.sentTo || target}) ✓`, "ok");
         if (Q("#tg-otp-step")) {
           Q("#tg-otp-step").classList.remove("hide");
           Q("#tg-otp-step").style.display = "grid";
