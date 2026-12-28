@@ -863,14 +863,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "484",
+    version: "485",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v484", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v485", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -5650,13 +5650,11 @@ async function render(rawF, bw) {
   drawFrontRightStar(cf);
   if (imgFlag) {
     try { cf.imageSmoothingEnabled = true; cf.imageSmoothingQuality = "high"; } catch (_) {}
-    cf.drawImage(imgFlag, sx(62), sy(20), sx(144), sy(78));
+    cf.drawImage(imgFlag, sx(62), sy(19.5), sx(142), sy(74.5));
   }
-  // Draw HD circular National ID logo (transparent outer edge) & text-only bilingual label
-  // directly on the active template background (works cleanly across all 12 templates)
-  drawNationalIdBadge(cf, sx(774), sy(58), sx(38));
-  txf("ብሔራዊ መታወቂያ", 884, 50, 17.5, "#0b4f64", "700", "center", 166);
-  txf("National ID", 884, 76, 21.5, "#0b4f64", "700", "center", 166);
+  drawNationalIdBadge(cf, sx(782), sy(55), sx(42));
+  txf("ብሔራዊ መታወቂያ", 888, 49, 17.5, "#0b4f64", "700", "center", 158);
+  txf("National ID", 888, 75, 21.5, "#0b4f64", "700", "center", 158);
   cf.restore();
 
   /* Header text */
@@ -5720,14 +5718,14 @@ async function render(rawF, bw) {
   drawPortrait(cf, activePortrait, sx(822), sy(454), sx(98), sy(122), profileBw, keepWhite, true);
 
   /* Metallic gold "ፋይዳ" wordmark */
-  drawFaydaWordmark(cf, sx(791), sy(382), sx(156), sy(62), false);
+  drawFaydaWordmark(cf, sx(790), sy(386), sx(152), sy(48), false);
 
-  /* Front Details Column (x = 398) — Labels + Values */
+  /* Front Details Column (x = 398) — Exact Reference Baselines */
   txf("ሙሉ ስም | Full Name", 398, 152, 20, lc, "800", "left", 520);
-  txf(v("full_name_am"), 398, 185, 25, INK, "800", "left", 520);
-  txf(v("full_name_en"), 398, 218, 26, INK, "800", "left", 520);
+  txf(v("full_name_am"), 398, 187, 25, INK, "800", "left", 520);
+  txf(v("full_name_en"), 398, 222, 26, INK, "800", "left", 520);
 
-  txf("የትውልድ ቀን | Date of Birth", 398, 256, 20, lc, "800", "left", 420);
+  txf("የትውልድ ቀን | Date of Birth", 398, 258, 20, lc, "800", "left", 420);
   const fmtEcMon = (d) => {
     const m = /^(\d{4})[\/.\-](\d{1,2})[\/.\-](\d{1,2})$/.exec(String(d || "").trim());
     if (!m) return d;
@@ -5736,17 +5734,17 @@ async function render(rawF, bw) {
     return `${m[1]}/${mon}/${m[3].padStart(2, "0")}`;
   };
   const dobText = [v("date_of_birth_eth"), fmtGC(v("date_of_birth"))].filter(Boolean).join(" | ");
-  txf(dobText, 398, 288, 25.5, INK, "800", "left", 420);
+  txf(dobText, 398, 293, 25.5, INK, "800", "left", 420);
 
   txf("ጾታ | Sex", 398, 326, 20, lc, "800", "left", 320);
   const sexText = v("sex") ? `${v("sex_am") || (v("sex") === "Female" ? "ሴት" : "ወንድ")} | ${v("sex")}` : "";
   txf(sexText, 398, 359, 26, INK, "800", "left", 320);
 
-  txf("የሚያበቃበት ቀን | Date of Expiry", 398, 396, 20, lc, "800", "left", 420);
+  txf("የሚያበቃበት ቀን | Date of Expiry", 398, 397, 20, lc, "800", "left", 420);
   const expText = [v("expiry_date_eth"), v("expiry_date")].filter(Boolean).join(" | ");
-  txf(expText, 398, 428, 25.5, INK, "800", "left", 420);
+  txf(expText, 398, 430, 25.5, INK, "800", "left", 420);
 
-  /* FAN Label + White Barcode Box */
+  /* FAN Label + Exact-Position White Barcode Box (v485: fixes compressed barcode) */
   txf("ካርድ", 397, 501, 22, lc, "700", "left", 46);
   txf("ቁጥር", 397, 529, 22, lc, "700", "left", 46);
   txf("FAN", 397, 557, 22, lc, "700", "left", 46);
@@ -5754,25 +5752,8 @@ async function render(rawF, bw) {
   const fanRaw = v("fan_number").replace(/\D/g, "") || "0000000000000000";
   const fanDisplay = fanRaw.replace(/(\d{4})(?=\d)/g, "$1 ").trim();
 
-  // v472: Measure exact FAN number width and size the white barcode box + barcode to fit it tightly
-  let numW = 224;
-  try {
-    cf.save();
-    cf.font = F(21, "800");
-    const measuredPx = cf.measureText(fanDisplay).width;
-    cf.restore();
-    if (measuredPx > 0) {
-      numW = Math.max(196, Math.min(262, (measuredPx / CW) * 1000));
-    }
-  } catch (_) {}
-
-  const padX = 8;
-  const boxX = 450;
-  const boxW = numW + padX * 2;
-  const boxY = 471;
-  const boxH = 102;
-  const barX = boxX + padX;
-  const barW = numW;
+  const boxX = 450, boxY = 469, boxW = 269, boxH = 107;
+  const barX = 462, barY = 504, barW = 246, barH = 64;
 
   roundRectPath(cf, sx(boxX), sy(boxY), sx(boxW), sy(boxH), 10);
   cf.fillStyle = "#ffffff";
@@ -5781,19 +5762,56 @@ async function render(rawF, bw) {
   try {
     cf.save();
     cf.fillStyle = INK;
-    cf.font = F(21, "800");
-    cf.textAlign = "center";
-    cf.fillText(fanDisplay, sx(barX + barW / 2), sy(495), sx(barW));
+    cf.font = F(20.5, "800");
+    cf.textAlign = "left";
+    const chars = [...fanDisplay];
+    const targetW = sx(barW);
+    const glyphWidths = chars.map(ch => cf.measureText(ch).width);
+    const totalGlyphW = glyphWidths.reduce((acc, w) => acc + w, 0);
+    if (chars.length > 1 && totalGlyphW < targetW) {
+      const gapSpace = (targetW - totalGlyphW) / (chars.length - 1);
+      let curX = sx(barX);
+      const yPos = sy(493);
+      for (let i = 0; i < chars.length; i++) {
+        cf.fillText(chars[i], curX, yPos);
+        curX += glyphWidths[i] + gapSpace;
+      }
+    } else {
+      cf.textAlign = "center";
+      cf.fillText(fanDisplay, sx(barX + barW / 2), sy(493), targetW);
+    }
     cf.restore();
   } catch (_) {
-    txf(fanDisplay, barX + barW / 2, 495, 21, INK, "800", "center", barW);
+    txf(fanDisplay, barX + barW / 2, 493, 20.5, INK, "800", "center", barW);
   }
 
   try {
     const b = document.createElement("canvas");
-    JsBarcode(b, fanRaw, { format: "CODE128", displayValue: false, height: 68, margin: 0, width: 2.2 });
-    cf.drawImage(b, sx(barX), sy(502), sx(barW), sy(64));
-  } catch (_) {}
+    if (typeof JsBarcode === "function") {
+      JsBarcode(b, fanRaw, {
+        format: "CODE128",
+        displayValue: false,
+        height: Math.max(120, Math.round(sy(barH))),
+        margin: 0,
+        width: 4,
+        lineColor: "#000000",
+        background: "#ffffff"
+      });
+      if (b.width > 10 && b.height > 10) {
+        cf.save();
+        cf.imageSmoothingEnabled = false;
+        cf.drawImage(
+          b,
+          0, 0, b.width, b.height,
+          Math.round(sx(barX)), Math.round(sy(barY)),
+          Math.round(sx(barW)), Math.round(sy(barH))
+        );
+        cf.restore();
+      }
+    }
+  } catch (err) {
+    console.warn("CODE128 barcode render failed:", err);
+  }
 
   /* ================= BACK CARD ================= */
   const bc = document.createElement("canvas");
@@ -5831,8 +5849,8 @@ async function render(rawF, bw) {
   const natAm = /ethiopia/i.test(natLabel) ? "ኢትዮጵያዊ" : (v("nationality_am") || natLabel);
   txb(`${natAm} | ${natLabel}`, 55, 187, 27, INK, "800", "left", 384);
 
-  /* 1. Large QR Code White Box (Right Half) — drawn FIRST with ZERO mask */
-  roundRectPath(cb, sx(448), sy(28), sx(518), sy(518), 12);
+  /* 1. Large QR Code White Box (Right Half) — Exact Reference Bounds */
+  roundRectPath(cb, sx(448), sy(29), sx(513), sy(514), 12);
   cb.fillStyle = "#ffffff";
   cb.fill();
   if (qrImg) {
@@ -5840,10 +5858,10 @@ async function render(rawF, bw) {
     cb.imageSmoothingEnabled = false;
     cb.globalAlpha = 1.0;
     cb.globalCompositeOperation = "source-over";
-    const qx = Math.round(sx(460));
-    const qy = Math.round(sy(40));
-    const qw = Math.max(1, Math.round(sx(494)));
-    const qh = Math.max(1, Math.round(sy(494)));
+    const qx = Math.round(sx(467));
+    const qy = Math.round(sy(48));
+    const qw = Math.max(1, Math.round(sx(477)));
+    const qh = Math.max(1, Math.round(sy(476)));
     cb.fillStyle = "#ffffff";
     cb.fillRect(qx, qy, qw, qh);
     cb.drawImage(qrImg, qx, qy, qw, qh);
@@ -5852,12 +5870,12 @@ async function render(rawF, bw) {
     const q = qrcode(0, "M");
     q.addData(v("qr_data") || v("id_number") || v("fan_number"));
     q.make();
-    const n = q.getModuleCount(), cell = sx(494) / n;
+    const n = q.getModuleCount(), cell = sx(477) / n;
     cb.fillStyle = "#000";
     for (let r = 0; r < n; r++) {
       for (let k = 0; k < n; k++) {
         if (q.isDark(r, k)) {
-          cb.fillRect(sx(460) + k * cell, sy(40) + r * cell, cell + 0.5, cell + 0.5);
+          cb.fillRect(sx(467) + k * cell, sy(48) + r * cell, cell + 0.5, cell + 0.5);
         }
       }
     }
@@ -6023,23 +6041,23 @@ async function render(rawF, bw) {
   });
   cb.restore();
 
-  /* FIN White Box (Bottom-Left) */
-  roundRectPath(cb, sx(55), sy(510), sx(292), sy(40), 7);
+  /* FIN White Box (Bottom-Left) — Exact Reference Bounds */
+  roundRectPath(cb, sx(55), sy(510), sx(289), sy(37), 7);
   cb.fillStyle = "#ffffff";
   cb.fill();
-  txb("ፋይዳ", 82, 525, 10, INK, "700", "center", 48);
-  txb("ልዩ ቁጥር", 82, 539, 10, INK, "700", "center", 48);
+  txb("ፋይዳ", 82, 524, 10, INK, "700", "center", 48);
+  txb("ልዩ ቁጥር", 82, 537, 10, INK, "700", "center", 48);
   cb.strokeStyle = "#888";
   cb.lineWidth = 1.5;
   cb.beginPath();
-  cb.moveTo(sx(110), sy(516));
-  cb.lineTo(sx(110), sy(544));
+  cb.moveTo(sx(110), sy(515));
+  cb.lineTo(sx(110), sy(542));
   cb.stroke();
   const finDigits = v("id_number").replace(/\D/g, "");
   const finFmt = finDigits
     ? finDigits.replace(/(\d{4})(?=\d)/g, "$1-").trim()
     : v("id_number").trim();
-  txb(`FIN ${finFmt}`, 118, 538, 22, INK, "800", "left", 220);
+  txb(`FIN ${finFmt}`, 118, 536, 22, INK, "800", "left", 218);
 
   /* Bottom Legal Disclaimer */
   txb("ይህ መታወቂያ ጠፍቶ ካገኛችሁት በአቅራቢያዎ ላለ ፖሊስ ጣቢያ ወይም ለተቋሙ ያስረክቡ። ለተጨማሪ 9779 ላይ ይደውሉ ወይም id.et/cardprint ይጎብኙ።", 55, 579, 12.2, "#1f2937", "600", "left", 690);

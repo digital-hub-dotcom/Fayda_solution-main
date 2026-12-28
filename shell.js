@@ -2611,7 +2611,7 @@ try {
     const showMissingAppBar = (detail) => {
       if (!bar) return;
       const esc = (s) => String(s || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-      const expectedUrl = new URL("./app.js?v=484", location.href).href;
+      const expectedUrl = new URL("./app.js?v=485", location.href).href;
       const msg = detail
         ? `app.js failed to load (${esc(detail)}). Upload app.js next to index.html (${esc(expectedUrl)}).`
         : `Note: app.js was not found in this folder (${esc(expectedUrl)}). Upload app.js alongside index.html to enable ID conversion.`;
