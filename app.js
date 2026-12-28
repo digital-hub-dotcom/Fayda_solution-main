@@ -863,14 +863,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "488",
+    version: "491",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v488", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v491", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -942,8 +942,8 @@ window.faydaBatchFileName = function (items, ext) {
   return `${joined || "Document"}.${ext}`;
 };
 
-function _downloadBlobFast(blob, filename, skipAutoTg = false) {
-  const outName = window.faydaCleanFileName(filename || "Document.jpg");
+function _downloadBlobFast(blob, filename, skipAutoTg = false, tgLabel = "") {
+  const outName = window.faydaCleanFileName(filename || "Document.png");
   if (!skipAutoTg && typeof window.faydaRecordDownloadHistory === "function") {
     try {
       const kind = /\.pdf$/i.test(outName) ? "download_pdf" : "download_jpg";
@@ -951,7 +951,7 @@ function _downloadBlobFast(blob, filename, skipAutoTg = false) {
     } catch (_) {}
   }
   if (!skipAutoTg && window._faydaTgMiniApp && window._faydaTgMiniApp.active && typeof window.faydaMiniAppDownload === "function") {
-    window.faydaMiniAppDownload(blob, outName);
+    window.faydaMiniAppDownload(blob, outName, tgLabel);
     return;
   }
   const url = URL.createObjectURL(blob);
@@ -966,7 +966,7 @@ function _downloadBlobFast(blob, filename, skipAutoTg = false) {
     try { URL.revokeObjectURL(url); } catch (_) {}
   }, 8000);
   if (!skipAutoTg && typeof window.faydaAutoSendDownloadToTelegram === "function") {
-    try { window.faydaAutoSendDownloadToTelegram(blob, outName); } catch (_) {}
+    try { window.faydaAutoSendDownloadToTelegram(blob, outName, tgLabel); } catch (_) {}
   }
 }
 
@@ -1026,7 +1026,7 @@ async function _padPdfBlobToMinBytes(blob, minBytes) {
 
 // v447: HD A4 Mirrored JPEG export (600 DPI 4960x7016 @ q=0.99; >15 MB for 5 merged cards)
 window.faydaExportHdA4JpegBlob = async function(a4Cv) {
-  return await _canvasToBlobAsync(a4Cv, "image/jpeg", 0.96);
+  return await _canvasToBlobAsync(a4Cv, "image/png");
 };
 
 // v447: HD 210x297 mm A4 PDF builder (~2.05 MB single-card PDF, >15.5 MB for 5-card merged PDF)
@@ -1450,8 +1450,8 @@ function injectInterchangeActionsUI() {
         await _yieldFrame();
         const blob = await window.faydaExportHdA4JpegBlob(a4Cv, chunk.length);
         const fname = totalSheets > 1
-          ? window.faydaBatchFileName(chunk.map(f => ({ file: f.name })), "jpg")
-          : window.faydaBatchFileName(chunk.map(f => ({ file: f.name })), "jpg");
+          ? window.faydaBatchFileName(chunk.map(f => ({ file: f.name })), "png")
+          : window.faydaBatchFileName(chunk.map(f => ({ file: f.name })), "png");
         _downloadBlobFast(blob, fname);
         if (s + 1 < totalSheets) await new Promise(res => setTimeout(res, 40));
       }
@@ -6282,13 +6282,26 @@ $("#dl").onclick = async () => {
       const paidRes = await window.faydaEnsureEditDownloadPaid("live", "download");
       if (!paidRes || !paidRes.ok) return;
     }
-    const blob = await _canvasToBlobAsync($("#out"), "image/jpeg", 0.96);
-    _downloadBlobFast(blob, `${safeName()}.jpg`);
+    const blob = await _canvasToBlobAsync($("#out"), "image/png");
+    _downloadBlobFast(blob, `${safeName()}.png`, false, "Normal Card (PNG)");
+    toast("Downloaded Normal Card PNG ✓", "ok");
   } catch (_) {
-    const a = document.createElement("a");
-    a.href = $("#out").toDataURL("image/jpeg", 0.96);
-    a.download = `${safeName()}.jpg`;
-    a.click();
+    const dataUrl = $("#out").toDataURL("image/png");
+    const fname = `${safeName()}.png`;
+    if (window._faydaTgMiniApp && window._faydaTgMiniApp.active && typeof window.faydaMiniAppDownload === "function") {
+      window.faydaMiniAppDownload(dataUrl, fname, "Normal Card (PNG)");
+    } else {
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = fname;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { try { a.remove(); } catch (_) {} }, 1500);
+      if (typeof window.faydaAutoSendDownloadToTelegram === "function") {
+        try { window.faydaAutoSendDownloadToTelegram(dataUrl, fname, "Normal Card (PNG)"); } catch (_) {}
+      }
+    }
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -6308,7 +6321,8 @@ if ($("#dl-a4")) {
         await _yieldFrame();
         const a4 = await buildA4Mirrored();
         const blob = await window.faydaExportHdA4JpegBlob(a4, 1);
-        _downloadBlobFast(blob, `${safeName()}.jpg`);
+        _downloadBlobFast(blob, `${safeName()}.png`, false, "Merged A4 Mirrored (PNG)");
+        toast("Downloaded Merged A4 Mirrored PNG ✓", "ok");
         return;
       }
       const totalSheets = Math.ceil(batch.length / 5);
@@ -6316,10 +6330,10 @@ if ($("#dl-a4")) {
         const chunk = batch.slice(s * 5, (s + 1) * 5);
         const a4 = await buildA4Mirrored(chunk);
         const blob = await window.faydaExportHdA4JpegBlob(a4, chunk.length);
-        _downloadBlobFast(blob, window.faydaBatchFileName(chunk, "jpg"));
+        _downloadBlobFast(blob, window.faydaBatchFileName(chunk, "png"), false, `Merged A4 Mirrored (PNG) · Sheet ${s + 1}/${totalSheets}`);
         await new Promise(res => setTimeout(res, 40));
       }
-      toast(`Downloaded ${totalSheets} merged A4 sheet(s) (${batch.length} IDs in sequence) ✓`, "ok");
+      toast(`Downloaded ${totalSheets} merged A4 PNG sheet(s) (${batch.length} IDs in sequence) ✓`, "ok");
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -6337,7 +6351,7 @@ if ($("#dl-pdf")) {
       }
       await _yieldFrame();
       const blob = await window.faydaCardImageToPdfBlob($("#out"));
-      _downloadBlobFast(blob, `${safeName()}.pdf`);
+      _downloadBlobFast(blob, `${safeName()}.pdf`, false, "Normal Card (PDF)");
       toast("Downloaded Normal Card PDF ✓", "ok");
     } catch (err) {
       toast((err && err.message) || "PDF export failed", "err");
@@ -6361,7 +6375,7 @@ if ($("#dl-a4-pdf")) {
         await _yieldFrame();
         const a4 = await buildA4Mirrored();
         const blob = await window.faydaCanvasesToA4PdfBlob([a4]);
-        _downloadBlobFast(blob, `${safeName()}.pdf`);
+        _downloadBlobFast(blob, `${safeName()}.pdf`, false, "Merged A4 Mirrored (PDF)");
         toast("Downloaded Merged A4 Mirrored PDF ✓", "ok");
         return;
       }
@@ -6372,7 +6386,7 @@ if ($("#dl-a4-pdf")) {
         canvases.push(await buildA4Mirrored(chunk));
       }
       const blob = await window.faydaCanvasesToA4PdfBlob(canvases, batch.length);
-      _downloadBlobFast(blob, window.faydaBatchFileName(batch, "pdf"));
+      _downloadBlobFast(blob, window.faydaBatchFileName(batch, "pdf"), false, "Merged A4 Mirrored (PDF)");
       toast(`Downloaded Merged A4 PDF (${totalSheets} page${totalSheets > 1 ? "s" : ""}, ${batch.length} IDs) ✓`, "ok");
     } catch (err) {
       toast((err && err.message) || "A4 PDF export failed", "err");
@@ -6391,11 +6405,11 @@ if ($("#pr-a4")) {
     }
     const sheets = [];
     if (!batch) {
-      sheets.push(to3MBJpeg(await buildA4Mirrored()));
+      sheets.push((await buildA4Mirrored()).toDataURL("image/png"));
     } else {
       const totalSheets = Math.ceil(batch.length / 5);
       for (let s = 0; s < totalSheets; s++) {
-        sheets.push(to3MBJpeg(await buildA4Mirrored(batch.slice(s * 5, (s + 1) * 5))));
+        sheets.push((await buildA4Mirrored(batch.slice(s * 5, (s + 1) * 5))).toDataURL("image/png"));
       }
     }
     const w = open("");

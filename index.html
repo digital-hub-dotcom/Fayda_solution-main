@@ -859,7 +859,6 @@
             <div class="m-email" id="av-email"></div>
             <button type="button" class="m-item" data-act="tg-support">📨 Support on Telegram (@digital2060)</button>
             <button type="button" class="m-item" data-act="tg-backup">☁ Telegram Backup</button>
-            <button type="button" class="m-item" data-act="tg-direct-share">📤 Direct Share to Telegram</button>
             <button type="button" class="m-item" data-act="direct-message" id="dm-menu-btn" style="display:flex;align-items:center;justify-content:space-between;gap:8px"><span style="display:inline-flex;align-items:center;gap:8px"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg><span>Direct Message</span></span><span id="dm-menu-badge" class="dm-menu-badge" style="display:none">0</span></button>
             <button type="button" class="m-item" data-act="settings">⚙ Settings</button>
             <button type="button" class="m-item" data-act="theme" id="m-theme">🖥 Theme: Light</button>
@@ -1062,14 +1061,14 @@
           <div id="bulk-groups" class="card hide" style="background:var(--subtle);box-shadow:none;margin-bottom:14px"></div>
           <canvas id="out"></canvas>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
-            <button class="btn primary" id="dl-a4" type="button">⬇ Download Merged A4 Mirrored (JPG)</button>
+            <button class="btn primary" id="dl-a4" type="button">⬇ Download Merged A4 Mirrored (PNG)</button>
             <button class="btn primary" id="dl-a4-pdf" type="button">⬇ Download Merged A4 Mirrored (PDF)</button>
-            <button class="btn o" id="dl" type="button">⬇ Download Normal Card JPG</button>
+            <button class="btn o" id="dl" type="button">⬇ Download Normal Card PNG</button>
             <button class="btn o" id="dl-pdf" type="button">⬇ Download Normal Card PDF</button>
             <button class="btn primary" id="dl-tg" type="button">✈ Send to Telegram</button>
             <button class="btn o" id="rs-edit-btn" type="button">✏️ Edit</button>
             <button class="btn o hide" id="dl-otp-pdf" type="button">⬇ Download Fayda PDF (10 ETB)</button>
-            <button class="btn o hide" id="dl-all-sep" type="button">⬇ Download All Separate JPGs</button>
+            <button class="btn o hide" id="dl-all-sep" type="button">⬇ Download All Separate PNGs</button>
             <button class="btn o hide" id="dl-all-sep-pdf" type="button">⬇ Download All Separate PDFs</button>
             <button class="btn o" id="pr-a4" type="button">🖨 Print A4</button>
             <button class="btn o" id="toggle-profile-bw" type="button">◑ Profile: Color / B&amp;W</button>
@@ -1091,11 +1090,11 @@
             <p class="d" style="margin:0"><small style="color:var(--muted)">only stay seven day</small></p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn primary" id="ha4" type="button">⬇ Merged A4 Mirrored (JPG)</button>
+            <button class="btn primary" id="ha4" type="button">⬇ Merged A4 Mirrored (PNG)</button>
             <button class="btn o" id="hf" type="button">⬇ Merged A4 Mirrored (PDF)</button>
-            <button class="btn o" id="hnj" type="button">⬇ Merged A4 Normal (JPG)</button>
+            <button class="btn o" id="hnj" type="button">⬇ Merged A4 Normal (PNG)</button>
             <button class="btn o" id="hnf" type="button">⬇ Merged A4 Normal (PDF)</button>
-            <button class="btn o" id="hj" type="button">⬇ Separate JPGs</button>
+            <button class="btn o" id="hj" type="button">⬇ Separate PNGs</button>
             <button class="btn o" id="hsp" type="button">⬇ Separate PDFs</button>
             <button class="btn o" id="hp2" type="button">🖨 Print A4</button>
             <button class="btn primary" id="htg" type="button">✈ Send to Telegram</button>
@@ -1287,7 +1286,7 @@
     window.__APP_JS_MISSING__ = false;
     window.__APP_JS_LOAD_ERROR__ = "";
     window.__loadFaydaAppJs = function () {
-      var urls = ["./app.js?v=488", "./app.js?v=488&r=" + Date.now(), "./app.js"];
+      var urls = ["./app.js?v=491", "./app.js?v=491&r=" + Date.now(), "./app.js"];
       return new Promise(function (resolve) {
         if (typeof TABS !== "undefined" && typeof drawSlots === "function") {
           window.__APP_JS_MISSING__ = false;
@@ -1325,11 +1324,11 @@
       });
     };
   </script>
-  <script src="./app.js?v=488" onerror="window.__APP_JS_MISSING__=true;window.__APP_JS_LOAD_ERROR__='Failed to load ./app.js?v=488';"></script>
-  <script src="fayda-bridge.js?v=488"></script>
+  <script src="./app.js?v=491" onerror="window.__APP_JS_MISSING__=true;window.__APP_JS_LOAD_ERROR__='Failed to load ./app.js?v=491';"></script>
+  <script src="fayda-bridge.js?v=491"></script>
   <script>window.DEFAULT_PAY=window.DEFAULT_PAY||[["Telebirr — Ermias Firew (Primary)","Ermias Firew Mulugeta","0902682361","Pay using Telebirr mobile money"],["Telebirr — Ermias Firew (Secondary)","Ermias Firew Mulugeta","0920889688","Pay using Telebirr mobile money"]];</script>
-<script src="i18n.js?v=488"></script>
-<script src="shell.js?v=488"></script>
+<script src="i18n.js?v=491"></script>
+<script src="shell.js?v=491"></script>
 <script>
   window.addEventListener("load", function () {
     if (document.querySelector("section.pg:not(.hide)")) return;
