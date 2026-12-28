@@ -113,9 +113,9 @@ function cleanFieldVal(val) {
 const $ = s => document.querySelector(s);
 
 const TABS = {
-  pdf: { h: "Upload PDF", d: "1 or multiple Fayda PDFs.", s: ["Fayda PDF(s)"], pdf: 1 },
-  two: { h: "3 Screenshot Basic ID", d: "Profile, Front & Back.", s: ["Profile", "Front", "Back"] },
-  swap: { h: "Order in Mirrored A4", d: "Free 5-slot Mirrored A4.", s: ["ID Card Image(s)"], freeSwap: 1, multi: 1 }
+  pdf: { h: "Upload PDF", d: "", s: ["Fayda PDF(s)"], pdf: 1 },
+  two: { h: "3 Screenshots", d: "", s: ["Profile", "Front", "Back"] },
+  swap: { h: "Mirrored A4", d: "", s: ["ID Image(s)"], freeSwap: 1, multi: 1 }
 };
 
 const FIELDS = [
@@ -800,14 +800,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "471",
+    version: "475",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v471", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v475", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -846,8 +846,51 @@ function _canvasToBlobAsync(cv, mime = "image/jpeg", quality = 0.95) {
   });
 }
 
+window.faydaCleanFileName = function (rawName, fallbackExt) {
+  const extMatch = /\.(pdf|jpe?g|png)$/i.exec(String(rawName || "").trim());
+  const ext = extMatch ? extMatch[1].toLowerCase().replace("jpeg", "jpg") : String(fallbackExt || "pdf").toLowerCase().replace(/^\./, "");
+  let base = String(rawName || "")
+    .replace(/\.(?:pdf|jpe?g|png|json)$/i, "")
+    .replace(/^#\d+[\s_-]*/, "")
+    .replace(/^(?:color[\s_-]+(?:normal[\s_-]+card|a4)[\s_-]+efayda|fayda[\s_-]+original|fayda|efayda|keep[\s_-]+as[\s_-]+is)[\s_-]+/i, "")
+    .replace(/[\s_-]+(?:mirrored[\s_-]*(?:a4)?|normal[\s_-]*(?:card)?|pair|bw[\s_-]*profile|color[\s_-]*halo|white[\s_-]*halo|bw|color)$/gi, "")
+    .replace(/[\s_-]+(?:mirrored[\s_-]*(?:a4)?|normal[\s_-]*(?:card)?|pair)$/gi, "")
+    .replace(/[\s_-]+\d{12,16}$/, "")
+    .replace(/[_]+/g, " ")
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!base) {
+    const digits = String(rawName || "").replace(/\D/g, "");
+    base = digits.length >= 12 ? digits.slice(0, 16) : "Document";
+  }
+  return `${base.slice(0, 120).trim()}.${ext}`;
+};
+
+window.faydaBatchFileName = function (items, ext) {
+  const list = Array.isArray(items) ? items : [];
+  const names = [];
+  for (const it of list) {
+    const raw = (it && (it.full_name_en || it.name || it.file || it.fcn)) || "";
+    const cleaned = window.faydaCleanFileName(raw, ext).replace(/\.(?:pdf|jpe?g|png)$/i, "");
+    if (cleaned && cleaned !== "Document" && !names.includes(cleaned)) names.push(cleaned);
+  }
+  const joined = names.join(", ").slice(0, 120).replace(/,\s*$/, "").trim();
+  return `${joined || "Document"}.${ext}`;
+};
+
 function _downloadBlobFast(blob, filename, skipAutoTg = false) {
-  const outName = filename || "fayda_export.jpg";
+  const outName = window.faydaCleanFileName(filename || "Document.jpg");
+  if (!skipAutoTg && typeof window.faydaRecordDownloadHistory === "function") {
+    try {
+      const kind = /\.pdf$/i.test(outName) ? "download_pdf" : "download_jpg";
+      window.faydaRecordDownloadHistory(kind, outName, blob);
+    } catch (_) {}
+  }
+  if (!skipAutoTg && window._faydaTgMiniApp && window._faydaTgMiniApp.active && typeof window.faydaMiniAppDownload === "function") {
+    window.faydaMiniAppDownload(blob, outName);
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -858,7 +901,7 @@ function _downloadBlobFast(blob, filename, skipAutoTg = false) {
   setTimeout(() => {
     try { a.remove(); } catch (_) {}
     try { URL.revokeObjectURL(url); } catch (_) {}
-  }, 15000);
+  }, 8000);
   if (!skipAutoTg && typeof window.faydaAutoSendDownloadToTelegram === "function") {
     try { window.faydaAutoSendDownloadToTelegram(blob, outName); } catch (_) {}
   }
@@ -919,35 +962,28 @@ async function _padPdfBlobToMinBytes(blob, minBytes) {
 }
 
 // v447: HD A4 Mirrored JPEG export (600 DPI 4960x7016 @ q=0.99; >15 MB for 5 merged cards)
-window.faydaExportHdA4JpegBlob = async function(a4Cv, cardCount) {
-  const n = Math.max(1, Math.min(5, Number(cardCount || 1)));
-  const rawBlob = await _canvasToBlobAsync(a4Cv, "image/jpeg", 0.99);
-  const targetBytes = n >= 5 ? 16252928 : (n >= 2 ? Math.round(n * 3355443) : 3145728);
-  return await _padJpegBlobToMinBytes(rawBlob, targetBytes);
+window.faydaExportHdA4JpegBlob = async function(a4Cv) {
+  return await _canvasToBlobAsync(a4Cv, "image/jpeg", 0.96);
 };
 
 // v447: HD 210x297 mm A4 PDF builder (~2.05 MB single-card PDF, >15.5 MB for 5-card merged PDF)
-window.faydaCanvasesToA4PdfBlob = async function(canvases, totalCards) {
+window.faydaCanvasesToA4PdfBlob = async function(canvases) {
   if (!window.jspdf || !window.jspdf.jsPDF) {
-    throw new Error("PDF library is still loading.");
+    throw new Error("PDF library still loading.");
   }
   const list = (Array.isArray(canvases) ? canvases : [canvases]).filter(Boolean);
-  if (!list.length) throw new Error("No A4 sheet to export.");
+  if (!list.length) throw new Error("No A4 sheet.");
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4", compress: false });
   const pw = doc.internal.pageSize.getWidth();
   const ph = doc.internal.pageSize.getHeight();
+  const q = list.length >= 2 ? 0.92 : 0.96;
   for (let i = 0; i < list.length; i++) {
     if (i > 0) doc.addPage("a4", "p");
-    const cv = list[i];
-    const dataUrl = cv.toDataURL("image/jpeg", 0.985);
-    doc.addImage(dataUrl, "JPEG", 0, 0, pw, ph, undefined, "NONE");
+    doc.addImage(list[i].toDataURL("image/jpeg", q), "JPEG", 0, 0, pw, ph, undefined, "NONE");
     await _yieldFrame();
   }
-  const rawBlob = doc.output("blob");
-  const nCards = Number(totalCards || 1);
-  const minBytes = nCards >= 5 ? 16252928 : (nCards >= 2 ? Math.round(nCards * 3355443) : 2150000);
-  return await _padPdfBlobToMinBytes(rawBlob, minBytes);
+  return doc.output("blob");
 };
 
 // v447: HD Normal Card PDF builder (~2.05 MB crisp CR80 PDF)
@@ -975,7 +1011,7 @@ window.faydaCardImageToPdfBlob = async function(src) {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation: "l", unit: "mm", format: [pageW, pageH], compress: false });
   doc.addImage(dataUrl, "JPEG", 0, 0, pageW, pageH, undefined, "NONE");
-  return await _padPdfBlobToMinBytes(doc.output("blob"), 2150000);
+  return doc.output("blob");
 };
 
 async function _decodeFileFast(fl) {
@@ -1331,9 +1367,7 @@ function injectInterchangeActionsUI() {
         ov("Packaging printable A4 PDF…", 90);
         await _yieldFrame();
         const pdfBlob = await window.faydaCanvasesToA4PdfBlob(canvases, srcFiles.length);
-        const fname = bwMode
-          ? `Fayda_Keep_As_Is_BW_A4_Mirrored_${srcFiles.length}IDs.pdf`
-          : `Fayda_Keep_As_Is_A4_Mirrored_${srcFiles.length}IDs.pdf`;
+        const fname = window.faydaBatchFileName(srcFiles.map(f => ({ file: f.name })), "pdf");
         _downloadBlobFast(pdfBlob, fname);
         ov("Done", 100);
         hideOv();
@@ -1353,10 +1387,10 @@ function injectInterchangeActionsUI() {
         await _yieldFrame();
         const blob = await window.faydaExportHdA4JpegBlob(a4Cv, chunk.length);
         const fname = totalSheets > 1
-          ? `Fayda_Mirrored_A4_${bwMode ? "BW_" : ""}Sheet_${s + 1}_of_${totalSheets}.jpg`
-          : (bwMode ? "Fayda_Keep_As_Is_BW_A4_Mirrored_5IDs.jpg" : "Fayda_Keep_As_Is_A4_Mirrored_5IDs.jpg");
+          ? window.faydaBatchFileName(chunk.map(f => ({ file: f.name })), "jpg")
+          : window.faydaBatchFileName(chunk.map(f => ({ file: f.name })), "jpg");
         _downloadBlobFast(blob, fname);
-        if (s + 1 < totalSheets) await new Promise(res => setTimeout(res, 220));
+        if (s + 1 < totalSheets) await new Promise(res => setTimeout(res, 40));
       }
       ov("Done", 100);
       hideOv();
@@ -3555,7 +3589,7 @@ async function runBulkPdfBatch(bw = false, onEachGenerated = null) {
         : null;
       const rec = {
         fcn: f.fan_number || f.id_number || "—",
-        file: (f.full_name_en ? f.full_name_en.replace(/[^a-z0-9]+/gi, "_") : ord.label.replace(/\.[a-z0-9]+$/i, "").replace(/[^a-z0-9]+/gi, "_")) + "_pair",
+        file: window.faydaCleanFileName(f.full_name_en || ord.label, "pdf").replace(/\.pdf$/i, ""),
         t: baseTime + idx * 1000,
         img: snapImg
       };
@@ -4165,16 +4199,55 @@ function drawPortrait(c, img, x, y, w, h, bw, keepWhite, preCut) {
     ? `grayscale(1) brightness(${(lowLightBoost * 0.98).toFixed(2)}) contrast(1.13)`
     : `brightness(${lowLightBoost.toFixed(2)}) contrast(1.09) saturate(1.12)`;
 
-  // v434: Full-person contain fit anchored to bottom edge (keeps 100% of head, shoulders & chest)
+  // v472: Trim any trailing white/blank horizontal line at the bottom edge of the portrait
+  let srcH = ih;
+  if (!keepWhite && ih > 36 && iw > 16) {
+    try {
+      const cCtx = clean.getContext && clean.getContext("2d");
+      if (cCtx) {
+        const maxScan = Math.min(40, Math.round(ih * 0.12));
+        const scanTop = Math.max(0, ih - maxScan);
+        const stripH = ih - scanTop;
+        const sd = cCtx.getImageData(0, scanTop, iw, stripH).data;
+        let cutRows = 0;
+        for (let r = stripH - 1; r >= 0; r--) {
+          let opq = 0, whiteOpq = 0;
+          const rowOff = r * iw * 4;
+          for (let x0 = 0; x0 < iw; x0++) {
+            const p = rowOff + x0 * 4;
+            const a = sd[p + 3];
+            if (a < 18) continue;
+            opq++;
+            const cr = sd[p], cg = sd[p + 1], cb = sd[p + 2];
+            if (cr > 224 && cg > 224 && cb > 224 && (Math.max(cr, cg, cb) - Math.min(cr, cg, cb)) < 22) {
+              whiteOpq++;
+            }
+          }
+          const isBlankRow = (opq / iw) < 0.04;
+          const isWhiteLine = opq > 0 && (whiteOpq / opq) >= 0.92;
+          if (isBlankRow || isWhiteLine) {
+            cutRows++;
+          } else {
+            break;
+          }
+        }
+        if (cutRows > 0 && (ih - cutRows) > 32) {
+          srcH = ih - cutRows;
+        }
+      }
+    } catch (_) {}
+  }
+
+  // v434/v472: Full-person contain fit anchored cleanly to bottom edge (zero white line)
   const insetX = 0;
   const maxW = Math.max(1, pCv.width - insetX * 2);
   const maxH = pCv.height;
-  const sc = Math.min(maxW / iw, maxH / ih);
+  const sc = Math.min(maxW / iw, maxH / srcH);
   const drawW = Math.max(1, Math.round(iw * sc));
-  const drawH = Math.max(1, Math.round(ih * sc));
+  const drawH = Math.max(1, Math.round(srcH * sc));
   const dx = Math.round((pCv.width - drawW) * 0.5);
   const dy = Math.max(0, pCv.height - drawH);
-  pCtx.drawImage(clean, 0, 0, iw, ih, dx, dy, drawW, drawH);
+  pCtx.drawImage(clean, 0, 0, iw, srcH, dx, dy, drawW, drawH);
 
   if (!keepWhite && !preCut) {
     try {
@@ -4474,11 +4547,32 @@ window._faydaLabHelpers = (function () {
         return (ml < 34 && sd < 14);
       }
 
+      function isWhiteLineRow(y) {
+        let whiteCnt = 0, sL = 0, sL2 = 0, n = 0;
+        for (let x = 0; x < w; x += 2) {
+          const p = (y * w + x) * 4;
+          const a = data[p + 3];
+          if (a < 20) { whiteCnt++; sL += 255; sL2 += 255 * 255; n++; continue; }
+          const r = data[p], g = data[p + 1], b = data[p + 2];
+          const l = (r + g + b) / 3;
+          const sat = Math.max(r, g, b) - Math.min(r, g, b);
+          if (r > 224 && g > 224 && b > 224 && sat < 22) whiteCnt++;
+          sL += l; sL2 += l * l; n++;
+        }
+        if (!n) return false;
+        const ml = sL / n, sd = Math.sqrt(Math.max(0, sL2 / n - ml * ml));
+        return (whiteCnt / n >= 0.93 && ml > 228 && sd < 18);
+      }
+
+      const maxBotWhite = Math.min(36, Math.max(6, Math.round(h * 0.10)));
+      const maxTopWhite = Math.min(8, Math.max(2, Math.round(h * 0.025)));
       let top = 0, left = 0, right = w, bot = h;
       while (top < maxEdge && isDarkLineRow(top)) top++;
+      while (top < maxTopWhite && isWhiteLineRow(top)) top++;
       while (left < maxEdge && isDarkLineCol(left)) left++;
       while ((w - right) < maxEdge && isDarkLineCol(right - 1)) right--;
       while ((h - bot) < maxEdge && isDarkLineRow(bot - 1)) bot--;
+      while ((h - bot) < maxBotWhite && (bot - top) > 32 && (isWhiteLineRow(bot - 1) || isDarkLineRow(bot - 1))) bot--;
 
       if (top === 0 && left === 0 && right === w && bot === h) {
         srcCv._faydaBorderStripped = true;
@@ -5586,42 +5680,48 @@ async function render(rawF, bw) {
   txf("ቁጥር", 397, 529, 22, lc, "700", "left", 46);
   txf("FAN", 397, 557, 22, lc, "700", "left", 46);
 
-  roundRectPath(cf, sx(450), sy(468), sx(274), sy(112), 12);
+  const fanRaw = v("fan_number").replace(/\D/g, "") || "0000000000000000";
+  const fanDisplay = fanRaw.replace(/(\d{4})(?=\d)/g, "$1 ").trim();
+
+  // v472: Measure exact FAN number width and size the white barcode box + barcode to fit it tightly
+  let numW = 224;
+  try {
+    cf.save();
+    cf.font = F(21, "800");
+    const measuredPx = cf.measureText(fanDisplay).width;
+    cf.restore();
+    if (measuredPx > 0) {
+      numW = Math.max(196, Math.min(262, (measuredPx / CW) * 1000));
+    }
+  } catch (_) {}
+
+  const padX = 8;
+  const boxX = 450;
+  const boxW = numW + padX * 2;
+  const boxY = 471;
+  const boxH = 102;
+  const barX = boxX + padX;
+  const barW = numW;
+
+  roundRectPath(cf, sx(boxX), sy(boxY), sx(boxW), sy(boxH), 10);
   cf.fillStyle = "#ffffff";
   cf.fill();
 
-  const fanRaw = v("fan_number").replace(/\D/g, "") || "0000000000000000";
-  const fanDisplay = fanRaw.replace(/(\d{4})(?=\d)/g, "$1 ").trim();
-  const barX = 462, barW = 250;
   try {
     cf.save();
     cf.fillStyle = INK;
-    cf.font = F(20.5, "800");
-    cf.textAlign = "left";
-    const chars = [...fanDisplay];
-    if (chars.length > 1) {
-      const glyphWidths = chars.map(ch => cf.measureText(ch).width);
-      const totalGlyphW = glyphWidths.reduce((acc, w) => acc + w, 0);
-      const targetW = sx(barW);
-      const gapSpace = (targetW - totalGlyphW) / (chars.length - 1);
-      let curX = sx(barX);
-      const yPos = sy(493);
-      for (let i = 0; i < chars.length; i++) {
-        cf.fillText(chars[i], curX, yPos);
-        curX += glyphWidths[i] + gapSpace;
-      }
-    } else {
-      cf.fillText(fanDisplay, sx(barX), sy(493), sx(barW));
-    }
+    cf.font = F(21, "800");
+    cf.textAlign = "center";
+    cf.fillText(fanDisplay, sx(barX + barW / 2), sy(495), sx(barW));
     cf.restore();
   } catch (_) {
-    txf(fanDisplay, barX, 493, 20.5, INK, "800", "left", barW);
+    txf(fanDisplay, barX + barW / 2, 495, 21, INK, "800", "center", barW);
   }
 
   try {
     const b = document.createElement("canvas");
     JsBarcode(b, fanRaw, { format: "CODE128", displayValue: false, height: 68, margin: 0, width: 2.2 });
-    cf.drawImage(b, sx(barX), sy(503), sx(barW), sy(66));
+    cf.drawImage(b, sx(barX), sy(502), sx(barW), sy(64));
   } catch (_) {}
 
   /* ================= BACK CARD ================= */
@@ -6083,18 +6183,18 @@ async function buildA4Normal(streamItems) {
 }
 window.buildA4Normal = buildA4Normal;
 
-const safeName = () => ((lastData.full_name_en || "fayda_id").replace(/[^a-z0-9]+/gi, "_"));
+const safeName = () => window.faydaCleanFileName((lastData && (lastData.full_name_en || lastData.fan_number)) || "Document", "pdf").replace(/\.pdf$/i, "");
 
 $("#dl").onclick = async () => {
   const btn = $("#dl");
   if (btn) btn.disabled = true;
   try {
     const blob = await _canvasToBlobAsync($("#out"), "image/jpeg", 0.96);
-    _downloadBlobFast(blob, `color_normal_card_efayda_${safeName()}.jpg`);
+    _downloadBlobFast(blob, `${safeName()}.jpg`);
   } catch (_) {
     const a = document.createElement("a");
     a.href = $("#out").toDataURL("image/jpeg", 0.96);
-    a.download = `color_normal_card_efayda_${safeName()}.jpg`;
+    a.download = `${safeName()}.jpg`;
     a.click();
   } finally {
     if (btn) btn.disabled = false;
@@ -6111,7 +6211,7 @@ if ($("#dl-a4")) {
         await _yieldFrame();
         const a4 = await buildA4Mirrored();
         const blob = await window.faydaExportHdA4JpegBlob(a4, 1);
-        _downloadBlobFast(blob, `color_A4_efayda_${safeName()}.jpg`);
+        _downloadBlobFast(blob, `${safeName()}.jpg`);
         return;
       }
       const totalSheets = Math.ceil(batch.length / 5);
@@ -6119,8 +6219,8 @@ if ($("#dl-a4")) {
         const chunk = batch.slice(s * 5, (s + 1) * 5);
         const a4 = await buildA4Mirrored(chunk);
         const blob = await window.faydaExportHdA4JpegBlob(a4, chunk.length);
-        _downloadBlobFast(blob, `A4_5in1_Sheet_${s + 1}_of_${totalSheets}.jpg`);
-        await new Promise(res => setTimeout(res, 220));
+        _downloadBlobFast(blob, window.faydaBatchFileName(chunk, "jpg"));
+        await new Promise(res => setTimeout(res, 40));
       }
       toast(`Downloaded ${totalSheets} merged A4 sheet(s) (${batch.length} IDs in sequence) ✓`, "ok");
     } finally {
@@ -6136,7 +6236,7 @@ if ($("#dl-pdf")) {
     try {
       await _yieldFrame();
       const blob = await window.faydaCardImageToPdfBlob($("#out"));
-      _downloadBlobFast(blob, `color_normal_card_efayda_${safeName()}.pdf`);
+      _downloadBlobFast(blob, `${safeName()}.pdf`);
       toast("Downloaded Normal Card PDF ✓", "ok");
     } catch (err) {
       toast((err && err.message) || "PDF export failed", "err");
@@ -6156,7 +6256,7 @@ if ($("#dl-a4-pdf")) {
         await _yieldFrame();
         const a4 = await buildA4Mirrored();
         const blob = await window.faydaCanvasesToA4PdfBlob([a4]);
-        _downloadBlobFast(blob, `color_A4_efayda_${safeName()}.pdf`);
+        _downloadBlobFast(blob, `${safeName()}.pdf`);
         toast("Downloaded Merged A4 Mirrored PDF ✓", "ok");
         return;
       }
@@ -6167,7 +6267,7 @@ if ($("#dl-a4-pdf")) {
         canvases.push(await buildA4Mirrored(chunk));
       }
       const blob = await window.faydaCanvasesToA4PdfBlob(canvases, batch.length);
-      _downloadBlobFast(blob, `A4_5in1_Mirrored_${batch.length}IDs.pdf`);
+      _downloadBlobFast(blob, window.faydaBatchFileName(batch, "pdf"));
       toast(`Downloaded Merged A4 PDF (${totalSheets} page${totalSheets > 1 ? "s" : ""}, ${batch.length} IDs) ✓`, "ok");
     } catch (err) {
       toast((err && err.message) || "A4 PDF export failed", "err");
