@@ -800,14 +800,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "466",
+    version: "467",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v466", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v467", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -5903,6 +5903,91 @@ async function buildA4Mirrored(streamItems) {
   return c;
 }
 window.buildA4Mirrored = buildA4Mirrored;
+
+async function buildA4Normal(streamItems) {
+  const A4W = 4960, A4H = 7016;
+  const c = document.createElement("canvas");
+  c.width = A4W; c.height = A4H;
+  const x = c.getContext("2d");
+  applyHighQualitySmoothing(x);
+  x.fillStyle = "#ffffff";
+  x.fillRect(0, 0, A4W, A4H);
+
+  const padX = 240, padTop = 0, padBottom = 220, colGap = 220;
+  const maxCardW = Math.floor((A4W - padX * 2 - colGap) / 2);
+  const availH = A4H - padTop - padBottom;
+  const slotStep = Math.floor(availH / 5);
+  const drawH = Math.min(Math.round(maxCardW * (CH / CW)), slotStep - 36);
+  const drawW = Math.round(drawH * (CW / CH));
+  const totalRowW = drawW * 2 + colGap;
+  const startX = Math.floor((A4W - totalRowW) / 2);
+  const leftCardX = startX;
+  const rightCardX = startX + drawW + colGap;
+
+  const drawPvcRowRulerMarks = (ry) => {
+    x.save();
+    x.strokeStyle = "#cbd5e1";
+    x.lineWidth = 2;
+    const tick = 14;
+    [leftCardX, rightCardX].forEach(bx => {
+      x.beginPath();
+      x.moveTo(bx - 6, ry + tick); x.lineTo(bx - 6, ry - 4); x.lineTo(bx + tick, ry - 4);
+      x.moveTo(bx + drawW - tick, ry - 4); x.lineTo(bx + drawW + 6, ry - 4); x.lineTo(bx + drawW + 6, ry + tick);
+      x.moveTo(bx - 6, ry + drawH - tick); x.lineTo(bx - 6, ry + drawH + 4); x.lineTo(bx + tick, ry + drawH + 4);
+      x.moveTo(bx + drawW - tick, ry + drawH + 4); x.lineTo(bx + drawW + 6, ry + drawH + 4); x.lineTo(bx + drawW + 6, ry + drawH - tick);
+      x.stroke();
+    });
+    x.restore();
+  };
+
+  const batch = Array.isArray(streamItems) && streamItems.length > 0
+    ? streamItems.slice(0, 5)
+    : null;
+
+  if (!batch) {
+    if (_frontCanvas && _backCanvas) {
+      const ry = 0;
+      drawPvcRowRulerMarks(ry);
+      x.drawImage(_frontCanvas, leftCardX, ry, drawW, drawH);
+      x.drawImage(_backCanvas, rightCardX, ry, drawW, drawH);
+    }
+    return c;
+  }
+
+  const loadedImgs = await Promise.all(batch.map(item => {
+    if (!item) return Promise.resolve(null);
+    if (item.canvas) return Promise.resolve(item.canvas);
+    if (item.bitmap) return Promise.resolve(item.bitmap);
+    if (item.img) return loadDataImg(item.img);
+    return Promise.resolve(null);
+  }));
+
+  const rows = Math.min(5, batch.length);
+  for (let r = 0; r < rows; r++) {
+    const ry = padTop + r * slotStep + Math.max(0, Math.floor((slotStep - drawH) / 2));
+    drawPvcRowRulerMarks(ry);
+    const im = loadedImgs[r];
+    const iw = im ? (im.naturalWidth || im.width || 0) : 0;
+    const ih = im ? (im.naturalHeight || im.height || 0) : 0;
+    if (im && iw > 0 && ih > 0) {
+      const isPair = iw > ih * 1.45;
+      if (isPair) {
+        const ratio = CW / (CW * 2 + GAP);
+        const srcCardW = Math.round(iw * ratio);
+        x.drawImage(im, 0, 0, srcCardW, ih, leftCardX, ry, drawW, drawH);
+        x.drawImage(im, iw - srcCardW, 0, srcCardW, ih, rightCardX, ry, drawW, drawH);
+      } else {
+        x.drawImage(im, leftCardX, ry, drawW, drawH);
+      }
+    } else if (r === 0 && _frontCanvas && _backCanvas) {
+      x.drawImage(_frontCanvas, leftCardX, ry, drawW, drawH);
+      x.drawImage(_backCanvas, rightCardX, ry, drawW, drawH);
+    }
+    await _yieldFrame();
+  }
+  return c;
+}
+window.buildA4Normal = buildA4Normal;
 
 const safeName = () => ((lastData.full_name_en || "fayda_id").replace(/[^a-z0-9]+/gi, "_"));
 
