@@ -1389,9 +1389,13 @@ let U = Lg("user"),
   addEventListener("hashchange", route);
 
   const _savedLang = Lg("lang") || "en";
-  Q("#lang").value = ["en", "am", "om", "ti", "so", "aa"].includes(_savedLang) ? _savedLang : "en";
+  const _initLang = ["en", "am", "om", "ti", "so", "aa"].includes(_savedLang) ? _savedLang : "en";
+  if (Q("#lang")) Q("#lang").value = _initLang;
+  if (Q("#login-lang")) Q("#login-lang").value = _initLang;
   const navLang = () => {
-    const l = Q("#lang").value || "en";
+    const l = (Q("#lang") && Q("#lang").value) || (Q("#login-lang") && Q("#login-lang").value) || "en";
+    if (Q("#lang") && Q("#lang").value !== l) Q("#lang").value = l;
+    if (Q("#login-lang") && Q("#login-lang").value !== l) Q("#login-lang").value = l;
     document.querySelectorAll("#hdr nav a, #bnav nav a").forEach(a => {
       const sp = a.querySelector("span");
       if (sp) sp.textContent = a.dataset[l] || a.dataset.en;
@@ -1400,17 +1404,22 @@ let U = Lg("user"),
       window.faydaApplyLanguage(l);
     }
   };
-  Q("#lang").onchange = e => {
-    const nextL = e.target.value || "en";
+  const _handleLangChange = e => {
+    const nextL = (e && e.target && e.target.value) || "en";
+    if (Q("#lang")) Q("#lang").value = nextL;
+    if (Q("#login-lang")) Q("#login-lang").value = nextL;
     Sv("lang", nextL);
     navLang();
     try { refresh(); } catch (_) {}
     try { applyShellSlotExtras(); } catch (_) {}
     try { _syncAllOtpViews(); } catch (_) {}
+    try { syncAuthModeUI(); } catch (_) {}
     if (typeof window.faydaApplyLanguage === "function") {
       requestAnimationFrame(() => window.faydaApplyLanguage(nextL));
     }
   };
+  if (Q("#lang")) Q("#lang").onchange = _handleLangChange;
+  if (Q("#login-lang")) Q("#login-lang").onchange = _handleLangChange;
   navLang();
 
   Q("#bell").onclick = () => notify("No new notifications");
@@ -1431,18 +1440,11 @@ let U = Lg("user"),
     if (Q("#tf")) Q("#tf").classList.toggle("hide", !isTg);
     if (Q("#fg-wrap")) Q("#fg-wrap").classList.toggle("hide", isTg);
 
-    if (Q("#su-name-row")) Q("#su-name-row").classList.toggle("hide", !isSu);
-    if (Q("#su-tg-wrap")) Q("#su-tg-wrap").classList.toggle("hide", !isSu);
     if (Q("#su-cpw-wrap")) Q("#su-cpw-wrap").classList.toggle("hide", !isSu);
-    if (Q("#fn")) Q("#fn").required = isSu && !isTg;
-    if (Q("#ln")) Q("#ln").required = isSu && !isTg;
     if (Q("#cpw")) Q("#cpw").required = isSu && !isTg;
     if (Q("#em")) Q("#em").required = !isTg;
     if (Q("#pw")) Q("#pw").required = !isTg;
 
-    if (Q("#tg-su-name-row")) Q("#tg-su-name-row").classList.toggle("hide", !isSu);
-    if (Q("#tg-fn")) Q("#tg-fn").required = isSu && isTg;
-    if (Q("#tg-ln")) Q("#tg-ln").required = isSu && isTg;
     if (Q("#tg-auth-user")) Q("#tg-auth-user").required = isTg;
     if (Q("#tg-verify-btn")) Q("#tg-verify-btn").textContent = isSu ? "Verify & Create Account" : "Verify & Sign In";
 
@@ -1613,8 +1615,6 @@ let U = Lg("user"),
 
   Q("#lf").onsubmit = async e => {
     e.preventDefault();
-    const fn = Q("#fn") ? Q("#fn").value.trim() : "";
-    const ln = Q("#ln") ? Q("#ln").value.trim() : "";
     const em = Q("#em").value.trim();
     const pw = Q("#pw").value;
     const cpw = Q("#cpw") ? Q("#cpw").value : pw;
@@ -1623,12 +1623,11 @@ let U = Lg("user"),
       return notify("Enter a valid email and password", "err");
     }
 
-    const fullName = `${fn} ${ln}`.trim();
+    const fullName = "";
     const uk = em.toLowerCase();
     const db = Lg("users_db") || {};
 
     if (signup) {
-      if (!fn || !ln) return notify("Enter your first name and last name", "err");
       if (pw !== cpw) return notify("Passwords do not match", "err");
       if (db[uk] && db[uk].passwordHash) {
         return notify("An account with this email already exists. Please sign in.", "err");
@@ -1692,19 +1691,12 @@ let U = Lg("user"),
       return notify("This account has been suspended by an administrator", "err");
     }
 
-    const tgRaw = Q("#su-tg") ? Q("#su-tg").value.trim() : "";
-    const tgIsPh = _isTgPhoneLike(tgRaw);
-    const tgPhoneClean = tgIsPh ? (_normTgPhoneClient(tgRaw) ? "+" + _normTgPhoneClient(tgRaw) : tgRaw) : "";
-    const tgUserClean = (!tgIsPh && tgRaw) ? ("@" + tgRaw.replace(/^@+/, "").trim()) : "";
-
     let res;
     try {
       res = await window.FaydaBridge.call(signup ? "signup" : "login", {
         email: em,
         password: pw,
-        fullName,
-        telegramUsername: signup ? tgUserClean : undefined,
-        telegramPhone: signup ? tgPhoneClean : undefined
+        fullName
       });
     } catch (err) {
       return notify(err.message || "Cannot reach the server", "err");
@@ -1716,11 +1708,11 @@ let U = Lg("user"),
     Sv("bal", B);
     U = {
       email: res.email || em,
-      name: res.name || fullName || "",
+      name: res.name || "",
       token: res.token,
       role: "user",
-      telegramUsername: res.telegramUsername || (signup ? tgUserClean : ""),
-      telegramPhone: res.telegramPhone || (signup ? tgPhoneClean : ""),
+      telegramUsername: res.telegramUsername || "",
+      telegramPhone: res.telegramPhone || "",
       telegramChatId: res.telegramChatId || "",
       authProvider: res.authProvider || "email"
     };
@@ -1742,6 +1734,8 @@ let U = Lg("user"),
     syncFromCloud();
   };
 
+  const _DEFAULT_TG_BOT_U = "NationalidFaydaconverter_bot";
+
   function _readTgBotCacheSafe() {
     try {
       const c = JSON.parse(localStorage.getItem("fayda_tg_bot_info") || "null");
@@ -1751,32 +1745,56 @@ let U = Lg("user"),
     }
   }
 
+  function _resolveBotUrl(resOrCache, startParam) {
+    const c = _readTgBotCacheSafe();
+    const botU = String((resOrCache && resOrCache.botUsername) || c.botUsername || _DEFAULT_TG_BOT_U).replace(/^@+/, "");
+    const direct = resOrCache && resOrCache.botUrl ? String(resOrCache.botUrl).trim() : "";
+    if (startParam) return botU ? `https://t.me/${botU}?start=${encodeURIComponent(startParam)}` : direct;
+    if (direct && !/[?&]start=connect/i.test(direct)) return direct;
+    return botU ? `https://t.me/${botU}` : (direct || `https://t.me/${_DEFAULT_TG_BOT_U}`);
+  }
+
+  function _openTgBotRedirect(url) {
+    if (!url) return false;
+    try {
+      const tgWeb = window.Telegram && window.Telegram.WebApp;
+      if (tgWeb && typeof tgWeb.openTelegramLink === "function" && /^https:\/\/t\.me\//i.test(url)) {
+        tgWeb.openTelegramLink(url);
+        return true;
+      }
+    } catch (_) {}
+    try {
+      const win = window.open(url, "_blank", "noopener,noreferrer");
+      if (win) return true;
+    } catch (_) {}
+    try {
+      const a = document.createElement("a");
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { try { a.remove(); } catch (_) {} }, 1000);
+      return true;
+    } catch (_) {}
+    return false;
+  }
+
   function _syncTgAuthHints(override) {
     const c = { ..._readTgBotCacheSafe(), ...(override || {}) };
-    const botU = String(c.botUsername || "").replace(/^@+/, "");
-    const botUrl = c.botUrl || (botU ? `https://t.me/${botU}?start=signup` : "");
+    const botU = String(c.botUsername || _DEFAULT_TG_BOT_U).replace(/^@+/, "");
+    const botUrl = _resolveBotUrl({ ...c, botUsername: botU }, signup ? "signup" : "auth");
     const grpUrl = c.groupUrl || "https://t.me/digital2060";
 
     const botBtn = Q("#tg-hint-bot-btn");
     if (botBtn) {
-      if (botUrl) {
-        botBtn.href = botUrl;
-        botBtn.textContent = botU ? `▶ Open @${botU}` : "▶ Open Bot";
-        botBtn.classList.remove("hide");
-      } else {
-        botBtn.classList.add("hide");
-      }
+      botBtn.href = botUrl;
+      botBtn.textContent = `▶ Open @${botU}`;
+      botBtn.classList.remove("hide");
     }
     const grpBtn = Q("#tg-hint-grp-btn");
     if (grpBtn) grpBtn.href = grpUrl;
-
-    const emHint = Q("#tg-email-hint");
-    if (emHint) {
-      emHint.innerHTML =
-        `Sent to Telegram (not SMS). ` +
-        (botUrl ? `<a href="${_escTgHtml(botUrl)}" target="_blank" rel="noopener noreferrer" style="color:#48e5a7;font-weight:700;text-decoration:none">Open Bot</a> · ` : "") +
-        `<a href="${_escTgHtml(grpUrl)}" target="_blank" rel="noopener noreferrer" style="color:#93c5fd;font-weight:700;text-decoration:none">Help / Group</a>`;
-    }
   }
   window._syncTgAuthHints = _syncTgAuthHints;
 
@@ -1784,7 +1802,7 @@ let U = Lg("user"),
     const box = Q("#tg-auth-start-box");
     if (!box) return;
     const c = _readTgBotCacheSafe();
-    const botU = ((res && res.botUsername) || c.botUsername || "").replace(/^@+/, "");
+    const botU = ((res && res.botUsername) || c.botUsername || _DEFAULT_TG_BOT_U).replace(/^@+/, "");
     const botUrl = (res && res.botUrl) || (botU ? `https://t.me/${botU}?start=auth` : "");
     const grpUrl = (res && res.groupUrl) || c.groupUrl || "https://t.me/digital2060";
     const msg = (res && res.error) || (botU ? `Open @${botU} on Telegram and tap Start once (plus Share My Phone Number if using phone), then request your code again.` : "Open our Telegram bot and tap Start once.");
@@ -1839,10 +1857,7 @@ let U = Lg("user"),
 
   async function _requestTgAuthOtp(btnEl) {
     const target = Q("#tg-auth-user") ? Q("#tg-auth-user").value.trim() : "";
-    const fn = Q("#tg-fn") ? Q("#tg-fn").value.trim() : "";
-    const ln = Q("#tg-ln") ? Q("#tg-ln").value.trim() : "";
     if (!target) return notify("Enter your Telegram phone number or @username", "err");
-    if (signup && (!fn || !ln)) return notify("Enter your first name and last name", "err");
     if (Q("#tg-auth-start-box")) Q("#tg-auth-start-box").classList.add("hide");
     if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Sending to Telegram…"; }
     try {
@@ -1850,34 +1865,40 @@ let U = Lg("user"),
         target,
         username: target,
         mode: signup ? "signup" : "login",
-        fullName: `${fn} ${ln}`.trim()
+        fullName: ""
       });
       if (r && r.needsStart) {
-        _renderTgAuthStartHint(r);
+        const c = _readTgBotCacheSafe();
+        const botU = String(r.botUsername || c.botUsername || _DEFAULT_TG_BOT_U).replace(/^@+/, "");
+        const redirUrl = _resolveBotUrl({ ...r, botUsername: botU }, signup ? "signup" : "auth");
+        _renderTgAuthStartHint({ ...r, botUsername: botU, botUrl: redirUrl });
+        notify(`Opening @${botU} — tap Start to receive your OTP`, "ok");
+        _openTgBotRedirect(redirUrl);
         return;
       }
       if (r && r.ok) {
         const c = _readTgBotCacheSafe();
-        const botU = String(r.botUsername || c.botUsername || "").replace(/^@+/, "");
-        const botUrl = r.botUrl || c.botUrl || (botU ? `https://t.me/${botU}` : "");
+        const botU = String(r.botUsername || c.botUsername || _DEFAULT_TG_BOT_U).replace(/^@+/, "");
+        const botChatUrl = `https://t.me/${botU}`;
         const grpUrl = r.groupUrl || c.groupUrl || "https://t.me/digital2060";
-        if (botU) _syncTgAuthHints({ botUsername: botU, botUrl, groupUrl: grpUrl });
+        _syncTgAuthHints({ botUsername: botU, botUrl: r.botUrl || `https://t.me/${botU}?start=signup`, groupUrl: grpUrl });
         const sentHint = Q("#tg-sent-hint");
         if (sentHint) {
           sentHint.innerHTML =
-            `<div><b>✓ Code sent to Telegram</b> (${_escTgHtml(r.sentTo || target)}) — open ${botU ? `<b>@${_escTgHtml(botU)}</b>` : "our bot"} to read your 6-digit code.</div>` +
+            `<div><b>✓ Code sent to Telegram</b> (${_escTgHtml(r.sentTo || target)}) — open <b>@${_escTgHtml(botU)}</b> to read &amp; copy your 6-digit code.</div>` +
             `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:7px">` +
-              (botUrl ? `<a href="${_escTgHtml(botUrl)}" target="_blank" rel="noopener noreferrer" class="tg-btn" style="flex:1;min-width:120px;text-align:center;text-decoration:none;padding:8px 10px;font-size:12.5px">▶ Open Bot Chat</a>` : "") +
-              `<a href="${_escTgHtml(grpUrl)}" target="_blank" rel="noopener noreferrer" style="flex:1;min-width:120px;text-align:center;text-decoration:none;padding:8px 10px;font-size:12.5px;font-weight:700;border-radius:8px;background:#162731;color:#f8fafc;border:1px solid rgba(148,163,184,.4)">👥 Help / Group</a>` +
+              `<a href="${_escTgHtml(botChatUrl)}" target="_blank" rel="noopener noreferrer" class="tg-btn" style="flex:1 1 140px;text-align:center;text-decoration:none;padding:8px 10px;font-size:12.5px">▶ Open Bot Chat</a>` +
+              `<a href="${_escTgHtml(grpUrl)}" target="_blank" rel="noopener noreferrer" style="flex:1 1 120px;text-align:center;text-decoration:none;padding:8px 10px;font-size:12.5px;font-weight:700;border-radius:8px;background:#162731;color:#f8fafc;border:1px solid rgba(148,163,184,.4)">👥 Help / Group</a>` +
             `</div>`;
           sentHint.classList.remove("hide");
         }
-        notify(`6-digit code sent to Telegram (${r.sentTo || target}) ✓`, "ok");
         if (Q("#tg-otp-step")) {
           Q("#tg-otp-step").classList.remove("hide");
           Q("#tg-otp-step").style.display = "grid";
         }
         if (Q("#tg-otp-code")) setTimeout(() => Q("#tg-otp-code").focus(), 40);
+        notify(`Code sent — opening @${botU} ✓`, "ok");
+        _openTgBotRedirect(botChatUrl);
       }
     } catch (err) {
       notify(err.message || "Could not send code on Telegram", "err");
@@ -1894,8 +1915,6 @@ let U = Lg("user"),
       e.preventDefault();
       const target = Q("#tg-auth-user").value.trim();
       const otp = Q("#tg-otp-code").value.replace(/\D/g, "");
-      const fn = Q("#tg-fn") ? Q("#tg-fn").value.trim() : "";
-      const ln = Q("#tg-ln") ? Q("#tg-ln").value.trim() : "";
       if (!target || otp.length !== 6) return notify("Enter your phone/@username and 6-digit Telegram code", "err");
       const btn = Q("#tg-verify-btn");
       if (btn) { btn.disabled = true; btn.textContent = "Verifying…"; }
@@ -1905,7 +1924,7 @@ let U = Lg("user"),
           username: target,
           otp,
           mode: signup ? "signup" : "login",
-          fullName: `${fn} ${ln}`.trim()
+          fullName: ""
         });
         _finishTgLogin(res, target);
       } catch (err) {
@@ -2611,7 +2630,7 @@ try {
     const showMissingAppBar = (detail) => {
       if (!bar) return;
       const esc = (s) => String(s || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-      const expectedUrl = new URL("./app.js?v=486", location.href).href;
+      const expectedUrl = new URL("./app.js?v=488", location.href).href;
       const msg = detail
         ? `app.js failed to load (${esc(detail)}). Upload app.js next to index.html (${esc(expectedUrl)}).`
         : `Note: app.js was not found in this folder (${esc(expectedUrl)}). Upload app.js alongside index.html to enable ID conversion.`;

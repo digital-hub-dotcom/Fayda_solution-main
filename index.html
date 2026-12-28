@@ -140,10 +140,13 @@
     }
     #hdr select{
       width:100%;margin:0;padding:10px 12px;border-radius:10px;
-      font-size:14px;font-weight:600;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);
-      color:#ffffff;cursor:pointer;
+      font-size:14px;font-weight:700;background:#e6f9f1;border:1.5px solid #48e5a7;
+      color:#0b323e;cursor:pointer;color-scheme:light;
+      box-shadow:0 2px 8px rgba(6,32,22,.16);
     }
-    #hdr select option{color:#0e2430;background:#ffffff}
+    #hdr select:hover{background:#d1fae5}
+    #hdr select:focus{outline:0;border-color:#34d399;box-shadow:0 0 0 3px rgba(72,229,167,.28)}
+    #hdr select option{color:#0b323e;background:#ffffff}
     .side-btn{
       width:100%;
       display:flex;align-items:center;gap:10px;
@@ -777,6 +780,19 @@
   #p-login .fayda-login-right input::placeholder{color:rgba(255,255,255,.45)}
   #p-login #su{color:#48e5a7 !important}
   #p-login .btn.fayda-mint{background:#48e5a7;color:#06281f}
+  .login-head-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 18px}
+  .login-head-row h2{margin:0 0 4px !important}
+  .login-head-row p.d{margin:0 !important}
+  #login-lang{
+    width:auto !important;min-width:112px;max-width:148px;flex:none;margin:2px 0 0 !important;
+    padding:7px 10px !important;border-radius:10px !important;font-size:12.5px !important;font-weight:700 !important;
+    background:#e6f9f1 !important;border:1.5px solid #48e5a7 !important;
+    color:#0b323e !important;cursor:pointer;color-scheme:light !important;
+    box-shadow:0 2px 8px rgba(6,32,22,.18);
+  }
+  #login-lang:hover{background:#d1fae5 !important}
+  #login-lang:focus{border-color:#34d399 !important;box-shadow:0 0 0 3px rgba(72,229,167,.28) !important}
+  #login-lang option{color:#0b323e !important;background:#ffffff !important}
 </style>
 </head>
 <body class="is-login">
@@ -875,8 +891,13 @@
             <div class="fayda-login-foot">Ethiopian Digital ID · Fast PDF &amp; Card Studio</div>
           </div>
           <div class="fayda-login-right">
-            <h2 id="lt-head">National ID Convertor</h2>
-            <p class="d" id="lt">Sign in to your account</p>
+            <div class="login-head-row">
+              <div style="min-width:0">
+                <h2 id="lt-head">National ID Convertor</h2>
+                <p class="d" id="lt">Sign in to your account</p>
+              </div>
+              <select id="login-lang" aria-label="Language" data-no-i18n="1"><option value="en">🌐 English</option><option value="am">አማርኛ</option><option value="om">Afaan Oromoo</option><option value="ti">ትግርኛ</option><option value="so">Soomaali</option><option value="aa">Qafar Af</option></select>
+            </div>
 
             <div class="auth-tabs" id="auth-method-tabs" role="tablist">
               <button type="button" class="auth-tab on" data-auth="telegram" role="tab" aria-selected="true">Telegram</button>
@@ -886,16 +907,12 @@
             <!-- Telegram Auth Form (Phone Number OR @username -> sends to Telegram, NOT SMS) -->
             <form id="tf" style="display:grid;grid-template-columns:1fr;gap:12px">
               <button type="button" id="tg-miniapp-btn" class="tg-btn hide" style="width:100%">✈ Continue with Telegram Mini App</button>
-              <div id="tg-su-name-row" class="hide" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-                <div><label>First Name</label><input id="tg-fn" type="text" placeholder="John"></div>
-                <div><label>Last Name</label><input id="tg-ln" type="text" placeholder="Doe"></div>
-              </div>
               <div>
                 <label>Telegram Phone or @username</label>
                 <input id="tg-auth-user" type="text" placeholder="0912345678 or @username" autocomplete="off">
                 <small id="tg-auth-hint" style="display:block;color:#94a3b8;font-size:12px;margin-top:4px">Code is sent to your Telegram bot chat (not SMS).</small>
               </div>
-              <div id="tg-new-hint" style="background:rgba(2,132,199,.14);color:#e0f2fe;border:1px solid rgba(56,189,248,.35);border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.45"><div><b>New here?</b> Your 6-digit code &amp; PDFs are sent to our Telegram bot (not SMS). Tap <b>Start</b> once (and <b>Share Phone</b> if using your phone).</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><a id="tg-hint-bot-btn" href="#" target="_blank" rel="noopener noreferrer" class="tg-btn hide" style="flex:1;min-width:130px;text-align:center;text-decoration:none;padding:9px 10px;font-size:12.5px">▶ Open Bot</a><a id="tg-hint-grp-btn" href="https://t.me/digital2060" target="_blank" rel="noopener noreferrer" style="flex:1;min-width:130px;text-align:center;text-decoration:none;padding:9px 10px;font-size:12.5px;font-weight:700;border-radius:8px;background:#162731;color:#f8fafc;border:1px solid rgba(148,163,184,.4)">👥 Help / Group</a></div></div>
+              <div id="tg-new-hint" style="background:rgba(2,132,199,.14);color:#e0f2fe;border:1px solid rgba(56,189,248,.35);border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.45"><div><b>New here?</b> Your 6-digit code &amp; PDFs are sent to our Telegram bot (not SMS). Tap <b>Start</b> once (and <b>Share Phone</b> if using your phone).</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><a id="tg-hint-bot-btn" href="#" target="_blank" rel="noopener noreferrer" class="tg-btn hide" style="flex:1 1 180px;text-align:center;text-decoration:none;padding:9px 10px;font-size:12px;overflow-wrap:anywhere;word-break:break-word">▶ Open Bot</a><a id="tg-hint-grp-btn" href="https://t.me/digital2060" target="_blank" rel="noopener noreferrer" style="flex:1;min-width:130px;text-align:center;text-decoration:none;padding:9px 10px;font-size:12.5px;font-weight:700;border-radius:8px;background:#162731;color:#f8fafc;border:1px solid rgba(148,163,184,.4)">👥 Help / Group</a></div></div>
               <div id="tg-auth-start-box" class="hide"></div>
               <button type="button" id="tg-send-otp-btn" class="tg-btn" style="width:100%">Send Code to Telegram</button>
               <div id="tg-otp-step" class="hide" style="display:grid;gap:10px;padding-top:6px">
@@ -911,16 +928,7 @@
 
             <!-- Email Auth Form -->
             <form id="lf" class="hide" style="display:grid;grid-template-columns:1fr;gap:12px">
-              <div id="su-name-row" class="hide" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-                <div><label>First Name</label><input id="fn" type="text" placeholder="John"></div>
-                <div><label>Last Name</label><input id="ln" type="text" placeholder="Doe"></div>
-              </div>
               <div><label>Email</label><input id="em" type="email" placeholder="you@example.com" required></div>
-              <div id="su-tg-wrap" class="hide">
-                <label>Telegram Phone or @username <span style="font-weight:400;color:#94a3b8">(optional)</span></label>
-                <input id="su-tg" type="text" placeholder="0912345678 or @username" autocomplete="off">
-                <small id="tg-email-hint" style="display:block;color:#94a3b8;font-size:12px;margin-top:4px">Sent to Telegram (not SMS). <a href="https://t.me/digital2060" target="_blank" rel="noopener noreferrer" style="color:#48e5a7;font-weight:700;text-decoration:none">Need help? Join Group</a></small>
-              </div>
               <div>
                 <label>Password</label>
                 <div style="position:relative;display:flex;align-items:center">
@@ -1279,7 +1287,7 @@
     window.__APP_JS_MISSING__ = false;
     window.__APP_JS_LOAD_ERROR__ = "";
     window.__loadFaydaAppJs = function () {
-      var urls = ["./app.js?v=486", "./app.js?v=486&r=" + Date.now(), "./app.js"];
+      var urls = ["./app.js?v=488", "./app.js?v=488&r=" + Date.now(), "./app.js"];
       return new Promise(function (resolve) {
         if (typeof TABS !== "undefined" && typeof drawSlots === "function") {
           window.__APP_JS_MISSING__ = false;
@@ -1317,11 +1325,11 @@
       });
     };
   </script>
-  <script src="./app.js?v=486" onerror="window.__APP_JS_MISSING__=true;window.__APP_JS_LOAD_ERROR__='Failed to load ./app.js?v=486';"></script>
-  <script src="fayda-bridge.js?v=486"></script>
+  <script src="./app.js?v=488" onerror="window.__APP_JS_MISSING__=true;window.__APP_JS_LOAD_ERROR__='Failed to load ./app.js?v=488';"></script>
+  <script src="fayda-bridge.js?v=488"></script>
   <script>window.DEFAULT_PAY=window.DEFAULT_PAY||[["Telebirr — Ermias Firew (Primary)","Ermias Firew Mulugeta","0902682361","Pay using Telebirr mobile money"],["Telebirr — Ermias Firew (Secondary)","Ermias Firew Mulugeta","0920889688","Pay using Telebirr mobile money"]];</script>
-<script src="i18n.js?v=486"></script>
-<script src="shell.js?v=486"></script>
+<script src="i18n.js?v=488"></script>
+<script src="shell.js?v=488"></script>
 <script>
   window.addEventListener("load", function () {
     if (document.querySelector("section.pg:not(.hide)")) return;

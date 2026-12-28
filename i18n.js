@@ -396,6 +396,9 @@
     "Download fee: 15 ETB": { am: "የማውረጃ ክፍያ: 15 ብር", om: "Kaffaltii buusuu: 15 ETB", ti: "ክፍሊት ምውራድ: 15 ብር", so: "Khidmadda soo dejinta: 15 ETB", aa: "Oobiso kaffalti: 15 ETB" },
     "Edit: 15 ETB": { am: "አርትዕ: 15 ብር", om: "Gulaali: 15 ETB", ti: "ኣርም: 15 ብር", so: "Edit: 15 ETB", aa: "Gulaal: 15 ETB" },
     "Edited · 15 ETB on download": { am: "ተስተካክሏል · 15 ብር ሲወርድ", om: "Gulaalame · 15 ETB yeroo buufamu", ti: "ተኣሪሙ · 15 ብር ክወርድ ከሎ", so: "La beddelay · 15 ETB marka la soo dejiyo", aa: "Gulaalime · 15 ETB oobisal" },
+    "Code is sent to your Telegram bot chat (not SMS).": { am: "ኮዱ ወደ ቴሌግራም ቦት ይላካል (በSMS አይደለም)።", om: "Koodiin gara botii Telegram keessanii ergama (SMS miti).", ti: "ኮድ ናብ ቴሌግራም ቦት ይስደድ (ብSMS ኣይኮነን)።", so: "Koodhka waxaa lagu dirayaa bot-ka Telegram (ma aha SMS).", aa: "Kood Telegram botal rubsimah (SMS hinni)." },
+    "✈ Continue with Telegram Mini App": { am: "✈ በቴሌግራም ሚኒ አፕ ቀጥል", om: "✈ Telegram Mini App tiin Itti Fufi", ti: "✈ ብቴሌግራም ሚኒ ኣፕ ቀጽል", so: "✈ Ku Sii Wad Telegram Mini App", aa: "✈ Telegram Mini Appil Soot" },
+    "New here?": { am: "አዲስ ነዎት?", om: "Haaraa dhaa?", ti: "ሓዲሽ ዲኻ?", so: "Cusub miyaad tahay?", aa: "Qusba may?" },
     "Download JSON": { am: "JSON አውርድ", om: "JSON Buusi", ti: "JSON ኣውርድ", so: "Soo Deji JSON", aa: "JSON Oobis" },
     "Clear": { am: "አጽዳ", om: "Qulqulleessi", ti: "ኣጽሪ", so: "Nadiifi", aa: "Dug" },
     "+ Add More": { am: "+ ተጨማሪ ጨምር", om: "+ Dabalata Dabali", ti: "+ ተወሳኺ ወስኽ", so: "+ Ku Dar Kale", aa: "+ Osos" },
@@ -730,6 +733,8 @@
     try { document.documentElement.lang = clean; } catch (_) {}
     const sel = document.getElementById("lang");
     if (sel && sel.value !== clean) sel.value = clean;
+    const lSel = document.getElementById("login-lang");
+    if (lSel && lSel.value !== clean) lSel.value = clean;
     if (document.body) applyToTree(document.body, clean);
   }
 
