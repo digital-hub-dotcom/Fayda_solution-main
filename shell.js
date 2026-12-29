@@ -535,20 +535,7 @@ let U = Lg("user"),
           if (typeof window.faydaRecordDownloadHistory === "function") {
             window.faydaRecordDownloadHistory("telegram_send", cleanName, { tgSent: true });
           }
-          if (r.downloadUrl && typeof tg.downloadFile === "function") {
-            try {
-              tg.downloadFile({ url: r.downloadUrl, file_name: r.filename || cleanName }, (accepted) => {
-                notify(accepted ? "Saved ✓" : "Sent to Telegram ✓", "ok");
-              });
-              return;
-            } catch (_) {}
-          }
-          if (r.downloadUrl && typeof tg.openLink === "function") {
-            tg.openLink(r.downloadUrl);
-            notify("Opened & sent to Telegram ✓", "ok");
-            return;
-          }
-          notify("Sent to Telegram ✓", "ok");
+          notify(`✈ Sent ${r.filename || cleanName} to your Telegram chat ✓`, "ok");
           return;
         }
       } catch (_) {
@@ -783,6 +770,16 @@ let U = Lg("user"),
       return;
     }
 
+    if (act === "tg-backup") {
+      if (typeof window.openFaydaTelegramSendUnified === "function") {
+        window.openFaydaTelegramSendUnified("Telegram Backup");
+      }
+      return;
+    }
+  };
+
+  /* Telegram Pack & File Delivery Helpers (v492: hoisted to top-level scope, unified Backup & Send, portrait-only grayscale) */
+  {
     async function _shareFileToTelegramFallback(blob, filename, titleText) {
       try {
         const fObj = new File([blob], filename, { type: blob.type || "application/octet-stream" });
@@ -1122,11 +1119,72 @@ let U = Lg("user"),
       return c;
     }
 
-    async function _buildCardOnlyFourPngs(pairCanvas, stem) {
-      const colorNormalCv = pairCanvas;
-      const colorMirrorCv = _toMirroredCanvas(pairCanvas);
-      const grayNormalCv = _toGrayscaleCanvas(colorNormalCv);
-      const grayMirrorCv = _toMirroredCanvas(grayNormalCv);
+    async function _buildPortraitGrayscalePairCanvas(colorPairCv, snap, opts = {}) {
+      const whiteHalo = Boolean((snap && snap.whiteHalo) || window._whitePhotoHalo);
+      if (snap && snap.fields && typeof window.renderSnapshotToDataUrl === "function") {
+        try {
+          const tpl = (opts.tplId && (window.ALL_TPLS || []).find(t => String(t.id) === String(opts.tplId))) || window.TPL;
+          const bwUrl = await window.renderSnapshotToDataUrl(snap, tpl, { bw: true, whiteHalo });
+          if (bwUrl && bwUrl.length > 20000) {
+            return await _sourceToPairCanvas({ img: bwUrl }, colorPairCv.width || 3312);
+          }
+        } catch (_) {}
+      }
+      if (typeof window.applyProfileModeToCardImage === "function") {
+        try {
+          const bwUrl = await window.applyProfileModeToCardImage(colorPairCv.toDataURL("image/png"), whiteHalo ? "bw-halo" : "bw");
+          if (bwUrl && bwUrl.length > 20000) {
+            return await _sourceToPairCanvas({ img: bwUrl }, colorPairCv.width || 3312);
+          }
+        } catch (_) {}
+      }
+      // Portrait-only pixel grayscale fallback (keeps card body, flag, text, QR & barcode in full color)
+      const c = document.createElement("canvas");
+      c.width = colorPairCv.width;
+      c.height = colorPairCv.height;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(colorPairCv, 0, 0);
+      const isPair = c.width > c.height * 1.4;
+      const fw = isPair ? (c.width * (2400 / 4968)) : c.width;
+      const fh = c.height;
+      const grayBox = (rx, ry, rw, rh) => {
+        const x0 = Math.max(0, Math.round((rx / 1000) * fw));
+        const y0 = Math.max(0, Math.round((ry / 624) * fh));
+        const bw_ = Math.min(c.width - x0, Math.max(1, Math.round((rw / 1000) * fw)));
+        const bh_ = Math.min(c.height - y0, Math.max(1, Math.round((rh / 624) * fh)));
+        const id = ctx.getImageData(x0, y0, bw_, bh_);
+        const d = id.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const lum = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+          d[i] = lum; d[i + 1] = lum; d[i + 2] = lum;
+        }
+        ctx.putImageData(id, x0, y0);
+      };
+      grayBox(58, 120, 316, 456);
+      grayBox(822, 454, 98, 122);
+      return c;
+    }
+
+    async function _buildColorPairCanvas(opts, maxW = 3312) {
+      const snap = opts && opts.snap;
+      const whiteHalo = Boolean((snap && snap.whiteHalo) || window._whitePhotoHalo);
+      if (snap && snap.fields && typeof window.renderSnapshotToDataUrl === "function") {
+        try {
+          const tpl = (opts.tplId && (window.ALL_TPLS || []).find(t => String(t.id) === String(opts.tplId))) || window.TPL;
+          const colUrl = await window.renderSnapshotToDataUrl(snap, tpl, { bw: false, whiteHalo });
+          if (colUrl && colUrl.length > 20000) {
+            return await _sourceToPairCanvas({ img: colUrl }, maxW);
+          }
+        } catch (_) {}
+      }
+      return await _sourceToPairCanvas(opts, maxW);
+    }
+
+    async function _buildCardOnlyFourPngs(colorPairCv, grayPairCv, stem) {
+      const colorNormalCv = colorPairCv;
+      const colorMirrorCv = _toMirroredCanvas(colorPairCv);
+      const grayNormalCv = grayPairCv;
+      const grayMirrorCv = _toMirroredCanvas(grayPairCv);
 
       const [cNormB, cMirB, gNormB, gMirB] = await Promise.all([
         _canvasToSmartPngBlob(colorNormalCv, 4100000),
@@ -1138,41 +1196,37 @@ let U = Lg("user"),
         {
           kind: "document",
           preserveFilename: true,
-          parseMode: "HTML",
           label: "Color Normal Card",
           file: `color_normal_card_efayda_${stem}`,
           filename: `color_normal_card_efayda_${stem}.png`,
-          caption: "🪪 <b>Color Normal Card</b>\n(Side-by-side, No A4 margin)",
+          caption: "🪪 Color Normal Card\n(Side-by-side, No A4 margin)",
           blob: cNormB
         },
         {
           kind: "document",
           preserveFilename: true,
-          parseMode: "HTML",
           label: "Color Mirrored Card",
           file: `color_mirrored_card_efayda_${stem}`,
           filename: `color_mirrored_card_efayda_${stem}.png`,
-          caption: "🪪 <b>Color Mirrored Card</b>\n(Side-by-side, No A4 margin)",
+          caption: "🪪 Color Mirrored Card\n(Side-by-side, No A4 margin)",
           blob: cMirB
         },
         {
           kind: "document",
           preserveFilename: true,
-          parseMode: "HTML",
           label: "Grayscale Normal Card",
           file: `gray_normal_card_efayda_${stem}`,
           filename: `gray_normal_card_efayda_${stem}.png`,
-          caption: "🪪 <b>Grayscale Normal Card</b>\n(Side-by-side, No A4 margin)",
+          caption: "🪪 Grayscale Normal Card\n(Side-by-side, No A4 margin)",
           blob: gNormB
         },
         {
           kind: "document",
           preserveFilename: true,
-          parseMode: "HTML",
           label: "Grayscale Mirrored Card",
           file: `gray_mirrored_card_efayda_${stem}`,
           filename: `gray_mirrored_card_efayda_${stem}.png`,
-          caption: "🪪 <b>Grayscale Mirrored Card</b>\n(Side-by-side, No A4 margin)",
+          caption: "🪪 Grayscale Mirrored Card\n(Side-by-side, No A4 margin)",
           blob: gMirB
         }
       ];
@@ -1192,91 +1246,103 @@ let U = Lg("user"),
           : `${hdList.length}_IDs.png`;
         const batchStem = _toTgSafeStem(rawBatchStem);
 
-        const a4Raw = await window.buildA4Mirrored(hdList);
-        const a4ColorCv = _scaleCanvasTo(a4Raw, 2480, 3508);
-        const a4GrayCv = _toGrayscaleCanvas(a4ColorCv);
+        const colorItems = [];
+        const grayItems = [];
+        for (let i = 0; i < hdList.length; i++) {
+          const it = hdList[i];
+          const stem = _toTgSafeStem(it.file || it.fcn || `ID_${i + 1}`);
+          const colCv = await _buildColorPairCanvas({ img: it.img, snap: it.snap, tplId: it.tplId }, 2484);
+          const gryCv = await _buildPortraitGrayscalePairCanvas(colCv, it.snap, { tplId: it.tplId });
+          colorItems.push({ canvas: colCv, fcn: it.fcn, file: stem });
+          grayItems.push({ canvas: gryCv, fcn: it.fcn, file: stem });
+        }
+
+        const [a4ColorRaw, a4GrayRaw] = await Promise.all([
+          window.buildA4Mirrored(colorItems),
+          window.buildA4Mirrored(grayItems)
+        ]);
         const [a4ColorBlob, a4GrayBlob] = await Promise.all([
-          _canvasToSmartPngBlob(a4ColorCv, 4300000),
-          _canvasToSmartPngBlob(a4GrayCv, 4300000)
+          _canvasToSmartPngBlob(_scaleCanvasTo(a4ColorRaw, 2480, 3508), 4300000),
+          _canvasToSmartPngBlob(_scaleCanvasTo(a4GrayRaw, 2480, 3508), 4300000)
         ]);
 
         const pack = [
           {
             kind: "document",
             preserveFilename: true,
-            parseMode: "HTML",
             label: "Color Printable A4",
             file: `color_A4_efayda_${batchStem}`,
             filename: `color_A4_efayda_${batchStem}.png`,
-            caption: "🎨 <b>Color Printable A4 (High Quality PNG)</b>",
+            caption: "🎨 Color Printable A4 (High Quality PNG)",
             blob: a4ColorBlob
           },
           {
             kind: "document",
             preserveFilename: true,
-            parseMode: "HTML",
             label: "Grayscale Printable A4",
             file: `grayscale_A4_efayda_${batchStem}`,
             filename: `grayscale_A4_efayda_${batchStem}.png`,
-            caption: "🖨 <b>Grayscale Printable A4 (High Quality PNG)</b>",
+            caption: "🖨 Grayscale Printable A4 (High Quality PNG)",
             blob: a4GrayBlob
           },
           {
             kind: "message",
-            parseMode: "HTML",
-            text: "🖨 <b>Generating Card-Only Individual Files...</b>"
+            text: "🖨 Generating Card-Only Individual Files..."
           }
         ];
 
-        for (let i = 0; i < hdList.length; i++) {
-          if (btnEl) btnEl.textContent = `Building Card ${i + 1}/${hdList.length}…`;
-          const it = hdList[i];
-          const stem = _toTgSafeStem(it.file || it.fcn || `ID_${i + 1}`);
-          const pairCv = await _sourceToPairCanvas({ img: it.img, snap: it.snap }, 2484);
-          const four = await _buildCardOnlyFourPngs(pairCv, stem);
+        for (let i = 0; i < colorItems.length; i++) {
+          if (btnEl) btnEl.textContent = `Building Card ${i + 1}/${colorItems.length}…`;
+          const four = await _buildCardOnlyFourPngs(colorItems[i].canvas, grayItems[i].canvas, colorItems[i].file);
           pack.push(...four);
         }
         return pack;
       }
 
       if (btnEl) btnEl.textContent = "Building A4 & Card PNGs…";
-      const stem = _toTgSafeStem((opts && (opts.file || opts.fcn)) || "Document");
-      const pairCv = await _sourceToPairCanvas(opts, 3312);
-      const a4Raw = await window.buildA4Mirrored([{ canvas: pairCv, fcn: opts.fcn, file: stem }]);
-      const a4ColorCv = _scaleCanvasTo(a4Raw, 2480, 3508);
-      const a4GrayCv = _toGrayscaleCanvas(a4ColorCv);
+      let resolvedOpts = { ...opts };
+      if (!resolvedOpts.canvas && !resolvedOpts.img && !resolvedOpts.snap && resolvedOpts.rec) {
+        const hydrated = await _ensureHistoryRowImage(resolvedOpts.rec);
+        if (hydrated) resolvedOpts.img = hydrated;
+      }
+      const stem = _toTgSafeStem((resolvedOpts && (resolvedOpts.file || resolvedOpts.fcn)) || "Document");
+      const snap = resolvedOpts.snap || (resolvedOpts.canvas && typeof window.captureFullRenderSnapshot === "function" ? window.captureFullRenderSnapshot() : null);
+      const colorPairCv = await _buildColorPairCanvas({ ...resolvedOpts, snap }, 3312);
+      const grayPairCv = await _buildPortraitGrayscalePairCanvas(colorPairCv, snap, { tplId: resolvedOpts.tplId });
+
+      const [a4ColorRaw, a4GrayRaw] = await Promise.all([
+        window.buildA4Mirrored([{ canvas: colorPairCv, fcn: resolvedOpts.fcn, file: stem }]),
+        window.buildA4Mirrored([{ canvas: grayPairCv, fcn: resolvedOpts.fcn, file: stem }])
+      ]);
 
       const [a4ColorBlob, a4GrayBlob, fourCards] = await Promise.all([
-        _canvasToSmartPngBlob(a4ColorCv, 4300000),
-        _canvasToSmartPngBlob(a4GrayCv, 4300000),
-        _buildCardOnlyFourPngs(pairCv, stem)
+        _canvasToSmartPngBlob(_scaleCanvasTo(a4ColorRaw, 2480, 3508), 4300000),
+        _canvasToSmartPngBlob(_scaleCanvasTo(a4GrayRaw, 2480, 3508), 4300000),
+        _buildCardOnlyFourPngs(colorPairCv, grayPairCv, stem)
       ]);
 
       return [
         {
           kind: "document",
           preserveFilename: true,
-          parseMode: "HTML",
           label: "Color Printable A4",
           file: `color_A4_efayda_${stem}`,
           filename: `color_A4_efayda_${stem}.png`,
-          caption: "🎨 <b>Color Printable A4 (High Quality PNG)</b>",
+          caption: "🎨 Color Printable A4 (High Quality PNG)",
           blob: a4ColorBlob
         },
         {
           kind: "document",
           preserveFilename: true,
-          parseMode: "HTML",
           label: "Grayscale Printable A4",
           file: `grayscale_A4_efayda_${stem}`,
           filename: `grayscale_A4_efayda_${stem}.png`,
-          caption: "🖨 <b>Grayscale Printable A4 (High Quality PNG)</b>",
+          caption: "🖨 Grayscale Printable A4 (High Quality PNG)",
           blob: a4GrayBlob
         },
         {
           kind: "message",
-          parseMode: "HTML",
-          text: "🖨 <b>Generating Card-Only Individual Files...</b>"
+          text: "🖨 Generating Card-Only Individual Files..."
         },
         ...fourCards
       ];
@@ -1337,7 +1403,7 @@ let U = Lg("user"),
               chatId: useMiniChatId || username,
               miniAppChatId: useMiniChatId,
               text: it.text,
-              parseMode: it.parseMode || "HTML"
+              parseMode: it.parseMode || ""
             });
           } catch (_) {}
           continue;
@@ -1424,58 +1490,6 @@ let U = Lg("user"),
       return { ok: true, sentTo: lastSentTo };
     }
 
-    if (act === "tg-backup") {
-      const latest = H[0];
-      const savedUser = SET.tgUsername || SET.tgChatId || "";
-      openModal("Telegram Backup", `
-        <p class="d" style="margin-top:0">${latest ? `Send <b>Color A4</b>, <b>Grayscale A4</b> &amp; <b>4 Card-Only PNGs</b> (Color/Gray Normal &amp; Mirrored) for <b>${_escTgHtml(latest.fcn || latest.file)}</b>.` : "Convert an ID card first, then send all PNG files to Telegram."}</p>
-        <div id="tb-bot-card" class="hide"></div>
-        <label>Telegram Phone or @username</label>
-        <input id="tb-id" value="${_escTgHtml(savedUser)}" placeholder="0912345678 or @username" autocomplete="off">
-        <div id="tb-start-box" class="hide"></div>
-        <button class="btn primary" id="tb-send" type="button" style="width:100%;margin-top:14px" ${latest ? "" : "disabled"}>✈ Send All Files</button>
-      `);
-      _refreshTgBotInfo(Q("#tb-bot-card"));
-      Q("#tb-send").onclick = async () => {
-        if (!latest || (!latest.img && !latest.snap)) return notify("No converted ID card available yet", "err");
-        const username = Q("#tb-id").value.trim();
-        if (!username) return notify("Enter your Telegram phone number or @username", "err");
-        if (_isTgPhoneLike(username)) SET.tgPhone = username;
-        SET.tgUsername = username;
-        SET.tgChatId = username;
-        Sv("settings", SET);
-        const startBox = Q("#tb-start-box");
-        if (startBox) startBox.classList.add("hide");
-        const btn = Q("#tb-send");
-        if (btn) { btn.disabled = true; btn.textContent = "Preparing PNG Pack…"; }
-        try {
-          const _tbUnpaid = _collectUnpaidEdited([latest]);
-          if (_tbUnpaid.length && !gate(_tbUnpaid.length, editUnitRate())) return;
-          const pack = await _buildTelegramPrintPack({
-            mode: "card",
-            img: latest.img,
-            snap: latest.snap,
-            fcn: latest.fcn,
-            file: latest.file
-          }, btn);
-          const res = await _sendTelegramPack("transferTelegram", username, pack, startBox, btn);
-          if (res && res.ok) {
-            if (_tbUnpaid.length) await window.faydaEnsureEditDownloadPaid([latest], "telegram");
-            SET.tgBotStarted = true;
-            Sv("settings", SET);
-            const sentList = res.sentDocs || [];
-            notify(`All ${sentList.length} files sent to ${res.sentTo || username} ✓`, "ok");
-            _showTelegramSentSuccessPopup(res.sentTo || username, sentList);
-          }
-        } catch (err) {
-          notify((err && err.message) || "Failed to send files to Telegram", "err");
-        } finally {
-          if (btn && document.body.contains(btn)) { btn.disabled = false; btn.textContent = "✈ Send All Files"; }
-        }
-      };
-      return;
-    }
-
     function _openTelegramSendModal(opts = {}) {
       const savedUser = SET.tgUsername || SET.tgChatId || "";
       const needsSetup = !savedUser || !SET.tgBotStarted;
@@ -1556,8 +1570,59 @@ let U = Lg("user"),
         }
       };
     }
+    async function _openUnifiedTelegramSend(customTitle = "Send to Telegram") {
+      const outCv = Q("#out");
+      const hasLive = Boolean(outCv && outCv.width >= 100 && outCv.height >= 100);
+      const batch = Array.isArray(window._lastBulkItems) && window._lastBulkItems.length > 1 ? window._lastBulkItems : null;
+      if (batch) {
+        return _openTelegramSendModal({
+          mode: "a4",
+          title: customTitle === "Telegram Backup" ? "Telegram Backup" : `Send ${Math.min(5, batch.length)} IDs to Telegram`,
+          subtitle: `${Math.min(5, batch.length)} IDs · Color/Gray A4 + Card-Only PNGs`,
+          items: batch.slice(0, 5),
+          file: window.faydaBatchFileName ? window.faydaBatchFileName(batch.slice(0, 5), "png") : `${batch.length} IDs.png`,
+          editItems: batch.slice(0, 5)
+        });
+      }
+
+      let latest = H[0] || null;
+      if (!hasLive && latest && !latest.img && !latest.snap && (latest.hasImg || latest.cloudId)) {
+        await _ensureHistoryRowImage(latest);
+      }
+      if (!hasLive && (!latest || (!latest.img && !latest.snap))) {
+        const alt = H.find(r => r && (r.img || r.snap || r.hasImg || r.cloudId));
+        if (alt) {
+          if (!alt.img && !alt.snap) await _ensureHistoryRowImage(alt);
+          latest = alt;
+        }
+      }
+      if (!hasLive && (!latest || (!latest.img && !latest.snap))) {
+        return notify("Convert an ID card first", "err");
+      }
+
+      const liveFields = window._lastRenderData || window.lastData || {};
+      const fullName = liveFields.full_name_en || (latest && _cleanDisplayName(latest.file || latest.fcn)) || "Document";
+      const liveSnap = hasLive && typeof window.captureFullRenderSnapshot === "function"
+        ? window.captureFullRenderSnapshot()
+        : (latest && latest.snap);
+
+      return _openTelegramSendModal({
+        mode: "card",
+        title: customTitle,
+        subtitle: fullName,
+        canvas: hasLive ? outCv : null,
+        img: latest && latest.img,
+        snap: liveSnap,
+        rec: latest,
+        tplId: latest && latest.tplId,
+        fcn: liveFields.fan_number || (latest && latest.fcn) || fullName,
+        file: `${_cleanDisplayName(fullName)}.png`,
+        editItems: hasLive ? "live" : (latest ? [latest] : undefined)
+      });
+    }
     window.openFaydaTelegramSend = _openTelegramSendModal;
-  };
+    window.openFaydaTelegramSendUnified = _openUnifiedTelegramSend;
+  }
 
   /* v467: Automatically send downloaded print PDFs to Telegram in background (PDF-only; skips PNG/JPG) */
   const _tgAutoSkipUntil = {};
@@ -1782,9 +1847,62 @@ let U = Lg("user"),
       requestAnimationFrame(() => window.faydaApplyLanguage(nextL));
     }
   };
-  if (Q("#lang")) Q("#lang").onchange = _handleLangChange;
-  if (Q("#login-lang")) Q("#login-lang").onchange = _handleLangChange;
+  const _LANG_ITEMS = [
+    { code: "en", label: "English" },
+    { code: "am", label: "አማርኛ" },
+    { code: "om", label: "Afaan Oromoo" },
+    { code: "ti", label: "ትግርኛ" },
+    { code: "so", label: "Soomaali" },
+    { code: "aa", label: "Qafar Af" }
+  ];
+
+  function _syncCustomLangButtons() {
+    const cur = (Q("#lang") && Q("#lang").value) || (Q("#login-lang") && Q("#login-lang").value) || "en";
+    const found = _LANG_ITEMS.find(x => x.code === cur) || _LANG_ITEMS[0];
+    const hb = Q("#lang-btn");
+    if (hb) hb.innerHTML = `<span>${found.label}</span><span class="lp-caret">▾</span>`;
+    const lb = Q("#login-lang-btn");
+    if (lb) lb.innerHTML = `<span>🌐 ${found.label}</span><span class="lp-caret">▾</span>`;
+  }
+  window.faydaSyncLangButtons = _syncCustomLangButtons;
+
+  function _openCustomLangPicker() {
+    const prev = Q("#fayda-lang-picker");
+    if (prev) prev.remove();
+    const cur = (Q("#lang") && Q("#lang").value) || (Q("#login-lang") && Q("#login-lang").value) || "en";
+    const wrap = document.createElement("div");
+    wrap.id = "fayda-lang-picker";
+    wrap.setAttribute("data-no-i18n", "1");
+    wrap.innerHTML =
+      `<div class="lp-card" role="dialog" aria-label="Select Language">` +
+        `<div class="lp-head"><span>🌐 Select Language</span><button type="button" class="lp-x" aria-label="Close">✕</button></div>` +
+        `<div class="lp-list">` +
+          _LANG_ITEMS.map(item =>
+            `<button type="button" class="lp-opt${item.code === cur ? " on" : ""}" data-lp="${item.code}">` +
+              `<span>${item.label}</span><span class="lp-dot">${item.code === cur ? "✓" : ""}</span>` +
+            `</button>`
+          ).join("") +
+        `</div>` +
+      `</div>`;
+    const closeLp = () => { try { wrap.remove(); } catch (_) {} };
+    wrap.onclick = e => {
+      if (e.target === wrap || e.target.closest(".lp-x")) { closeLp(); return; }
+      const opt = e.target.closest("[data-lp]");
+      if (!opt) return;
+      const code = opt.dataset.lp;
+      closeLp();
+      _handleLangChange({ target: { value: code } });
+      _syncCustomLangButtons();
+    };
+    document.body.appendChild(wrap);
+  }
+
+  if (Q("#lang")) Q("#lang").onchange = e => { _handleLangChange(e); _syncCustomLangButtons(); };
+  if (Q("#login-lang")) Q("#login-lang").onchange = e => { _handleLangChange(e); _syncCustomLangButtons(); };
+  if (Q("#lang-btn")) Q("#lang-btn").onclick = _openCustomLangPicker;
+  if (Q("#login-lang-btn")) Q("#login-lang-btn").onclick = _openCustomLangPicker;
   navLang();
+  _syncCustomLangButtons();
 
   Q("#bell").onclick = () => notify("No new notifications");
 
@@ -2994,7 +3112,7 @@ try {
     const showMissingAppBar = (detail) => {
       if (!bar) return;
       const esc = (s) => String(s || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-      const expectedUrl = new URL("./app.js?v=491", location.href).href;
+      const expectedUrl = new URL("./app.js?v=492", location.href).href;
       const msg = detail
         ? `app.js failed to load (${esc(detail)}). Upload app.js next to index.html (${esc(expectedUrl)}).`
         : `Note: app.js was not found in this folder (${esc(expectedUrl)}). Upload app.js alongside index.html to enable ID conversion.`;
@@ -4615,16 +4733,9 @@ async function rerenderAllHistoryToCurrentTemplate() {
   }
   if (Q("#dl-tg")) {
     Q("#dl-tg").onclick = () => {
-      const outCv = Q("#out");
-      const latest = H[0];
-      const hasLive = Boolean(outCv && outCv.width >= 100 && outCv.height >= 100);
-      if (!hasLive && (!latest || (!latest.img && !latest.hasImg))) return notify("Convert a file first", "err");
-      const batch = Array.isArray(window._lastBulkItems) && window._lastBulkItems.length > 1 ? window._lastBulkItems : null;
-      const fullName = (window.lastData && window.lastData.full_name_en) || (latest && _cleanDisplayName(latest.file)) || "Document";
-      window.openFaydaTelegramSend && window.openFaydaTelegramSend(batch
-        ? { mode: "a4", title: `Send ${Math.min(5, batch.length)} IDs to Telegram`, subtitle: `${Math.min(5, batch.length)} IDs · Color/Gray A4 + Card-Only PNGs`, items: batch.slice(0, 5), file: window.faydaBatchFileName(batch.slice(0, 5), "pdf"), editItems: batch.slice(0, 5) }
-        : { mode: "card", title: "Send to Telegram", subtitle: fullName, canvas: hasLive ? outCv : null, img: latest && latest.img, snap: latest && latest.snap, fcn: (window.lastData && window.lastData.fan_number) || fullName, file: `${_cleanDisplayName(fullName)}.pdf`, editItems: "live" }
-      );
+      if (typeof window.openFaydaTelegramSendUnified === "function") {
+        window.openFaydaTelegramSendUnified("Send to Telegram");
+      }
     };
   }
   Q("#hp2").onclick = async () => {

@@ -863,14 +863,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "491",
+    version: "492",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v491", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v492", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -3138,10 +3138,28 @@ async function extractScreenshots(list) {
     const fanM = fanCompact.match(/\b(\d{16})\b/);
     if (fanM) f.fan_number = fanM[1];
 
-    // (b) Date of Issue — from rotated vertical edge strip (or main OCR)
-    const issTxt = ((rFrontIss && rFrontIss.data && rFrontIss.data.text) || "") + "\n" + frontEngAll;
-    const [issEc, issGc] = _parseDatePairFlexible(issTxt);
-    if (issEc) f.date_of_issue_eth = issEc;
+    // (b) Date of Issue — ONLY from rotated right/left issue strip (never mix with DOB/frontEngAll)
+    let issRawTxt = (rFrontIss && rFrontIss.data && rFrontIss.data.text) || "";
+    let [issEc, issGc] = _parseDatePairFlexible(issRawTxt);
+    if (!issEc && !issGc && isTallFront) {
+      try {
+        const altIssCrop = cropCanvas(cleanFront, 0.84, 0.14, 0.15, 0.72, -90);
+        const rAltIss = await engWorker.recognize(_prepScreenshotForOcr(altIssCrop, 1500));
+        const [aEc, aGc] = _parseDatePairFlexible((rAltIss && rAltIss.data && rAltIss.data.text) || "");
+        if (aEc) issEc = aEc;
+        if (aGc) issGc = aGc;
+      } catch (_) {}
+    }
+    const issLineExplicit = frontEngLines.find(l => /Date\s*of\s*Issue|የተሰጠበት/i.test(l));
+    if ((!issEc || !issGc) && issLineExplicit) {
+      const [eEc, eGc] = _parseDatePairFlexible(issLineExplicit);
+      if (!issEc && eEc) issEc = eEc;
+      if (!issGc && eGc) issGc = eGc;
+    }
+    if (issEc) {
+      const issEcYr = parseInt((issEc.match(/\d{4}/) || ["0"])[0], 10);
+      if (issEcYr >= 2010 && issEcYr <= 2035) f.date_of_issue_eth = issEc;
+    }
     if (issGc) f.date_of_issue = issGc;
 
     // (c) Full Name (Amharic) — anchor immediately after ሙሉ ስም / Full Name
@@ -3168,27 +3186,40 @@ async function extractScreenshots(list) {
       }
     }
 
-    // (d) Full Name (English) — anchor after Full Name / before Date of Birth
-    const nameLblEnIdx = frontEngLines.findIndex(l => /Full\s*Name/i.test(l));
-    const dobLblEnIdx = frontEngLines.findIndex(l => /Date\s*of\s*Birth|Birth/i.test(l));
-    const enSearchStart = nameLblEnIdx >= 0 ? nameLblEnIdx + 1 : 0;
-    const enSearchEnd = dobLblEnIdx > enSearchStart ? dobLblEnIdx : Math.min(frontEngLines.length, enSearchStart + 5);
-    for (let i = enSearchStart; i < enSearchEnd; i++) {
-      const cleanedEn = frontEngLines[i].replace(/[^A-Za-z\s'-]/g, " ").replace(/\s+/g, " ").trim();
-      if (/^[A-Za-z]{2,}(?:\s+[A-Za-z]{2,}){1,3}$/.test(cleanedEn) && !isFrontHeaderOrLabel(cleanedEn)) {
-        f.full_name_en = cleanedEn;
-        break;
-      }
-    }
-    if (!f.full_name_en) {
-      for (const ln of frontEngLines) {
-        const cleanedEn = ln.replace(/[^A-Za-z\s'-]/g, " ").replace(/\s+/g, " ").trim();
-        if (/^[A-Z][a-z]{1,}(?:\s+[A-Z][a-z]{1,}){1,3}$/.test(cleanedEn) && !isFrontHeaderOrLabel(cleanedEn)) {
-          f.full_name_en = cleanedEn;
-          break;
+    // (d) Full Name (English) — reject eng-misread Ethiopic gibberish (e.g. "FA AGChH WB")
+    const _isPlausibleEnWord = (w) => {
+      if (!/^[A-Za-z][A-Za-z'-]{1,}$/.test(w)) return false;
+      if (!/[aeiouyAEIOUY]/.test(w)) return false;
+      if (/^[A-Z]{2,}$/.test(w) && w.length <= 3) return false;
+      if (/[a-z][A-Z]/.test(w)) return false;
+      return true;
+    };
+    const _scoreEnNameLine = (raw) => {
+      if (/[\u1200-\u137F]/.test(raw)) return -1;
+      const cleaned = raw.replace(/[^A-Za-z\s'-]/g, " ").replace(/\s+/g, " ").trim();
+      if (!cleaned || isFrontHeaderOrLabel(cleaned)) return -1;
+      const words = cleaned.split(/\s+/);
+      if (words.length < 2 || words.length > 4) return -1;
+      if (!words.every(_isPlausibleEnWord)) return -1;
+      const titleCount = words.filter(w => /^[A-Z][a-z]{1,}$/.test(w)).length;
+      return titleCount * 10 + words.length;
+    };
+    const _pickBestEnName = (lines) => {
+      const nIdx = lines.findIndex(l => /Full\s*Name|ሙሉ\s*ስም/i.test(l));
+      const dIdx = lines.findIndex(l => /Date\s*of\s*Birth|የትውልድ|Birth/i.test(l));
+      const s = nIdx >= 0 ? nIdx + 1 : 0;
+      const e = dIdx > s ? dIdx : Math.min(lines.length, s + 5);
+      let best = "", bestScore = 0;
+      for (let i = s; i < e; i++) {
+        const sc = _scoreEnNameLine(lines[i]);
+        if (sc >= bestScore && sc > 0) {
+          bestScore = sc;
+          best = lines[i].replace(/[^A-Za-z\s'-]/g, " ").replace(/\s+/g, " ").trim();
         }
       }
-    }
+      return best;
+    };
+    f.full_name_en = _pickBestEnName(frontAmhLines) || _pickBestEnName(frontEngLines) || "";
 
     // (e) Date of Birth & Date of Expiry — anchor-first, then year-range fallback
     const findDateNearLabel = (lines, labelRe) => {
@@ -3223,6 +3254,17 @@ async function extractScreenshots(list) {
       }
     }
 
+    if (f.date_of_issue_eth && f.date_of_birth_eth && f.date_of_issue_eth === f.date_of_birth_eth) {
+      f.date_of_issue_eth = "";
+    }
+    if (!f.date_of_issue_eth && f.date_of_issue) {
+      const mGc = f.date_of_issue.match(/^(\d{4})\/([A-Za-z]{3})\/(\d{1,2})$/);
+      if (mGc) {
+        const moIdx = MONS.findIndex(m => m.toLowerCase() === mGc[2].toLowerCase()) + 1;
+        if (moIdx > 0) f.date_of_issue_eth = toEC(`${mGc[1]}/${moIdx}/${mGc[3]}`);
+      }
+    }
+
     // (f) Sex (Amharic & English)
     const frontCombo = frontAmhAll + "\n" + frontEngAll;
     if (/\bFemale\b|ሴት/i.test(frontCombo)) {
@@ -3243,11 +3285,11 @@ async function extractScreenshots(list) {
     // Dynamically compute text region strictly OUTSIDE the QR code bounding box!
     let backTextCrop, backFinCrop;
     if (qBox && qBox.cy < 0.56) {
-      // Vertical Back Card (like image_87eab2.jpg): text is below QR, FIN box is on right side below QR
+      // Vertical Back Card: text is below QR, FIN box is on right side below QR
       const yStart = Math.max(0.45, Math.min(0.68, qBox.y1 - 0.01));
       const hRem = Math.max(0.25, 1.0 - yStart);
-      backTextCrop = cropCanvas(cleanBack, 0.02, yStart, 0.56, hRem);
-      backFinCrop  = cropCanvas(cleanBack, 0.42, yStart, 0.56, Math.min(0.32, hRem));
+      backTextCrop = cropCanvas(cleanBack, 0.02, yStart, 0.62, hRem);
+      backFinCrop  = cropCanvas(cleanBack, 0.48, yStart, 0.50, Math.min(0.28, hRem));
     } else if (qBox && qBox.cx > 0.50) {
       // Landscape Back Card: text is left of QR, FIN box is bottom-left
       const xEnd = Math.max(0.40, Math.min(0.54, qBox.x0 + 0.01));
@@ -3302,33 +3344,53 @@ async function extractScreenshots(list) {
     const isBackLabelOrSkip = (s) => /^(?:ስልክ|Phone|ዜግነት|Nationality|Self\s*Declared|በተገለጸ|ኢትዮጵያዊ|Ethiopian|አድራሻ|Address|FIN|ፋይዳ|ልዩ|SN|If\s*lost)/i.test(s.trim())
       || /^\d[\d\s-]{6,}$/.test(s.trim());
 
-    const extractAddrSeq = (lines, isAm) => {
-      const idx = lines.findIndex(l => /አድራሻ|Address/i.test(l));
-      const start = idx >= 0 ? idx + 1 : 0;
-      const out = [];
-      for (let i = start; i < lines.length; i++) {
-        let ln = lines[i].trim();
-        if (/^FIN\b|^If\s+lost|disclaimer|ማሳሰቢያ/i.test(ln)) break;
-        if (isBackLabelOrSkip(ln)) continue;
-        if (isAm) {
-          ln = ln.replace(/[A-Za-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
-          if (!/[\u1200-\u137F]{2,}/.test(ln) || isBackLabelOrSkip(ln)) continue;
-        } else {
-          ln = ln.replace(/[\u1200-\u137F]+/g, " ").replace(/[^A-Za-z0-9\s\-–—',./]/g, " ").replace(/\s+/g, " ").trim();
-          if (!/[A-Za-z]{2,}/.test(ln) || isBackLabelOrSkip(ln)) continue;
-        }
-        // Merge hyphen-wrapped multi-line zone names (e.g. "Adama City Administration -" + "Aba Gada Subcity")
-        if (out.length > 0 && /[-–—]$/.test(out[out.length - 1])) {
-          out[out.length - 1] = out[out.length - 1] + " " + ln;
-        } else {
-          out.push(ln);
-        }
-      }
-      return out;
+    const _KNOWN_REGIONS = /^(?:Oromia|Amhara|Addis\s*Ababa|Tigray|Somali|Sidama|Afar|Harari|Dire\s*Dawa|Benishangul|Gambela|Gambella|South\s*Ethiopia|Central\s*Ethiopia|South\s*West\s*Ethiopia)/i;
+    const _isCleanEnAddr = (raw) => {
+      if (!raw || /[\u1200-\u137F]/.test(raw)) return false;
+      const t = raw.replace(/[^A-Za-z0-9\s\-–—',./]/g, " ").replace(/\s+/g, " ").trim();
+      if (!t || isBackLabelOrSkip(t)) return false;
+      if (_KNOWN_REGIONS.test(t)) return true;
+      const words = t.split(/[\s\-–—]+/).filter(Boolean);
+      if (!words.length) return false;
+      const badWords = words.filter(w => {
+        if (/^\d+$/.test(w)) return false;
+        if (w.length === 1) return true;
+        if (!/[aeiouyAEIOUY]/.test(w)) return true;
+        if (/[a-z][A-Z]/.test(w)) return true;
+        if (/^[A-Z]{2,3}$/.test(w) && !/^(?:II|III|IV)$/.test(w)) return true;
+        return false;
+      });
+      return badWords.length === 0;
     };
 
-    const amAddr = extractAddrSeq(backAmhLines, true);
-    const enAddr = extractAddrSeq(backEngLines, false);
+    // Parse paired Amharic + English lines directly from amh+eng OCR first (avoids eng misreading Amharic as "rCOLY" / "PC Trea OA")
+    const parsePairedAddr = (lines) => {
+      const idx = lines.findIndex(l => /አድራሻ|Address/i.test(l));
+      const start = idx >= 0 ? idx + 1 : 0;
+      const amOut = [], enOut = [];
+      for (let i = start; i < lines.length; i++) {
+        const raw = lines[i].trim();
+        if (/^FIN\b|^If\s+lost|disclaimer|ማሳሰቢያ/i.test(raw)) break;
+        if (isBackLabelOrSkip(raw)) continue;
+        if (/[\u1200-\u137F]{2,}/.test(raw)) {
+          const amClean = raw.replace(/[A-Za-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+          if (amClean && !isBackLabelOrSkip(amClean)) {
+            if (amOut.length > 0 && /[-–—]$/.test(amOut[amOut.length - 1])) amOut[amOut.length - 1] += " " + amClean;
+            else amOut.push(amClean);
+          }
+        } else if (_isCleanEnAddr(raw)) {
+          const enClean = raw.replace(/[^A-Za-z0-9\s\-–—',./]/g, " ").replace(/\s+/g, " ").trim();
+          if (enOut.length > 0 && /[-–—]$/.test(enOut[enOut.length - 1])) enOut[enOut.length - 1] += " " + enClean;
+          else enOut.push(enClean);
+        }
+      }
+      return { amOut, enOut };
+    };
+
+    const paired = parsePairedAddr(backAmhLines);
+    const engCleanFallback = parsePairedAddr(backEngLines).enOut;
+    const amAddr = paired.amOut;
+    const enAddr = paired.enOut.length >= 2 ? paired.enOut : (engCleanFallback.length ? engCleanFallback : paired.enOut);
 
     if (amAddr[0]) f.region_am = amAddr[0];
     if (amAddr[1]) f.zone_am   = amAddr[1];
