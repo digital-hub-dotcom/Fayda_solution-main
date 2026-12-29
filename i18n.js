@@ -403,6 +403,7 @@
     "New here?": { am: "አዲስ ነዎት?", om: "Haaraa dhaa?", ti: "ሓዲሽ ዲኻ?", so: "Cusub miyaad tahay?", aa: "Qusba may?" },
     "Sent to Telegram ✓": { am: "ወደ ቴሌግራም ተልኳል ✓", om: "Gara Telegram ergameera ✓", ti: "ናብ ቴሌግራም ተላኢኹ ✓", so: "Waxaa loo diray Telegram ✓", aa: "Telegramal rubsime ✓" },
     "✈ Send All PNG Files": { am: "✈ ሁሉንም PNG ፋይሎች ላክ", om: "✈ Faayiloota PNG Hunda Ergi", ti: "✈ ኩሎም PNG ፋይላት ስደድ", so: "✈ Dir Dhammaan Faylasha PNG", aa: "✈ Inkih PNG Faayil Rub" },
+    "📄 Send PDF Files": { am: "📄 PDF ፋይሎችን ላክ", om: "📄 Faayiloota PDF Ergi", ti: "📄 PDF ፋይላት ስደድ", so: "📄 Dir Faylasha PDF", aa: "📄 PDF Faayil Rub" },
     "✓ Done": { am: "✓ ተጠናቋል", om: "✓ Xumurame", ti: "✓ ተዛዚሙ", so: "✓ Dhammaaday", aa: "✓ Gabaabate" },
     "Download JSON": { am: "JSON አውርድ", om: "JSON Buusi", ti: "JSON ኣውርድ", so: "Soo Deji JSON", aa: "JSON Oobis" },
     "Clear": { am: "አጽዳ", om: "Qulqulleessi", ti: "ኣጽሪ", so: "Nadiifi", aa: "Dug" },

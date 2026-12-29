@@ -1348,6 +1348,139 @@ let U = Lg("user"),
       ];
     }
 
+    async function _buildTelegramPdfPack(opts, btnEl) {
+      if (typeof window.buildA4Mirrored !== "function") {
+        throw new Error("A4 renderer not ready");
+      }
+      if (!window.jspdf || !window.jspdf.jsPDF) {
+        throw new Error("PDF generator not loaded yet");
+      }
+      const isBatch = opts && opts.mode === "a4" && Array.isArray(opts.items) && opts.items.length > 1;
+      if (isBatch) {
+        const items = opts.items.slice(0, 5);
+        if (btnEl) btnEl.textContent = "Building A4 PDFs…";
+        const hdList = await _upgradeItemsToHd(items);
+        const rawBatchStem = typeof window.faydaBatchFileName === "function"
+          ? window.faydaBatchFileName(hdList, "pdf")
+          : `${hdList.length}_IDs.pdf`;
+        const batchStem = _toTgSafeStem(rawBatchStem);
+
+        const colorItems = [];
+        const grayItems = [];
+        for (let i = 0; i < hdList.length; i++) {
+          const it = hdList[i];
+          const stem = _toTgSafeStem(it.file || it.fcn || `ID_${i + 1}`);
+          const colCv = await _buildColorPairCanvas({ img: it.img, snap: it.snap, tplId: it.tplId }, 2484);
+          const gryCv = await _buildPortraitGrayscalePairCanvas(colCv, it.snap, { tplId: it.tplId });
+          colorItems.push({ canvas: colCv, fcn: it.fcn, file: stem });
+          grayItems.push({ canvas: gryCv, fcn: it.fcn, file: stem });
+        }
+
+        const [a4ColorMir, a4GrayMir, a4ColorNorm] = await Promise.all([
+          window.buildA4Mirrored(colorItems),
+          window.buildA4Mirrored(grayItems),
+          typeof window.buildA4Normal === "function" ? window.buildA4Normal(colorItems) : window.buildA4Mirrored(colorItems)
+        ]);
+        const [a4ColorMirBlob, a4GrayMirBlob, a4ColorNormBlob] = await Promise.all([
+          _canvasToFittedA4PdfBlob(a4ColorMir),
+          _canvasToFittedA4PdfBlob(a4GrayMir),
+          _canvasToFittedA4PdfBlob(a4ColorNorm)
+        ]);
+
+        return [
+          {
+            kind: "document",
+            preserveFilename: true,
+            label: "Color Mirrored A4 PDF",
+            file: `color_A4_efayda_${batchStem}`,
+            filename: `color_A4_efayda_${batchStem}.pdf`,
+            caption: "🎨 Color Printable A4 (Mirrored PDF)",
+            blob: a4ColorMirBlob
+          },
+          {
+            kind: "document",
+            preserveFilename: true,
+            label: "Grayscale Mirrored A4 PDF",
+            file: `grayscale_A4_efayda_${batchStem}`,
+            filename: `grayscale_A4_efayda_${batchStem}.pdf`,
+            caption: "🖨 Grayscale Printable A4 (Mirrored PDF)",
+            blob: a4GrayMirBlob
+          },
+          {
+            kind: "document",
+            preserveFilename: true,
+            label: "Color Normal A4 PDF",
+            file: `normal_A4_efayda_${batchStem}`,
+            filename: `normal_A4_efayda_${batchStem}.pdf`,
+            caption: "🪪 Color Printable A4 (Normal PDF)",
+            blob: a4ColorNormBlob
+          }
+        ];
+      }
+
+      if (btnEl) btnEl.textContent = "Building A4 & Card PDFs…";
+      let resolvedOpts = { ...opts };
+      if (!resolvedOpts.canvas && !resolvedOpts.img && !resolvedOpts.snap && resolvedOpts.rec) {
+        const hydrated = await _ensureHistoryRowImage(resolvedOpts.rec);
+        if (hydrated) resolvedOpts.img = hydrated;
+      }
+      const stem = _toTgSafeStem((resolvedOpts && (resolvedOpts.file || resolvedOpts.fcn)) || "Document");
+      const snap = resolvedOpts.snap || (resolvedOpts.canvas && typeof window.captureFullRenderSnapshot === "function" ? window.captureFullRenderSnapshot() : null);
+      const colorPairCv = await _buildColorPairCanvas({ ...resolvedOpts, snap }, 3312);
+      const grayPairCv = await _buildPortraitGrayscalePairCanvas(colorPairCv, snap, { tplId: resolvedOpts.tplId });
+
+      const [a4ColorRaw, a4GrayRaw] = await Promise.all([
+        window.buildA4Mirrored([{ canvas: colorPairCv, fcn: resolvedOpts.fcn, file: stem }]),
+        window.buildA4Mirrored([{ canvas: grayPairCv, fcn: resolvedOpts.fcn, file: stem }])
+      ]);
+
+      const [a4ColorBlob, a4GrayBlob, normColorBlob, normGrayBlob] = await Promise.all([
+        _canvasToFittedA4PdfBlob(a4ColorRaw),
+        _canvasToFittedA4PdfBlob(a4GrayRaw),
+        _buildHdNormalCardPdfBlob({ canvas: colorPairCv }),
+        _buildHdNormalCardPdfBlob({ canvas: grayPairCv })
+      ]);
+
+      return [
+        {
+          kind: "document",
+          preserveFilename: true,
+          label: "Color Mirrored A4 PDF",
+          file: `color_A4_efayda_${stem}`,
+          filename: `color_A4_efayda_${stem}.pdf`,
+          caption: "🎨 Color Printable A4 (Mirrored PDF)",
+          blob: a4ColorBlob
+        },
+        {
+          kind: "document",
+          preserveFilename: true,
+          label: "Grayscale Mirrored A4 PDF",
+          file: `grayscale_A4_efayda_${stem}`,
+          filename: `grayscale_A4_efayda_${stem}.pdf`,
+          caption: "🖨 Grayscale Printable A4 (Mirrored PDF)",
+          blob: a4GrayBlob
+        },
+        {
+          kind: "document",
+          preserveFilename: true,
+          label: "Color Normal Card PDF",
+          file: `color_normal_card_efayda_${stem}`,
+          filename: `color_normal_card_efayda_${stem}.pdf`,
+          caption: "🪪 Color Normal Card (PDF)",
+          blob: normColorBlob
+        },
+        {
+          kind: "document",
+          preserveFilename: true,
+          label: "Grayscale Normal Card PDF",
+          file: `gray_normal_card_efayda_${stem}`,
+          filename: `gray_normal_card_efayda_${stem}.pdf`,
+          caption: "🪪 Grayscale Normal Card (PDF)",
+          blob: normGrayBlob
+        }
+      ];
+    }
+
     function _fmtFileSizeShort(bytes) {
       const n = Number(bytes || 0);
       if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
@@ -1498,9 +1631,9 @@ let U = Lg("user"),
       const packInfoHtml = mode === "pdf"
         ? ""
         : `<div style="background:var(--subtle);border:1px solid var(--border);border-radius:10px;padding:9px 12px;font-size:12px;line-height:1.55;margin-bottom:10px">` +
-            `<b>Files included (High Quality PNG):</b><br>` +
-            `🎨 Color Printable A4 &nbsp;·&nbsp; 🖨 Grayscale Printable A4<br>` +
-            `🪪 Color Normal &amp; Mirrored Cards &nbsp;·&nbsp; 🪪 Grayscale Normal &amp; Mirrored Cards` +
+            `<b>Files included:</b><br>` +
+            `🎨 <b>PNG:</b> Color &amp; Grayscale A4 + 4 Card-Only PNGs<br>` +
+            `📄 <b>PDF:</b> Color &amp; Grayscale Mirrored A4 + Normal Card PDFs` +
           `</div>`;
       const subtitle = opts.subtitle || (mode === "pdf"
         ? `Ready: <b>${opts.file || "Official Fayda PDF"}.pdf</b>`
@@ -1512,6 +1645,10 @@ let U = Lg("user"),
         ? `<div style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:10px;padding:8px 11px;font-size:12.5px;font-weight:700;margin-bottom:10px">Edited ID fee: ${_ttUnpaidInit.length} × ${editUnitRate()} ETB = ${(_ttUnpaidInit.length * editUnitRate()).toFixed(0)} ETB</div>`
         : "";
       const btnLabel = mode === "pdf" ? "✈ Send PDF" : "✈ Send All PNG Files";
+      const pdfBtnLabel = "📄 Send PDF Files";
+      const pdfBtnHtml = mode === "pdf"
+        ? ""
+        : `<button class="btn o" id="tt-go-pdf" type="button" style="width:100%;margin-top:10px;border:1.5px solid var(--accent,#115e59);color:var(--accent,#115e59);font-weight:700">${pdfBtnLabel}</button>`;
       openModal(title, `
         <p class="d" style="margin-top:0">${subtitle}</p>
         ${packInfoHtml}
@@ -1521,10 +1658,11 @@ let U = Lg("user"),
         <input id="tt-id" value="${_escTgHtml(savedUser)}" placeholder="0912345678 or @username" autocomplete="off">
         <div id="tt-start-box" class="hide"></div>
         <button class="btn primary" id="tt-go" type="button" style="width:100%;margin-top:14px">${btnLabel}</button>
+        ${pdfBtnHtml}
       `);
       if (needsSetup) _refreshTgBotInfo(Q("#tt-bot-card"));
 
-      Q("#tt-go").onclick = async () => {
+      const runSendFlow = async (sendAsPdf) => {
         const username = Q("#tt-id").value.trim();
         if (!username) return notify("Enter a Telegram phone number or @username", "err");
         if (_isTgPhoneLike(username)) SET.tgPhone = username;
@@ -1533,8 +1671,14 @@ let U = Lg("user"),
         Sv("settings", SET);
         const startBox = Q("#tt-start-box");
         if (startBox) startBox.classList.add("hide");
-        const btn = Q("#tt-go");
-        if (btn) { btn.disabled = true; btn.textContent = mode === "pdf" ? "Preparing PDF…" : "Preparing PNG Files…"; }
+        const pngBtn = Q("#tt-go");
+        const pdfBtn = Q("#tt-go-pdf");
+        const activeBtn = sendAsPdf && pdfBtn ? pdfBtn : pngBtn;
+        if (pngBtn) pngBtn.disabled = true;
+        if (pdfBtn) pdfBtn.disabled = true;
+        if (activeBtn) {
+          activeBtn.textContent = (mode === "pdf" || sendAsPdf) ? "Preparing PDF Files…" : "Preparing PNG Files…";
+        }
         try {
           const _ttUnpaidNow = _ttTargetRef ? _collectUnpaidEdited(_ttTargetRef) : [];
           if (_ttUnpaidNow.length && !gate(_ttUnpaidNow.length, editUnitRate())) return;
@@ -1550,11 +1694,13 @@ let U = Lg("user"),
               caption: opts.caption || `Official Fayda PDF — ${opts.fcn || outName}`,
               blob: await _dataUrlToBlob(opts.pdfDataUrl)
             }];
+          } else if (sendAsPdf) {
+            items = await _buildTelegramPdfPack(opts, activeBtn);
           } else {
-            items = await _buildTelegramPrintPack(opts, btn);
+            items = await _buildTelegramPrintPack(opts, activeBtn);
           }
 
-          const res = await _sendTelegramPack("transferTelegram", username, items, startBox, btn);
+          const res = await _sendTelegramPack("transferTelegram", username, items, startBox, activeBtn);
           if (res && res.ok) {
             if (_ttUnpaidNow.length) await window.faydaEnsureEditDownloadPaid(_ttTargetRef, "telegram");
             SET.tgBotStarted = true;
@@ -1566,10 +1712,15 @@ let U = Lg("user"),
         } catch (err) {
           notify((err && err.message) || "Send failed", "err");
         } finally {
-          if (btn && document.body.contains(btn)) { btn.disabled = false; btn.textContent = btnLabel; }
+          if (pngBtn && document.body.contains(pngBtn)) { pngBtn.disabled = false; pngBtn.textContent = btnLabel; }
+          if (pdfBtn && document.body.contains(pdfBtn)) { pdfBtn.disabled = false; pdfBtn.textContent = pdfBtnLabel; }
         }
       };
+
+      if (Q("#tt-go")) Q("#tt-go").onclick = () => runSendFlow(false);
+      if (Q("#tt-go-pdf")) Q("#tt-go-pdf").onclick = () => runSendFlow(true);
     }
+
     async function _openUnifiedTelegramSend(customTitle = "Send to Telegram") {
       const outCv = Q("#out");
       const hasLive = Boolean(outCv && outCv.width >= 100 && outCv.height >= 100);
@@ -3112,7 +3263,7 @@ try {
     const showMissingAppBar = (detail) => {
       if (!bar) return;
       const esc = (s) => String(s || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-      const expectedUrl = new URL("./app.js?v=492", location.href).href;
+      const expectedUrl = new URL("./app.js?v=493", location.href).href;
       const msg = detail
         ? `app.js failed to load (${esc(detail)}). Upload app.js next to index.html (${esc(expectedUrl)}).`
         : `Note: app.js was not found in this folder (${esc(expectedUrl)}). Upload app.js alongside index.html to enable ID conversion.`;
