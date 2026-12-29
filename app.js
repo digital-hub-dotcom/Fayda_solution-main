@@ -115,7 +115,7 @@ const $ = s => document.querySelector(s);
 const TABS = {
   pdf: { h: "Upload PDF", d: "", s: ["Fayda PDF(s)"], pdf: 1 },
   two: { h: "3 Screenshots", d: "", s: ["Profile", "Front", "Back"] },
-  swap: { h: "Mirrored A4", d: "", s: ["ID Image(s)"], freeSwap: 1, multi: 1 }
+  swap: { h: "Order in Mirrored A4", d: "", s: ["ID File(s) — PDF, PNG, JPG, or Any File"], freeSwap: 1, multi: 1 }
 };
 
 const FIELDS = [
@@ -200,7 +200,7 @@ function drawSlots() {
   if ($("#bulk-queue-list")) { $("#bulk-queue-list").classList.add("hide"); $("#bulk-queue-list").innerHTML = ""; }
   setTimeout(injectInterchangeActionsUI, 0);
   $("#slots").innerHTML = c.s.map((n, i) =>
-    `<div class="slot"><label>${n}</label><div class="drop" data-i="${i}">${c.pdf ? "Click to select 1 or multiple PDFs" : (c.multi ? "Click to select 1 or multiple (5+) ID card images" : "Click to select " + n + " screenshot")}</div><input type="file" hidden data-i="${i}" ${(c.pdf || c.multi) ? "multiple" : ""} accept="${c.pdf ? ".pdf,application/pdf,*/*" : "image/*,.jpg,.jpeg,.png,.webp,*/*"}"></div>`
+    `<div class="slot"><label>${n}</label><div class="drop" data-i="${i}">${c.pdf ? "Click to select 1 or multiple PDFs" : (c.multi ? "Click to select 1 or multiple PDF / Image / Any ID files" : "Click to select " + n + " screenshot")}</div><input type="file" hidden data-i="${i}" ${(c.pdf || c.multi) ? "multiple" : ""} accept="${c.multi ? "*/*" : (c.pdf ? ".pdf,application/pdf,*/*" : "image/*,.jpg,.jpeg,.png,.webp,*/*")}"></div>`
   ).join("");
   document.querySelectorAll(".drop").forEach(d => {
     const inp = d.nextElementSibling;
@@ -243,7 +243,7 @@ function pick(d, f, allFiles) {
         if (item && !bulkFiles.some(x => x && x.name === item.name && x.size === item.size)) bulkFiles.push(item);
       });
       files[0] = bulkFiles[0];
-      d.textContent = `✓ ${bulkFiles.length} ID card images selected in sequence (${bulkFiles[0].name} → ${bulkFiles[bulkFiles.length - 1].name})`;
+      d.textContent = `✓ ${bulkFiles.length} ID file(s) selected in sequence (${bulkFiles[0].name} → ${bulkFiles[bulkFiles.length - 1].name})`;
       d.classList.add("has");
       if (typeof window._updateKeepAsIsBtnLabels === "function") window._updateKeepAsIsBtnLabels();
     } else {
@@ -278,8 +278,8 @@ function pick(d, f, allFiles) {
       if (!bulkFiles.some(x => x && x.name === f.name && x.size === f.size)) bulkFiles.push(f);
       files[0] = bulkFiles[0];
       d.textContent = bulkFiles.length > 1
-        ? `✓ ${bulkFiles.length} ID card images selected (click again to add more, up to 5+)`
-        : `✓ ${f.name} (click again to add more card images)`;
+        ? `✓ ${bulkFiles.length} ID file(s) selected (click again to add more, up to 5+)`
+        : `✓ ${f.name} (click again to add more PDF/image files)`;
       if (typeof window._updateKeepAsIsBtnLabels === "function") window._updateKeepAsIsBtnLabels();
     } else {
       bulkFiles = [];
@@ -863,14 +863,14 @@ function stageFaydaDataToJson(fields = {}, selectedTemplateId = null) {
     ? Number(selectedTemplateId)
     : Number((window.TPL && window.TPL.id) || 1);
   const bufferObj = Object.assign({}, window.FAYDA_STAGING_JSON || {}, {
-    version: "493",
+    version: "494",
     status: "staged_for_template_mapping",
     stagedAt: new Date().toISOString(),
     targetTemplateId: tplId,
     stagedFields: Object.assign({}, (window.FAYDA_STAGING_JSON && window.FAYDA_STAGING_JSON.stagedFields) || {}, mapped)
   });
   window.FAYDA_STAGING_JSON = bufferObj;
-  try { localStorage.setItem("fayda_staged_json_v493", JSON.stringify(bufferObj)); } catch (_) {}
+  try { localStorage.setItem("fayda_staged_json_v494", JSON.stringify(bufferObj)); } catch (_) {}
   return bufferObj;
 }
 
@@ -1239,8 +1239,113 @@ function _restyleTextZoneInPlace(ctx, rx, ry, rw, rh, targetRgb, boldBoost) {
 }
 
 // Restyle field labels (#B45E2A) & field values (#0b0f14 + crisp bold weight) on an existing card image WITHOUT re-rendering its template
+async function _isPdfFileOrMagic(fl) {
+  if (!fl) return false;
+  if (/\.pdf$/i.test(String(fl.name || "")) || String(fl.type || "").toLowerCase() === "application/pdf") return true;
+  try {
+    const head = new Uint8Array(await fl.slice(0, 5).arrayBuffer());
+    return head.length >= 4 && head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46;
+  } catch (_) {
+    return false;
+  }
+}
+
+function _trimUniformWhiteMargin(srcCv) {
+  const w = srcCv.width, h = srcCv.height;
+  if (!w || !h || w > h * 1.45) return srcCv;
+  const ctx = srcCv.getContext("2d", { willReadFrequently: true });
+  const data = ctx.getImageData(0, 0, w, h).data;
+  let minX = w, minY = h, maxX = 0, maxY = 0, found = false;
+  const step = Math.max(1, Math.floor(Math.min(w, h) / 400));
+  for (let y = 0; y < h; y += step) {
+    for (let x = 0; x < w; x += step) {
+      const i = (y * w + x) * 4;
+      if (data[i + 3] > 20 && (data[i] < 246 || data[i + 1] < 246 || data[i + 2] < 246)) {
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+        found = true;
+      }
+    }
+  }
+  if (!found) return srcCv;
+  const padPx = Math.max(2, step * 2);
+  minX = Math.max(0, minX - padPx);
+  minY = Math.max(0, minY - padPx);
+  maxX = Math.min(w - 1, maxX + padPx);
+  maxY = Math.min(h - 1, maxY + padPx);
+  const cw = maxX - minX + 1, ch = maxY - minY + 1;
+  if (cw < 80 || ch < 80 || (cw >= w * 0.94 && ch >= h * 0.94)) return srcCv;
+  const out = document.createElement("canvas");
+  out.width = cw;
+  out.height = ch;
+  out.getContext("2d").drawImage(srcCv, minX, minY, cw, ch, 0, 0, cw, ch);
+  return out;
+}
+
+async function _renderPdfFileToCanvases(fl) {
+  const pdfjs = window.pdfjsLib;
+  if (!pdfjs) throw new Error("PDF engine not loaded yet");
+  if (pdfjs.GlobalWorkerOptions && !pdfjs.GlobalWorkerOptions.workerSrc) {
+    pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+  }
+  const pdfBytes = await fl.arrayBuffer();
+  let doc;
+  try {
+    doc = await pdfjs.getDocument({ data: pdfBytes.slice(0) }).promise;
+  } catch (_) {
+    doc = await pdfjs.getDocument({ data: pdfBytes, disableWorker: true }).promise;
+  }
+  const baseName = String(fl.name || "card").replace(/\.[a-z0-9]+$/i, "");
+  const out = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const page = await doc.getPage(p);
+    const vp1 = page.getViewport({ scale: 1 });
+    const targetLong = Math.min(3400, Math.max(2400, Math.round(Math.max(vp1.width, vp1.height) * 4)));
+    const scale = Math.max(1.5, Math.min(6, targetLong / Math.max(1, Math.max(vp1.width, vp1.height))));
+    const vp = page.getViewport({ scale });
+    const cv = document.createElement("canvas");
+    cv.width = Math.max(1, Math.round(vp.width));
+    cv.height = Math.max(1, Math.round(vp.height));
+    const ctx = cv.getContext("2d", { willReadFrequently: true });
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    const trimmed = _trimUniformWhiteMargin(cv);
+    const suffix = doc.numPages > 1 ? `_p${p}` : "";
+    out.push({
+      img: trimmed,
+      w: trimmed.width,
+      h: trimmed.height,
+      name: `${baseName}${suffix}`,
+      release: () => {}
+    });
+    await _yieldFrame();
+  }
+  try { await doc.destroy(); } catch (_) {}
+  return out;
+}
+
+async function _decodeCardFilesToEntries(srcFiles) {
+  const entries = [];
+  for (const fl of srcFiles) {
+    if (!fl) continue;
+    if (await _isPdfFileOrMagic(fl)) {
+      const pdfPages = await _renderPdfFileToCanvases(fl);
+      entries.push(...pdfPages);
+    } else {
+      const dec = await _decodeFileFast(fl);
+      entries.push({ ...dec, name: String(fl.name || "card").replace(/\.[a-z0-9]+$/i, "") });
+    }
+  }
+  return entries;
+}
+
 async function restyleExistingCardInPlace(file, bw = false) {
-  const dec = await _decodeFileFast(file);
+  const decList = await _decodeCardFilesToEntries([file]);
+  const dec = decList[0];
+  if (!dec) throw new Error("Could not read selected ID file");
   try {
     const LABEL_RGB = [180, 94, 42];  // Current system label color: #B45E2A
     const VALUE_RGB = [11, 15, 20];   // Current system value ink:   #0b0f14
@@ -1342,21 +1447,22 @@ async function restyleExistingCardInPlace(file, bw = false) {
 }
 window.restyleExistingCardInPlace = restyleExistingCardInPlace;
 
-window.buildKeepAsIsA4Mirrored = async function(inputFiles = null, bw = false) {
-  const srcFiles = (Array.isArray(inputFiles) && inputFiles.length)
-    ? inputFiles.filter(Boolean)
+window.buildKeepAsIsA4Mirrored = async function(inputEntriesOrFiles = null, bw = false) {
+  const rawList = (Array.isArray(inputEntriesOrFiles) && inputEntriesOrFiles.length)
+    ? inputEntriesOrFiles.filter(Boolean)
     : ((Array.isArray(bulkFiles) && bulkFiles.length) ? bulkFiles.filter(Boolean) : files.filter(Boolean));
-  const slice5 = srcFiles.slice(0, 5);
-  if (!slice5.length) throw new Error("Select at least 1 card image first");
+  if (!rawList.length) throw new Error("Select at least 1 ID file (PDF or image) first");
   if (typeof window.buildA4Mirrored !== "function") {
     throw new Error("Mirrored A4 builder not ready");
   }
 
-  const decoded = await Promise.all(slice5.map(fl => _decodeFileFast(fl)));
+  const alreadyDecoded = rawList.every(x => x && x.img && x.w && x.h);
+  const decoded = alreadyDecoded ? rawList.slice(0, 5) : (await _decodeCardFilesToEntries(rawList)).slice(0, 5);
   const items = [];
   try {
     for (let i = 0; i < decoded.length; i++) {
       const dec = decoded[i];
+      const nm = String(dec.name || `ID_${i + 1}`);
       if (bw) {
         const tmpCv = document.createElement("canvas");
         tmpCv.width = dec.w; tmpCv.height = dec.h;
@@ -1364,36 +1470,30 @@ window.buildKeepAsIsA4Mirrored = async function(inputFiles = null, bw = false) {
         applyHighQualitySmoothing(tCtx);
         tCtx.drawImage(dec.img, 0, 0, dec.w, dec.h);
         _applyBwPortraitZonesOnCanvas(tmpCv);
-        items.push({
-          fcn: slice5[i].name.replace(/\.[a-z0-9]+$/i, ""),
-          file: slice5[i].name + "_bw",
-          canvas: tmpCv
-        });
+        items.push({ fcn: nm, file: nm + "_bw", canvas: tmpCv });
         await _yieldFrame();
+      } else if (dec.img instanceof HTMLCanvasElement) {
+        items.push({ fcn: nm, file: nm, canvas: dec.img });
       } else {
-        items.push({
-          fcn: slice5[i].name.replace(/\.[a-z0-9]+$/i, ""),
-          file: slice5[i].name,
-          bitmap: dec.img
-        });
+        items.push({ fcn: nm, file: nm, bitmap: dec.img });
       }
     }
     return await window.buildA4Mirrored(items);
   } finally {
-    decoded.forEach(d => { try { d.release(); } catch (_) {} });
+    if (!alreadyDecoded) decoded.forEach(d => { try { d.release(); } catch (_) {} });
   }
 };
 
 window._updateKeepAsIsBtnLabels = function() {
   const n = (Array.isArray(bulkFiles) && bulkFiles.length) ? bulkFiles.filter(Boolean).length : files.filter(Boolean).length;
-  const sfx = n > 0 ? ` (${n} ID${n > 1 ? "s" : ""})` : " (Up to 5 IDs)";
+  const sfx = n > 0 ? ` (${n} file${n > 1 ? "s" : ""})` : " (Up to 5 IDs)";
   const b1 = $("#ti-keep-a4-btn");
   const b2 = $("#ti-keep-a4-pdf-btn");
   const b3 = $("#ti-keep-a4-bw-btn");
   const b4 = $("#ti-keep-a4-bw-pdf-btn");
-  if (b1) b1.textContent = `🖼 Download Mirrored A4 JPG${sfx}`;
+  if (b1) b1.textContent = `🖼 Download Mirrored A4 PNG${sfx}`;
   if (b2) b2.textContent = `📄 Download Mirrored A4 PDF${sfx}`;
-  if (b3) b3.textContent = `◑ B&W Mirrored A4 JPG${sfx}`;
+  if (b3) b3.textContent = `◑ B&W Mirrored A4 PNG${sfx}`;
   if (b4) b4.textContent = `📑 B&W Mirrored A4 PDF${sfx}`;
 };
 
@@ -1405,23 +1505,28 @@ function injectInterchangeActionsUI() {
   wrap.id = "ti-keep-asis-box";
   wrap.style.cssText = "margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center";
   wrap.innerHTML = `
-    <button class="btn primary" type="button" id="ti-keep-a4-btn" style="padding:10px 15px;font-size:13.5px">🖼 Download Mirrored A4 JPG (Up to 5 IDs)</button>
+    <button class="btn primary" type="button" id="ti-keep-a4-btn" style="padding:10px 15px;font-size:13.5px">🖼 Download Mirrored A4 PNG (Up to 5 IDs)</button>
     <button class="btn primary" type="button" id="ti-keep-a4-pdf-btn" style="padding:10px 15px;font-size:13.5px">📄 Download Mirrored A4 PDF (Up to 5 IDs)</button>
-    <button class="btn o" type="button" id="ti-keep-a4-bw-btn" style="padding:10px 15px;font-size:13.5px">◑ B&amp;W Mirrored A4 JPG (Up to 5 IDs)</button>
+    <button class="btn o" type="button" id="ti-keep-a4-bw-btn" style="padding:10px 15px;font-size:13.5px">◑ B&amp;W Mirrored A4 PNG (Up to 5 IDs)</button>
     <button class="btn o" type="button" id="ti-keep-a4-bw-pdf-btn" style="padding:10px 15px;font-size:13.5px">📑 B&amp;W Mirrored A4 PDF (Up to 5 IDs)</button>
-    <small style="color:var(--muted);flex-basis:100%">Direct 5-slot Mirrored A4 (HD JPG or PDF).</small>
+    <small style="color:var(--muted);flex-basis:100%">Direct 5-slot Mirrored A4 — accepts PDF, PNG, JPG, WebP, or any ID file.</small>
   `;
   slotsEl.appendChild(wrap);
   const runKeepExport = async (bwMode, asPdf, btnEl) => {
     const srcFiles = (Array.isArray(bulkFiles) && bulkFiles.length) ? bulkFiles.filter(Boolean) : files.filter(Boolean);
-    if (!srcFiles.length) return toast("Select at least 1 card image first", "err");
+    if (!srcFiles.length) return toast("Select at least 1 ID file (PDF or image) first", "err");
     if (btnEl) btnEl.disabled = true;
+    let decodedAll = [];
     try {
-      const totalSheets = Math.ceil(srcFiles.length / 5);
+      ov("Reading selected ID file(s)…", 12);
+      await _yieldFrame();
+      decodedAll = await _decodeCardFilesToEntries(srcFiles);
+      if (!decodedAll.length) throw new Error("No valid ID pages or images found in selected files");
+      const totalSheets = Math.ceil(decodedAll.length / 5);
       if (asPdf) {
         const canvases = [];
         for (let s = 0; s < totalSheets; s++) {
-          const chunk = srcFiles.slice(s * 5, (s + 1) * 5);
+          const chunk = decodedAll.slice(s * 5, (s + 1) * 5);
           const pct = Math.round(((s + 0.35) / totalSheets) * 80);
           ov((bwMode ? "Building B&W Mirrored A4 PDF" : "Building Mirrored A4 PDF") + (totalSheets > 1 ? ` (Page ${s + 1}/${totalSheets})…` : "…"), pct);
           await _yieldFrame();
@@ -1429,16 +1534,16 @@ function injectInterchangeActionsUI() {
         }
         ov("Packaging printable A4 PDF…", 90);
         await _yieldFrame();
-        const pdfBlob = await window.faydaCanvasesToA4PdfBlob(canvases, srcFiles.length);
-        const fname = window.faydaBatchFileName(srcFiles.map(f => ({ file: f.name })), "pdf");
-        _downloadBlobFast(pdfBlob, fname);
+        const pdfBlob = await window.faydaCanvasesToA4PdfBlob(canvases, decodedAll.length);
+        const fname = window.faydaBatchFileName(decodedAll.map(d => ({ file: d.name })), "pdf");
+        _downloadBlobFast(pdfBlob, fname, false, bwMode ? "B&W Mirrored A4 (PDF)" : "Mirrored A4 (PDF)");
         ov("Done", 100);
         hideOv();
-        toast(`Downloaded Mirrored A4 PDF (${totalSheets} page${totalSheets > 1 ? "s" : ""}, ${srcFiles.length} ID${srcFiles.length > 1 ? "s" : ""}) ✓`, "ok");
+        toast(`Downloaded Mirrored A4 PDF (${totalSheets} page${totalSheets > 1 ? "s" : ""}, ${decodedAll.length} ID${decodedAll.length > 1 ? "s" : ""}) ✓`, "ok");
         return;
       }
       for (let s = 0; s < totalSheets; s++) {
-        const chunk = srcFiles.slice(s * 5, (s + 1) * 5);
+        const chunk = decodedAll.slice(s * 5, (s + 1) * 5);
         const pct = Math.round(((s + 0.35) / totalSheets) * 90);
         ov(
           (bwMode ? "Building B&W Mirrored A4" : "Building Mirrored A4") +
@@ -1449,19 +1554,18 @@ function injectInterchangeActionsUI() {
         const a4Cv = await window.buildKeepAsIsA4Mirrored(chunk, bwMode);
         await _yieldFrame();
         const blob = await window.faydaExportHdA4JpegBlob(a4Cv, chunk.length);
-        const fname = totalSheets > 1
-          ? window.faydaBatchFileName(chunk.map(f => ({ file: f.name })), "png")
-          : window.faydaBatchFileName(chunk.map(f => ({ file: f.name })), "png");
-        _downloadBlobFast(blob, fname);
+        const fname = window.faydaBatchFileName(chunk.map(d => ({ file: d.name })), "png");
+        _downloadBlobFast(blob, fname, false, bwMode ? "B&W Mirrored A4 (PNG)" : "Mirrored A4 (PNG)");
         if (s + 1 < totalSheets) await new Promise(res => setTimeout(res, 40));
       }
       ov("Done", 100);
       hideOv();
-      toast(`Downloaded ${totalSheets} Mirrored A4 JPG sheet${totalSheets > 1 ? "s" : ""} (${srcFiles.length} ID${srcFiles.length > 1 ? "s" : ""}) ✓`, "ok");
+      toast(`Downloaded ${totalSheets} Mirrored A4 PNG sheet${totalSheets > 1 ? "s" : ""} (${decodedAll.length} ID${decodedAll.length > 1 ? "s" : ""}) ✓`, "ok");
     } catch (err) {
       hideOv();
-      toast(err && err.message ? err.message : "Select card image(s) first", "err");
+      toast(err && err.message ? err.message : "Could not process selected ID file(s)", "err");
     } finally {
+      decodedAll.forEach(d => { try { d.release(); } catch (_) {} });
       if (btnEl) btnEl.disabled = false;
       if (typeof window._updateKeepAsIsBtnLabels === "function") window._updateKeepAsIsBtnLabels();
     }
