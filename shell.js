@@ -778,10 +778,21 @@ let U = Lg("user"),
     }
 
     if (act === "referral") {
-      openModal("Referral & Affiliate", `<p class="d" style="margin:0;text-align:center;padding:18px 0">Loading your referral code &amp; affiliate stats…</p>`);
+      openModal("Referral & Affiliate", `<p class="d" style="margin:0;text-align:center;padding:18px 0">Loading your referral code…</p>`);
       try {
-        const st = await api("referralStats", {});
-        const code = String(st.referralCode || (U && U.referralCode) || "").toUpperCase();
+        if (!U || !U.token) {
+          throw new Error("Please sign in again to view your referral code.");
+        }
+        let st = null;
+        if (window.FaydaBridge && typeof window.FaydaBridge.call === "function") {
+          st = await window.FaydaBridge.call("referralStats", { email: U.email, token: U.token });
+        } else {
+          st = await api("referralStats", {});
+        }
+        if (!st || typeof st !== "object") {
+          throw new Error("Run supabase-sql/fayda_v495_update.sql in Supabase SQL Editor to activate Referral & Affiliate.");
+        }
+        const code = String(st.referralCode || (U && U.referralCode) || "").trim().toUpperCase();
         if (U && code) {
           U.referralCode = code;
           U.referredBy = st.referredBy || "";
@@ -795,19 +806,21 @@ let U = Lg("user"),
         const activeRefs = refs.filter(r => r && r.activated).length;
         const earns = Array.isArray(st.earnings) ? st.earnings : [];
 
-        const webUrl = `${location.origin}${location.pathname}?ref=${encodeURIComponent(code)}`;
-        const botCache = _readTgBotCacheSafe();
-        const botU = String((botCache && botCache.botUsername) || _DEFAULT_TG_BOT_U || "").replace(/^@+/, "");
-        const botRefUrl = botU ? `https://t.me/${botU}?start=ref_${encodeURIComponent(code)}` : "";
-        const shareText = `Join Fayda Digital ID Converter with my referral code ${code}!\n${botRefUrl || webUrl}`;
-        const tgShareUrl = `https://t.me/share/url?url=${encodeURIComponent(botRefUrl || webUrl)}&text=${encodeURIComponent(`Use my Fayda referral code ${code}`)}`;
+        const botU = "NationalidFaydaconverter_bot";
+        const botRefHandle = code ? `@${botU} ${code}` : `@${botU}`;
+        const botRefUrl = code
+          ? `https://t.me/${botU}?start=ref_${encodeURIComponent(code)}`
+          : `https://t.me/${botU}`;
+        const tgShareUrl = `https://t.me/share/url?url=${encodeURIComponent(botRefUrl)}&text=${encodeURIComponent(
+          code ? `Join @${botU} using my referral code ${code}` : `Join @${botU}`
+        )}`;
 
         const canApplyRef = !st.referredBy && !st.hasDeposits;
         const applyBoxHtml = canApplyRef
           ? `<div style="border-top:1px solid var(--border);padding-top:12px;margin-top:4px">` +
-              `<label style="margin-top:0">Have a friend's referral code?</label>` +
+              `<label style="margin-top:0">Have a referral code?</label>` +
               `<div style="display:flex;gap:8px">` +
-                `<input id="ref-apply-inp" type="text" maxlength="16" placeholder="Enter code (e.g. FYD8K3M9Q)" style="margin:0;flex:1;text-transform:uppercase">` +
+                `<input id="ref-apply-inp" type="text" maxlength="16" placeholder="FYD8K3M9Q" style="margin:0;flex:1;text-transform:uppercase">` +
                 `<button type="button" id="ref-apply-btn" class="btn primary" style="white-space:nowrap">Apply</button>` +
               `</div>` +
             `</div>`
@@ -816,26 +829,25 @@ let U = Lg("user"),
         const earnRowsHtml = earns.length
           ? earns.slice(0, 20).map(e => {
               const isB = e.kind === "first_referral_bonus";
-              const title = isB ? "🎁 First Referral Bonus" : `💸 ${Number(e.ratePct || affRate)}% Affiliate Commission`;
+              const title = isB ? "🎁 First Referral Bonus" : `💸 ${Number(e.ratePct || affRate)}% Affiliate`;
               const sub = `${Number(e.depositEtb || 0).toFixed(0)} ETB deposit · ${new Date(e.ts || Date.now()).toLocaleDateString()}`;
               return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12.5px">` +
                 `<div><b>${title}</b><br><small style="color:var(--muted)">${sub}</small></div>` +
                 `<b style="color:var(--brand);white-space:nowrap">+${Number(e.rewardEtb || 0).toFixed(2)} ETB</b>` +
               `</div>`;
             }).join("")
-          : `<p class="d" style="margin:6px 0 0;font-size:12.5px;text-align:center">No referral earnings yet. Share your code to earn <b>${firstBonus} ETB</b> on your first referral + <b>${affRate}%</b> on every referred deposit!</p>`;
+          : `<p class="d" style="margin:6px 0 0;font-size:12.5px;text-align:center">No earnings yet. Share your link to earn <b>${firstBonus} ETB</b> + <b>${affRate}%</b>!</p>`;
 
         openModal("Referral & Affiliate", `
           <div style="display:grid;gap:12px">
             <div style="background:linear-gradient(135deg,#0f4c5c,#0b2a35);color:#ffffff;border-radius:14px;padding:14px 16px">
-              <div style="font-size:12px;opacity:.85;margin-bottom:4px">YOUR REFERRAL CODE</div>
+              <div style="font-size:11.5px;opacity:.85;margin-bottom:4px">@${botU} · REFERRAL CODE</div>
               <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
                 <span style="font-size:24px;font-weight:900;letter-spacing:2px;font-family:monospace">${_escTgHtml(code || "—")}</span>
                 <button type="button" id="ref-copy-code" class="btn fayda-mint" style="padding:7px 14px;font-size:13px">📋 Copy Code</button>
               </div>
-              <div style="margin-top:10px;font-size:12.5px;line-height:1.45;opacity:.92">
-                🎁 <b>${firstBonus} ETB</b> bonus on your first active referral<br>
-                💸 <b>${affRate}%</b> affiliate commission on every referred deposit
+              <div style="margin-top:8px;font-size:12.5px;line-height:1.45;opacity:.92">
+                🎁 <b>${firstBonus} ETB</b> first referral · 💸 <b>${affRate}%</b> on every deposit
               </div>
             </div>
 
@@ -855,39 +867,57 @@ let U = Lg("user"),
             </div>
 
             <div style="display:grid;gap:6px">
-              <label style="margin:0">Invite Link</label>
+              <label style="margin:0">Bot Referral Link (@${botU})</label>
               <div style="display:flex;gap:8px">
-                <input id="ref-web-url" type="text" readonly value="${_escTgHtml(webUrl)}" style="margin:0;flex:1;font-size:12px">
-                <button type="button" id="ref-copy-web" class="btn o" style="white-space:nowrap">Copy</button>
+                <input id="ref-bot-url" type="text" readonly value="${_escTgHtml(botRefUrl)}" style="margin:0;flex:1;font-size:12px">
+                <button type="button" id="ref-copy-bot" class="btn o" style="white-space:nowrap">Copy</button>
               </div>
-              ${botRefUrl ? `
-                <label style="margin:4px 0 0">Telegram Bot Invite Link</label>
-                <div style="display:flex;gap:8px">
-                  <input id="ref-bot-url" type="text" readonly value="${_escTgHtml(botRefUrl)}" style="margin:0;flex:1;font-size:12px">
-                  <button type="button" id="ref-copy-bot" class="btn o" style="white-space:nowrap">Copy</button>
-                </div>` : ""}
-              <a href="${_escTgHtml(tgShareUrl)}" target="_blank" rel="noopener noreferrer" class="tg-btn" style="text-align:center;text-decoration:none;margin-top:4px">✈ Share on Telegram</a>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:2px">
+                <button type="button" id="ref-copy-handle" class="btn o" style="flex:1;min-width:130px;font-size:12.5px">Copy @bot + Code</button>
+                <a href="${_escTgHtml(tgShareUrl)}" id="ref-share-tg" target="_blank" rel="noopener noreferrer" class="tg-btn" style="flex:1;min-width:130px;text-align:center;text-decoration:none">✈ Share on Telegram</a>
+              </div>
             </div>
 
             ${applyBoxHtml}
 
             <div>
-              <div style="font-weight:700;font-size:13px;margin-bottom:4px">Recent Affiliate &amp; Referral Earnings</div>
+              <div style="font-weight:700;font-size:13px;margin-bottom:4px">Recent Earnings</div>
               <div style="max-height:170px;overflow-y:auto">${earnRowsHtml}</div>
             </div>
           </div>
         `);
 
         const copyTxt = (val, msg) => {
-          if (navigator.clipboard) {
-            navigator.clipboard.writeText(val).then(() => notify(msg, "ok"), () => notify("Copied: " + val, "ok"));
+          const fallbackCopy = () => {
+            try {
+              const ta = document.createElement("textarea");
+              ta.value = val;
+              ta.setAttribute("readonly", "");
+              ta.style.cssText = "position:fixed;left:-9999px;opacity:0";
+              document.body.appendChild(ta);
+              ta.select();
+              document.execCommand("copy");
+              ta.remove();
+              notify(msg, "ok");
+            } catch (_) {
+              notify(val, "ok");
+            }
+          };
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+            navigator.clipboard.writeText(val).then(() => notify(msg, "ok"), fallbackCopy);
           } else {
-            notify("Code: " + val, "ok");
+            fallbackCopy();
           }
         };
         if (Q("#ref-copy-code")) Q("#ref-copy-code").onclick = () => copyTxt(code, "Referral code copied ✓");
-        if (Q("#ref-copy-web")) Q("#ref-copy-web").onclick = () => copyTxt(webUrl, "Invite link copied ✓");
-        if (Q("#ref-copy-bot")) Q("#ref-copy-bot").onclick = () => copyTxt(botRefUrl, "Telegram bot link copied ✓");
+        if (Q("#ref-copy-bot")) Q("#ref-copy-bot").onclick = () => copyTxt(botRefUrl, "Bot referral link copied ✓");
+        if (Q("#ref-copy-handle")) Q("#ref-copy-handle").onclick = () => copyTxt(botRefHandle, "Copied @bot + code ✓");
+        if (Q("#ref-share-tg")) {
+          Q("#ref-share-tg").onclick = e => {
+            e.preventDefault();
+            _openTgBotRedirect(tgShareUrl);
+          };
+        }
         if (Q("#ref-apply-btn")) {
           Q("#ref-apply-btn").onclick = async () => {
             const inp = Q("#ref-apply-inp");
@@ -896,7 +926,12 @@ let U = Lg("user"),
             const b = Q("#ref-apply-btn");
             if (b) { b.disabled = true; b.textContent = "Applying…"; }
             try {
-              await api("applyReferralCode", { referralCode: c });
+              if (window.FaydaBridge && typeof window.FaydaBridge.call === "function") {
+                await window.FaydaBridge.call("applyReferralCode", { email: U.email, token: U.token, referralCode: c });
+              } else {
+                const ar = await api("applyReferralCode", { referralCode: c });
+                if (!ar || !ar.ok) throw new Error("Could not apply referral code");
+              }
               try { localStorage.removeItem("fayda_ref_code"); } catch (_) {}
               notify("Referral code applied ✓", "ok");
               closeModal();
@@ -908,7 +943,11 @@ let U = Lg("user"),
           };
         }
       } catch (err) {
-        openModal("Referral & Affiliate", `<p class="d" style="color:#b91c1c;margin:0">${_escTgHtml((err && err.message) || "Run fayda_v494_update.sql in Supabase SQL Editor to enable Referral & Affiliate.")}</p>`);
+        const rawMsg = (err && err.message) || "";
+        const friendly = /Unknown action|referralStats/i.test(rawMsg)
+          ? "Run supabase-sql/fayda_v495_update.sql in Supabase SQL Editor to activate Referral & Affiliate."
+          : (rawMsg || "Could not load referral details.");
+        openModal("Referral & Affiliate", `<p class="d" style="color:#b91c1c;margin:0">${_escTgHtml(friendly)}</p>`);
       }
       return;
     }
@@ -2205,7 +2244,7 @@ let U = Lg("user"),
       }
       if (!code) {
         const sp = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.start_param;
-        const mSp = /^ref_([A-Za-z0-9]{4,20})$/i.exec(String(sp || ""));
+        const mSp = /^(?:ref_)?([A-Za-z0-9]{4,20})$/i.exec(String(sp || "").trim());
         if (mSp) code = mSp[1];
       }
       code = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -3445,7 +3484,7 @@ try {
     const showMissingAppBar = (detail) => {
       if (!bar) return;
       const esc = (s) => String(s || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-      const expectedUrl = new URL("./app.js?v=494", location.href).href;
+      const expectedUrl = new URL("./app.js?v=495", location.href).href;
       const msg = detail
         ? `app.js failed to load (${esc(detail)}). Upload app.js next to index.html (${esc(expectedUrl)}).`
         : `Note: app.js was not found in this folder (${esc(expectedUrl)}). Upload app.js alongside index.html to enable ID conversion.`;
