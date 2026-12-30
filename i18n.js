@@ -331,12 +331,12 @@
       so: "Ku dhaji SMS-ka Telebirr oo dhan ama lambarka rasiidka oo keliya (tusaale, DL96CHDNOW)",
       aa: "Telebirr SMS inkih hinnay rasiid lakko dibuk kulus (fkn. DL96CHDNOW)"
     },
-    "Auto-verifies amount & recipient (0902682361 / 0920889688).": {
-      am: "መጠኑን እና ተቀባዩን (0902682361 / 0920889688) በራስ-ሰር ያረጋግጣል።",
-      om: "Hanga maallaqaa fi fudhattuu (0902682361 / 0920889688) ofumaan mirkaneessa.",
-      ti: "መጠን ገንዘብን ተቐባልን (0902682361 / 0920889688) ብባዕሉ የረጋግጽ።",
-      so: "Si toos ah ayuu u xaqiijiyaa lacagta & qofka helay (0902682361 / 0920889688).",
-      aa: "Maalu kee beeyaa (0902682361 / 0920889688) isi-kih asmatisa."
+    "Auto-verifies amount & recipient (0920889688).": {
+      am: "መጠኑን እና ተቀባዩን (0920889688) በራስ-ሰር ያረጋግጣል።",
+      om: "Hanga maallaqaa fi fudhattuu (0920889688) ofumaan mirkaneessa.",
+      ti: "መጠን ገንዘብን ተቐባልን (0920889688) ብባዕሉ የረጋግጽ።",
+      so: "Si toos ah ayuu u xaqiijiyaa lacagta & qofka helay (0920889688).",
+      aa: "Maalu kee beeyaa (0920889688) isi-kih asmatisa."
     },
     "Verify & Add Balance": { am: "አረጋግጥ እና ሂሳብ ጨምር", om: "Mirkaneessi fi Herrega Dabali", ti: "ኣረጋግጽን ሂሳብ ወስኽን", so: "Xaqiiji & Ku Dar Hadhaaga", aa: "Asmat kee Maalu Osos" },
     "No deposits yet.": { am: "ገና ምንም ገንዘብ አልገባም።", om: "Galchiin ammaatti hin jiru.", ti: "ክሳብ ሕጂ ዝኣተወ ገንዘብ የለን።", so: "Weli lacag laguma dhigin.", aa: "Tonna maalu ma culusina." },
@@ -602,7 +602,7 @@
         aa: `PDF / Iskiriin / FAN PDF = ${m[1]} ETB · FAN Kaardi = ${m[2]} ETB`
       })[l]
     },
-    // Toasts: "Number copied: 0902682361"
+    // Toasts: "Number copied: 0920889688"
     {
       re: /^Number\s+copied:\s*(.+)$/i,
       fn: (m, l) => ({
