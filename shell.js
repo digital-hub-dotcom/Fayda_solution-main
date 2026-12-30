@@ -497,12 +497,106 @@ let U = Lg("user"),
     }
   }
 
-  window.faydaMiniAppDownload = async function (blobOrUrl, filename, tgLabel = "") {
+  function _safeTgDlFileName(name) {
+    const cleaned = String(name || "Document.pdf")
+      .replace(/[<>:"/\\|?*\x00-\x1f]/g, "_")
+      .replace(/\.\./g, "_")
+      .replace(/\s+/g, " ")
+      .trim();
+    return cleaned.slice(0, 120) || "Document.pdf";
+  }
+
+  function _saveDirectToDeviceStorage(httpsUrl, rawBlob, safeName, tg, chatBackedUp) {
+    // 1. Native Telegram Mini App downloadFile (Bot API 8.0+) -> direct phone/local storage popup
+    const canNativeDl = Boolean(
+      httpsUrl &&
+      /^https:\/\//i.test(httpsUrl) &&
+      tg &&
+      typeof tg.downloadFile === "function" &&
+      (typeof tg.isVersionAtLeast !== "function" || tg.isVersionAtLeast("8.0"))
+    );
+    if (canNativeDl) {
+      try {
+        tg.downloadFile({ url: httpsUrl, file_name: safeName }, (accepted) => {
+          if (accepted) {
+            notify(`⬇ Downloading ${safeName} to device storage ✓`, "ok");
+          } else {
+            notify(
+              chatBackedUp
+                ? `Download cancelled — copy also saved in Telegram chat`
+                : `Download cancelled`,
+              ""
+            );
+          }
+        });
+        return true;
+      } catch (_) {}
+    }
+
+    // 2. Fallback: native OS Web Share API (Save to Files / Drive / Gallery) from local Blob
+    if (rawBlob && rawBlob.size >= 100) {
+      try {
+        const mime = rawBlob.type || (/\.png$/i.test(safeName) ? "image/png" : (/\.jpe?g$/i.test(safeName) ? "image/jpeg" : "application/pdf"));
+        const f = new File([rawBlob], safeName, { type: mime });
+        if (navigator.share && navigator.canShare && navigator.canShare({ files: [f] })) {
+          navigator.share({ files: [f] }).then(() => {
+            notify(`Saved ${safeName} ✓`, "ok");
+          }).catch((e) => {
+            if (e && e.name === "AbortError") return;
+            if (httpsUrl && tg && typeof tg.openLink === "function") {
+              try { tg.openLink(httpsUrl, { try_instant_view: false }); notify(`Opening browser to save ${safeName}…`, "ok"); } catch (_) {}
+            }
+          });
+          return true;
+        }
+      } catch (_) {}
+    }
+
+    // 3. Fallback: open signed HTTPS download link in phone external browser (bypasses WebView sandbox)
+    if (httpsUrl && /^https:\/\//i.test(httpsUrl)) {
+      if (tg && typeof tg.openLink === "function") {
+        try {
+          tg.openLink(httpsUrl, { try_instant_view: false });
+          notify(`Opening browser to download ${safeName}…`, "ok");
+          return true;
+        } catch (_) {}
+      }
+      try {
+        window.open(httpsUrl, "_blank", "noopener,noreferrer");
+        notify(`Opening ${safeName} for download…`, "ok");
+        return true;
+      } catch (_) {}
+    }
+
+    // 4. Last resort: standard browser blob download (outside Telegram WebView sandbox)
+    if (rawBlob && rawBlob.size >= 100) {
+      const url = URL.createObjectURL(rawBlob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = safeName;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { try { a.remove(); URL.revokeObjectURL(url); } catch (_) {} }, 8000);
+      return true;
+    }
+    return false;
+  }
+
+  window.faydaMiniAppDownload = async function (blobOrUrl, filename, tgLabel = "", directHttpsUrl = "") {
     const cleanName = typeof window.faydaCleanFileName === "function"
       ? window.faydaCleanFileName(filename || "Document.pdf")
       : _cleanDisplayName(filename || "Document") + ".pdf";
+    const safeName = _safeTgDlFileName(cleanName);
     const tg = window.Telegram && window.Telegram.WebApp;
     const ma = window._faydaTgMiniApp;
+
+    // Fast path: History or pre-signed HTTPS file URL — download straight to phone without re-uploading
+    if (directHttpsUrl && /^https:\/\//i.test(directHttpsUrl)) {
+      const okDirect = _saveDirectToDeviceStorage(directHttpsUrl, null, safeName, tg, false);
+      if (okDirect) return;
+    }
+
     let rawBlob = null;
     try {
       if (blobOrUrl instanceof Blob) {
@@ -513,36 +607,53 @@ let U = Lg("user"),
     } catch (_) {}
     if (!rawBlob || rawBlob.size < 100) return notify("File unavailable", "err");
 
+    // Stage file via Supabase/Telegram to obtain a 7-day signed HTTPS URL required by WebApp.downloadFile
+    // (also backs up the file to the user's bot chat & History)
+    let signedUrl = "";
+    let chatBackedUp = false;
+    let outSafeName = safeName;
     if (tg && ma && ma.chatId && window.FaydaBridge && typeof window.FaydaBridge.call === "function") {
       if (!_miniAppDlBusy) {
         _miniAppDlBusy = true;
-        notify("Saving…");
+        notify("Preparing download…");
       }
       try {
-        const sendBlob = await _compressImageBlobIfLarge(rawBlob, cleanName, 4900000);
-        const baseCap = tgLabel ? `Fayda ${tgLabel} — ${cleanName}` : "";
+        const sendBlob = await _compressImageBlobIfLarge(rawBlob, safeName, 4900000);
+        const baseCap = tgLabel ? `Fayda ${tgLabel} — ${safeName}` : "";
         const r = await window.FaydaBridge.call("transferTelegram", {
           target: ma.chatId,
           username: ma.username || ma.chatId,
           chatId: ma.chatId,
           miniAppChatId: ma.chatId,
-          file: cleanName,
-          filename: cleanName,
+          file: safeName,
+          filename: safeName,
           caption: baseCap,
           blob: sendBlob
         });
         if (r && r.ok) {
+          chatBackedUp = true;
+          outSafeName = _safeTgDlFileName(r.filename || safeName);
+          if (r.downloadUrl && /^https:\/\//i.test(r.downloadUrl)) {
+            signedUrl = r.downloadUrl;
+          } else if (r.fileId && typeof window.FaydaBridge.call === "function") {
+            const _ext = /\.pdf$/i.test(outSafeName) ? "pdf" : (/\.jpe?g$/i.test(outSafeName) ? "jpg" : "png");
+            const _mime = _ext === "pdf" ? "application/pdf" : (_ext === "jpg" ? "image/jpeg" : "image/png");
+            const dlInfo = await window.FaydaBridge.call("telegramDownloadLink", {
+              fileId: r.fileId,
+              filename: outSafeName,
+              mime: _mime
+            }).catch(() => null);
+            if (dlInfo && dlInfo.ok && dlInfo.downloadUrl) signedUrl = dlInfo.downloadUrl;
+          }
           if (typeof window.faydaRecordDownloadHistory === "function") {
-            const _maExt = /\.pdf$/i.test(r.filename || cleanName) ? "pdf" : (/\.jpe?g$/i.test(r.filename || cleanName) ? "jpg" : "png");
-            window.faydaRecordDownloadHistory("telegram_send", r.filename || cleanName, {
+            const _maExt = /\.pdf$/i.test(outSafeName) ? "pdf" : (/\.jpe?g$/i.test(outSafeName) ? "jpg" : "png");
+            window.faydaRecordDownloadHistory("telegram_send", outSafeName, {
               tgSent: true,
               tgFileId: r.fileId || "",
-              downloadUrl: r.downloadUrl || "",
+              downloadUrl: signedUrl || r.downloadUrl || "",
               fileExt: _maExt
             });
           }
-          notify(`✈ Sent ${r.filename || cleanName} to your Telegram chat ✓`, "ok");
-          return;
         }
       } catch (_) {
       } finally {
@@ -550,23 +661,12 @@ let U = Lg("user"),
       }
     }
 
-    try {
-      const f = new File([rawBlob], cleanName, { type: rawBlob.type || "application/pdf" });
-      if (navigator.share && navigator.canShare && navigator.canShare({ files: [f] })) {
-        await navigator.share({ files: [f] });
-        notify("Saved ✓", "ok");
-        return;
-      }
-    } catch (e) {
-      if (e && e.name === "AbortError") return;
+    const saved = _saveDirectToDeviceStorage(signedUrl, rawBlob, outSafeName, tg, chatBackedUp);
+    if (!saved && chatBackedUp) {
+      notify(`✈ Saved ${outSafeName} to your Telegram chat ✓`, "ok");
+    } else if (!saved) {
+      notify("Could not start download — please try again", "err");
     }
-    const url = URL.createObjectURL(rawBlob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = cleanName;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { try { a.remove(); URL.revokeObjectURL(url); } catch (_) {} }, 8000);
   };
 
   const dlBlob = (blob, n, skipAutoTg = false, tgLabel = "") => {
@@ -4065,6 +4165,20 @@ try {
       return false;
     }
 
+    // Mini App fast path: trigger native WebApp.downloadFile directly on signed HTTPS URL
+    // (saves straight to phone storage with zero re-upload and no duplicate chat message)
+    if (window._faydaTgMiniApp && window._faydaTgMiniApp.active && typeof window.faydaMiniAppDownload === "function") {
+      try {
+        const probe = await fetch(dlUrl, { method: "HEAD" }).catch(() => null);
+        if (probe && (probe.status === 403 || probe.status === 410) && fileRec.tgFileId) {
+          const freshUrl = await refreshLink();
+          if (freshUrl) dlUrl = freshUrl;
+        }
+      } catch (_) {}
+      await window.faydaMiniAppDownload(null, outName, "", dlUrl);
+      return true;
+    }
+
     try {
       let resp = await fetch(dlUrl, { method: "GET" });
       if ((!resp.ok || resp.status === 403 || resp.status === 410) && fileRec.tgFileId) {
@@ -4074,18 +4188,14 @@ try {
       if (!resp.ok) throw new Error(`Download failed (HTTP ${resp.status})`);
       const blob = await resp.blob();
       if (!blob || blob.size < 100) throw new Error("Downloaded file is empty");
-      if (window._faydaTgMiniApp && window._faydaTgMiniApp.active && typeof window.faydaMiniAppDownload === "function") {
-        await window.faydaMiniAppDownload(blob, outName, "");
-      } else {
-        const u = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = u;
-        a.download = outName;
-        a.style.display = "none";
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(() => { try { a.remove(); URL.revokeObjectURL(u); } catch (_) {} }, 8000);
-      }
+      const u = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = u;
+      a.download = outName;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { try { a.remove(); URL.revokeObjectURL(u); } catch (_) {} }, 8000);
       if (notifyOnOk) notify(`Downloaded ${outName} ✓`, "ok");
       return true;
     } catch (err) {
@@ -5937,4 +6047,93 @@ async function rerenderAllHistoryToCurrentTemplate() {
   window.applySeamlessFaydaOverlays = function (_canvas) {
     /* Front & back card emblems, National ID header, and golden Fayda mark are rendered directly at their exact coordinates inside render(). */
   };
+  /* v514: Quick Control Buttons — PDF to ID Card (PNG) & FAN to ID Card (PNG) using default settings */
+  (function initQuickPngControls() {
+    const applyDefaultGenSettings = () => {
+      try {
+        // Default Output Color Mode: Color Photo
+        if (Q("#mode")) Q("#mode").value = "color";
+        document.querySelectorAll("#seg button").forEach(b => {
+          b.classList.toggle("on", b.dataset.m === "color");
+        });
+        // Default Template: 1. Classic Mint (No White Halo)
+        const tplSel = Q("#tpl-opt");
+        if (tplSel && tplSel.options && tplSel.options.length > 0) {
+          let defVal = tplSel.options[0].value;
+          for (let i = 0; i < tplSel.options.length; i++) {
+            const optTxt = String(tplSel.options[i].textContent || "");
+            if (/^1\.|classic\s+mint/i.test(optTxt)) {
+              defVal = tplSel.options[i].value;
+              break;
+            }
+          }
+          if (tplSel.value !== defVal) {
+            tplSel.value = defVal;
+            tplSel.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        }
+      } catch (_) {}
+    };
+
+    const syncQuickCtrlHighlight = () => {
+      const cur = typeof getCurTab === "function" ? getCurTab() : "";
+      const pdfBtn = Q("#qctrl-pdf-png");
+      const fanBtn = Q("#qctrl-fan-png");
+      if (pdfBtn) {
+        const isPdfOn = cur === "pdf" || cur === "bulk";
+        pdfBtn.classList.toggle("primary", isPdfOn);
+        pdfBtn.classList.toggle("o", !isPdfOn);
+      }
+      if (fanBtn) {
+        const isFanOn = cur === "fan";
+        fanBtn.classList.toggle("primary", isFanOn);
+        fanBtn.classList.toggle("o", !isFanOn);
+      }
+    };
+
+    const switchToMode = (tabKey, triggerPicker = false) => {
+      applyDefaultGenSettings();
+      const tabBtn = document.querySelector(`#tabs button[data-t="${tabKey}"]`);
+      if (tabBtn) tabBtn.click();
+      if (Q("#rs")) Q("#rs").classList.add("hide");
+      if (Q("#fs")) Q("#fs").classList.add("hide");
+      if (Q("#up")) Q("#up").classList.remove("hide");
+      setTimeout(() => {
+        applyDefaultGenSettings();
+        syncQuickCtrlHighlight();
+        if (tabKey === "pdf" && triggerPicker) {
+          const drop = document.querySelector("#slots .drop");
+          if (drop) drop.click();
+          else if (Q("#m3")) Q("#m3").click();
+        } else if (tabKey === "fan") {
+          const fanInp = Q("#fan");
+          if (fanInp && !fanInp.disabled) {
+            try { fanInp.focus(); } catch (_) {}
+          }
+        }
+      }, 60);
+    };
+
+    const pdfCtrl = Q("#qctrl-pdf-png");
+    const fanCtrl = Q("#qctrl-fan-png");
+    if (pdfCtrl) {
+      pdfCtrl.onclick = () => {
+        window._faydaQuickPngMode = "pdf";
+        switchToMode("pdf", true);
+        if (typeof notify === "function") notify("PDF to ID Card (PNG) · Default settings applied", "ok");
+      };
+    }
+    if (fanCtrl) {
+      fanCtrl.onclick = () => {
+        window._faydaQuickPngMode = "fan";
+        switchToMode("fan", false);
+        if (typeof notify === "function") notify("FAN to ID Card (PNG) · Default settings applied", "ok");
+      };
+    }
+    if (Q("#tabs")) {
+      Q("#tabs").addEventListener("click", () => setTimeout(syncQuickCtrlHighlight, 30));
+    }
+    setTimeout(syncQuickCtrlHighlight, 120);
+  })();
+
 })();
