@@ -279,6 +279,10 @@ let U = Lg("user"),
       white: 0,
       bg: t.bg,
       bgImage: t.bgImage || "",
+      frontBgImage: t.frontBgImage || "",
+      backBgImage: t.backBgImage || "",
+      isOriginal12: Boolean(t.isOriginal12),
+      useDirectBg: Boolean(t.useDirectBg),
       finStyle: t.finStyle,
       fanStyle: t.fanStyle
     };
@@ -6069,6 +6073,140 @@ async function rerenderAllHistoryToCurrentTemplate() {
     console.error(e);
     renderFallbackSlots();
   }
+
+  /* v517: Seamless Bot -> Mini App Auto-Convert (uses app.js engine directly, zero external server) */
+  (async function initBotAutoPngJob() {
+    try {
+      const sp = new URLSearchParams(location.search || "");
+      const botPdfTok = (sp.get("botpdf") || "").trim();
+      if (!botPdfTok) return;
+      const botName = (sp.get("botname") || "Fayda.pdf").trim();
+      const botMode = (sp.get("botmode") || "pdf2png").trim().toLowerCase();
+      const botPaid = sp.get("botpaid") === "1";
+      const botFcn = (sp.get("botfcn") || "").replace(/\D/g, "").slice(0, 16);
+
+      const dedupeKey = "fayda_botpdf_done_" + botPdfTok.slice(0, 48);
+      try {
+        if (sessionStorage.getItem(dedupeKey) === "1") return;
+        sessionStorage.setItem(dedupeKey, "1");
+      } catch (_) {}
+      try {
+        const cleanUrl = location.pathname + (location.hash || "#/home");
+        history.replaceState(null, "", cleanUrl);
+      } catch (_) {}
+
+      const tg = window.Telegram && window.Telegram.WebApp;
+      // 1. Auto-sign in with Telegram Mini App if not logged in yet
+      if ((!U || !U.token) && tg && tg.initData && window.FaydaBridge && typeof window.FaydaBridge.call === "function") {
+        notify("Signing in via Telegram…");
+        try {
+          const authRes = await window.FaydaBridge.call("tgMiniAppAuth", { initData: tg.initData });
+          if (authRes && authRes.token) {
+            _finishTgLogin(authRes, authRes.telegramUsername || authRes.telegramPhone || "");
+          }
+        } catch (authErr) {
+          notify((authErr && authErr.message) || "Please sign in first to convert your PDF", "err");
+          return;
+        }
+      }
+      if (!U || !U.token) {
+        notify("Sign in first, then tap Generate & Send ID Card (PNG) again", "err");
+        return;
+      }
+
+      // 2. Check balance if not already paid in bot
+      if (!botPaid && typeof gate === "function" && !gate(1)) return;
+
+      // 3. Apply default settings: Template #1 + Color Photo
+      try {
+        TID = 1;
+        Sv("tpl", 1);
+        setTpl();
+        drawTplPicker();
+        window._bwProfile = false;
+        window._whitePhotoHalo = false;
+        if (Q("#mode")) Q("#mode").value = "color";
+        document.querySelectorAll("#seg button").forEach(b => b.classList.toggle("on", b.dataset.m === "color"));
+      } catch (_) {}
+
+      // 4. Wait for app.js converter to be ready
+      for (let w = 0; w < 60 && typeof window.faydaConvertOtpToCard !== "function"; w++) {
+        await new Promise(r => setTimeout(r, 150));
+      }
+      if (typeof window.faydaConvertOtpToCard !== "function") {
+        notify("Converter engine failed to load — reload and try again", "err");
+        return;
+      }
+
+      // 5. Fetch the signed PDF from fayda-otp?dl=...
+      notify("Loading PDF & generating ID Card (PNG)…");
+      let otpBase = "https://uspcpkohblqmijsdhokg.supabase.co/functions/v1/fayda-otp";
+      try { otpBase = (window.FAYDA_OTP_API || localStorage.getItem("fayda_otp_api") || otpBase).trim(); } catch (_) {}
+      const pdfUrl = otpBase + "?dl=" + encodeURIComponent(botPdfTok);
+      const resp = await fetch(pdfUrl, { method: "GET", mode: "cors" });
+      if (!resp.ok) throw new Error("Could not load PDF from Telegram (HTTP " + resp.status + ")");
+      const pdfBytes = new Uint8Array(await resp.arrayBuffer());
+      if (pdfBytes.length < 100 || pdfBytes[0] !== 0x25 || pdfBytes[1] !== 0x50 || pdfBytes[2] !== 0x44 || pdfBytes[3] !== 0x46) {
+        throw new Error("Invalid PDF received from Telegram");
+      }
+      const pdfFile = new File([new Blob([pdfBytes], { type: "application/pdf" })], botName, { type: "application/pdf" });
+
+      // 6. Render ID Card using the exact Mini App app.js engine
+      if (location.hash !== "#/home") { location.hash = "#/home"; route(); }
+      const res = await window.faydaConvertOtpToCard(pdfFile, null, botFcn);
+      if (!res) throw new Error("ID Card conversion failed");
+
+      const f = res.fields || {};
+      const outStem = _cleanDisplayName(f.full_name_en || botName.replace(/\.pdf$/i, "") || botFcn || "Document");
+      const outPngName = outStem + ".png";
+      const nowMs = Date.now();
+      const entry = {
+        email: (U && U.email) || "guest",
+        clientId: _makeClientId(),
+        fcn: f.fan_number || botFcn || "—",
+        file: outStem,
+        kind: botMode === "fan2png" ? "otp_card" : "convert",
+        device: _detectDeviceLabel(),
+        tgSent: false,
+        seq: H.length + 1,
+        t: nowMs,
+        ts: nowMs,
+        expiresAt: nowMs + _HIST_TTL_MS,
+        profileMode: "color",
+        img: res.img || "",
+        hasImg: Boolean(res.img),
+        snap: res.snap || null
+      };
+      H.unshift(entry);
+      saveH();
+      _pushHistoryToCloud(entry, entry.img).catch(() => {});
+
+      if (!botPaid) {
+        spend(1, { fcn: entry.fcn, file: outStem, kind: "card" });
+      }
+      refresh();
+
+      // 7. Export crisp 5 MB HD PNG from #out & deliver straight to Telegram Chat Box + device
+      const outCanvas = Q("#out");
+      if (outCanvas && typeof outCanvas.toBlob === "function") {
+        const rawPng = await new Promise(resolve => outCanvas.toBlob(b => resolve(b), "image/png"));
+        if (rawPng && rawPng.size > 100) {
+          const targetBytes = typeof window.faydaTargetExportBytes === "function" ? window.faydaTargetExportBytes(1) : (5 * 1024 * 1024);
+          const hdPng = typeof window.faydaPadPngBlobToMinBytes === "function"
+            ? await window.faydaPadPngBlobToMinBytes(rawPng, targetBytes)
+            : rawPng;
+          if (typeof window.faydaMiniAppDownload === "function") {
+            await window.faydaMiniAppDownload(hdPng, outPngName, "ID Card (PNG)");
+          } else {
+            dlBlob(hdPng, outPngName, false, "ID Card (PNG)");
+          }
+          notify(`✅ ${outPngName} sent to your Chat Box ✓`, "ok");
+        }
+      }
+    } catch (err) {
+      notify((err && err.message) || "Bot auto-convert failed", "err");
+    }
+  })();
 })();
 
 
