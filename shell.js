@@ -533,7 +533,13 @@ let U = Lg("user"),
         });
         if (r && r.ok) {
           if (typeof window.faydaRecordDownloadHistory === "function") {
-            window.faydaRecordDownloadHistory("telegram_send", cleanName, { tgSent: true });
+            const _maExt = /\.pdf$/i.test(r.filename || cleanName) ? "pdf" : (/\.jpe?g$/i.test(r.filename || cleanName) ? "jpg" : "png");
+            window.faydaRecordDownloadHistory("telegram_send", r.filename || cleanName, {
+              tgSent: true,
+              tgFileId: r.fileId || "",
+              downloadUrl: r.downloadUrl || "",
+              fileExt: _maExt
+            });
           }
           notify(`✈ Sent ${r.filename || cleanName} to your Telegram chat ✓`, "ok");
           return;
@@ -1749,9 +1755,20 @@ let U = Lg("user"),
           throw new Error((r && r.error) || `Failed to send ${it.filename} to Telegram`);
         }
         if (r.sentTo) lastSentTo = r.sentTo;
+        if (r.fileId || r.downloadUrl) {
+          it._tgFileId = r.fileId || "";
+          it._downloadUrl = r.downloadUrl || "";
+        }
       }
       if (docsOnly.length && typeof window.faydaRecordDownloadHistory === "function") {
-        window.faydaRecordDownloadHistory("telegram_send", docsOnly[0].filename, { tgSent: true });
+        const _d0 = docsOnly[0];
+        const _d0Ext = /\.pdf$/i.test(_d0.filename || "") ? "pdf" : (/\.jpe?g$/i.test(_d0.filename || "") ? "jpg" : "png");
+        window.faydaRecordDownloadHistory("telegram_send", _d0.filename, {
+          tgSent: true,
+          tgFileId: _d0._tgFileId || "",
+          downloadUrl: _d0._downloadUrl || "",
+          fileExt: _d0Ext
+        });
       }
       return { ok: true, sentTo: lastSentTo, sentDocs: docsOnly };
     }
@@ -1791,9 +1808,20 @@ let U = Lg("user"),
           throw new Error((r && r.error) || "Failed to send PDF to Telegram");
         }
         if (r.sentTo) lastSentTo = r.sentTo;
+        if (r.fileId || r.downloadUrl) {
+          doc._tgFileId = r.fileId || "";
+          doc._downloadUrl = r.downloadUrl || "";
+        }
       }
       if (docs.length && typeof window.faydaRecordDownloadHistory === "function") {
-        window.faydaRecordDownloadHistory("telegram_send", docs[0].filename, { tgSent: true });
+        const _p0 = docs[0];
+        const _p0Ext = /\.pdf$/i.test(_p0.filename || "") ? "pdf" : (/\.jpe?g$/i.test(_p0.filename || "") ? "jpg" : "png");
+        window.faydaRecordDownloadHistory("telegram_send", _p0.filename, {
+          tgSent: true,
+          tgFileId: _p0._tgFileId || "",
+          downloadUrl: _p0._downloadUrl || "",
+          fileExt: _p0Ext
+        });
       }
       return { ok: true, sentTo: lastSentTo };
     }
@@ -2018,7 +2046,13 @@ let U = Lg("user"),
         });
         if (r && r.ok) {
           if (typeof window.faydaRecordDownloadHistory === "function") {
-            window.faydaRecordDownloadHistory("telegram_send", outName, { tgSent: true });
+            const _aExt = /\.pdf$/i.test(r.filename || outName) ? "pdf" : (/\.jpe?g$/i.test(r.filename || outName) ? "jpg" : "png");
+            window.faydaRecordDownloadHistory("telegram_send", r.filename || outName, {
+              tgSent: true,
+              tgFileId: r.fileId || "",
+              downloadUrl: r.downloadUrl || "",
+              fileExt: _aExt
+            });
           }
           notify(`✈ Sent ${kindLabel} to Telegram (${r.sentTo || username}) ✓`, "ok");
         } else if (r && r.needsStart) {
@@ -3929,6 +3963,9 @@ try {
       profileMode: entry.profileMode || "color",
       device: entry.device,
       tgSent: Boolean(entry.tgSent),
+      tgFileId: String(entry.tgFileId || ""),
+      downloadUrl: String(entry.downloadUrl || ""),
+      fileExt: String(entry.fileExt || ""),
       t: tMs,
       img: thumb || ""
     });
@@ -3936,6 +3973,9 @@ try {
       entry.cloudId = r.item.id;
       entry.expiresAt = r.item.expiresAt || entry.expiresAt;
       entry.hasImg = Boolean(r.item.hasImg || entry.img);
+      if (r.item.tgFileId) entry.tgFileId = r.item.tgFileId;
+      if (r.item.downloadUrl) entry.downloadUrl = r.item.downloadUrl;
+      if (r.item.fileExt) entry.fileExt = r.item.fileExt;
       saveH(true);
     } else if (r && r.error) {
       console.warn("History cloud sync warning:", r.error);
@@ -3944,44 +3984,162 @@ try {
 
   let _lastDlLogKey = "";
   let _lastDlLogAt = 0;
+  function _matchHistKey(a, b) {
+    const na = _cleanDisplayName(a || "").toLowerCase().replace(/[^a-z0-9\u1200-\u137f]+/g, "");
+    const nb = _cleanDisplayName(b || "").toLowerCase().replace(/[^a-z0-9\u1200-\u137f]+/g, "");
+    return Boolean(na && nb && na === nb);
+  }
+
+  function _resolveHistorySibling(rec, kindFilter = "") {
+    if (!rec || !Array.isArray(H)) return null;
+    const fcnClean = String(rec.fcn || "").replace(/\D/g, "");
+    const fileStr = rec.file || "";
+    let bestImg = null;
+    let bestFile = null;
+    for (const h of H) {
+      if (!h || h === rec) continue;
+      const hFcn = String(h.fcn || "").replace(/\D/g, "");
+      const sameFcn = fcnClean.length >= 8 && hFcn.length >= 8 && fcnClean === hFcn;
+      const sameName = _matchHistKey(fileStr, h.file || "");
+      if (!sameFcn && !sameName) continue;
+      if (kindFilter === "file") {
+        if (h.tgFileId || h.downloadUrl) return h;
+      } else if (kindFilter === "img") {
+        if (h.img && h.img.length > 50) return h;
+        if (!bestImg && (h.hasImg || h.cloudId)) bestImg = h;
+      } else {
+        if (h.img && h.img.length > 50) return h;
+        if (!bestImg && h.hasImg) bestImg = h;
+        if (!bestFile && (h.tgFileId || h.downloadUrl)) bestFile = h;
+      }
+    }
+    return bestImg || bestFile || null;
+  }
+
+  async function _downloadHistoryTgFile(rec, notifyOnOk = true) {
+    if (!rec) return false;
+    const fileRec = (rec.tgFileId || rec.downloadUrl) ? rec : _resolveHistorySibling(rec, "file");
+    if (!fileRec) return false;
+    const ext = String(fileRec.fileExt || (/\.png$/i.test(fileRec.file || "") ? "png" : (/\.jpe?g$/i.test(fileRec.file || "") ? "jpg" : "pdf"))).toLowerCase();
+    const outName = `${_cleanDisplayName(rec.file || fileRec.file || rec.fcn || "Document")}.${ext}`;
+    const mime = ext === "png" ? "image/png" : (ext === "jpg" ? "image/jpeg" : "application/pdf");
+
+    let dlUrl = fileRec.downloadUrl || "";
+    const refreshLink = async () => {
+      if (!fileRec.tgFileId || !window.FaydaBridge || typeof window.FaydaBridge.call !== "function") return "";
+      const r = await window.FaydaBridge.call("telegramDownloadLink", {
+        fileId: fileRec.tgFileId,
+        filename: outName,
+        mime
+      }).catch(() => null);
+      if (r && r.ok && r.downloadUrl) {
+        fileRec.downloadUrl = r.downloadUrl;
+        if (rec !== fileRec && !rec.downloadUrl) rec.downloadUrl = r.downloadUrl;
+        saveH(true);
+        return r.downloadUrl;
+      }
+      return "";
+    };
+
+    if (!dlUrl && fileRec.tgFileId) {
+      dlUrl = await refreshLink();
+    }
+    if (!dlUrl) {
+      notify("Download link unavailable for this item", "err");
+      return false;
+    }
+
+    try {
+      let resp = await fetch(dlUrl, { method: "GET" });
+      if ((!resp.ok || resp.status === 403 || resp.status === 410) && fileRec.tgFileId) {
+        const freshUrl = await refreshLink();
+        if (freshUrl) resp = await fetch(freshUrl, { method: "GET" });
+      }
+      if (!resp.ok) throw new Error(`Download failed (HTTP ${resp.status})`);
+      const blob = await resp.blob();
+      if (!blob || blob.size < 100) throw new Error("Downloaded file is empty");
+      if (window._faydaTgMiniApp && window._faydaTgMiniApp.active && typeof window.faydaMiniAppDownload === "function") {
+        await window.faydaMiniAppDownload(blob, outName, "");
+      } else {
+        const u = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = u;
+        a.download = outName;
+        a.style.display = "none";
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { try { a.remove(); URL.revokeObjectURL(u); } catch (_) {} }, 8000);
+      }
+      if (notifyOnOk) notify(`Downloaded ${outName} ✓`, "ok");
+      return true;
+    } catch (err) {
+      try { window.open(dlUrl, "_blank", "noopener"); return true; } catch (_) {}
+      notify((err && err.message) || "Could not download file", "err");
+      return false;
+    }
+  }
+
   window.faydaRecordDownloadHistory = function (kind, filename, optsOrBlob) {
     if (!U || !U.token) return;
-    const cleanFile = _cleanDisplayName(filename || "Document");
+    const rawFn = String(filename || "Document");
+    const inferredExt = /\.pdf$/i.test(rawFn) ? "pdf" : (/\.jpe?g$/i.test(rawFn) ? "jpg" : (/\.png$/i.test(rawFn) ? "png" : ""));
+    const cleanFile = _cleanDisplayName(rawFn);
     const k = `${kind}|${cleanFile}`;
-    if (k === _lastDlLogKey && Date.now() - _lastDlLogAt < 1800) return;
+    if (k === _lastDlLogKey && Date.now() - _lastDlLogAt < 1800) {
+      if (optsOrBlob && (optsOrBlob.tgFileId || optsOrBlob.downloadUrl) && H[0] && _matchHistKey(H[0].file, cleanFile)) {
+        if (optsOrBlob.tgFileId) H[0].tgFileId = optsOrBlob.tgFileId;
+        if (optsOrBlob.downloadUrl) H[0].downloadUrl = optsOrBlob.downloadUrl;
+        if (optsOrBlob.fileExt || inferredExt) H[0].fileExt = optsOrBlob.fileExt || inferredExt;
+        saveH(true);
+        _pushHistoryToCloud(H[0], H[0].img || false).catch(() => {});
+      }
+      return;
+    }
     _lastDlLogKey = k;
     _lastDlLogAt = Date.now();
 
     const fcnVal = (optsOrBlob && optsOrBlob.fcn)
       || (window.lastData && (window.lastData.fan_number || window.lastData.id_number))
-      || (H[0] && _cleanDisplayName(H[0].file) === cleanFile ? H[0].fcn : "")
+      || (H.find(x => x && x.fcn && x.fcn !== "—" && _matchHistKey(x.file, cleanFile)) || {}).fcn
       || "—";
     const nowMs = Date.now();
+    const sibMatch = H.find(x => x && (
+      (String(fcnVal).replace(/\D/g, "").length >= 8 && String(x.fcn || "").replace(/\D/g, "") === String(fcnVal).replace(/\D/g, ""))
+      || _matchHistKey(x.file, cleanFile)
+    ) && ((x.img && x.img.length > 50) || x.hasImg));
+
+    let imgData = "";
+    if (optsOrBlob && typeof optsOrBlob.img === "string" && optsOrBlob.img.length > 50) {
+      imgData = optsOrBlob.img;
+    } else if (sibMatch && sibMatch.img && sibMatch.img.length > 50) {
+      imgData = sibMatch.img;
+    }
+
     const entry = {
       clientId: _makeClientId(),
       email: U.email || "",
       fcn: String(fcnVal),
       file: cleanFile,
       kind: kind || "download_pdf",
-      profileMode: (optsOrBlob && optsOrBlob.profileMode) || "color",
+      profileMode: (optsOrBlob && optsOrBlob.profileMode) || (sibMatch && sibMatch.profileMode) || "color",
       device: _detectDeviceLabel(),
       tgSent: Boolean(kind === "telegram_send" || (optsOrBlob && optsOrBlob.tgSent)),
+      tgFileId: String((optsOrBlob && optsOrBlob.tgFileId) || ""),
+      downloadUrl: String((optsOrBlob && optsOrBlob.downloadUrl) || ""),
+      fileExt: String((optsOrBlob && optsOrBlob.fileExt) || inferredExt || ""),
       t: nowMs,
       ts: nowMs,
       expiresAt: nowMs + _HIST_TTL_MS,
-      img: "",
-      hasImg: false
+      img: imgData,
+      hasImg: Boolean(imgData || (sibMatch && sibMatch.hasImg)),
+      snap: (sibMatch && sibMatch.snap) || null
     };
-    if (optsOrBlob && typeof optsOrBlob.img === "string" && optsOrBlob.img.length > 50) {
-      entry.img = optsOrBlob.img;
-      entry.hasImg = true;
-    }
     H.unshift(entry);
     saveH(true);
     if (Q("#p-history") && !Q("#p-history").classList.contains("hide")) {
       try { hist(); } catch (_) {}
     }
-    _pushHistoryToCloud(entry, entry.img ? entry.img : false).catch(() => {});
+    _pushHistoryToCloud(entry, imgData ? imgData : false).catch(() => {});
   };
 
   function _mergeCloudHistory(cloudMeta) {
@@ -4018,6 +4176,9 @@ try {
         profileMode: cm.profileMode || (local && local.profileMode) || "color",
         device: cm.device || (local && local.device) || "Desktop",
         tgSent: Boolean(cm.tgSent || (local && local.tgSent)),
+        tgFileId: String(cm.tgFileId || (local && local.tgFileId) || ""),
+        downloadUrl: String(cm.downloadUrl || (local && local.downloadUrl) || ""),
+        fileExt: String(cm.fileExt || (local && local.fileExt) || ""),
         hasImg: Boolean(cm.hasImg || (local && local.img)),
         img: (local && local.img) || "",
         snap: (local && local.snap) || null,
@@ -4354,15 +4515,20 @@ async function rerenderAllHistoryToCurrentTemplate() {
       const k = pg * rp + i;
       const selOrder = [...sel].sort((x, y) => x - y).indexOf(k);
       const rowBadge = selOrder >= 0 ? `<span class="badge" style="margin-left:6px;background:var(--brand);color:#fff;padding:2px 6px;border-radius:6px;font-size:11px">Row ${selOrder + 1}</span>` : "";
-      const hasAnyImg = Boolean(h.img || h.hasImg);
+      const _sibImg = (h.img || h.hasImg) ? h : _resolveHistorySibling(h, "img");
+      const _sibFile = (h.tgFileId || h.downloadUrl) ? h : _resolveHistorySibling(h, "file");
+      const hasAnyImg = Boolean(_sibImg && (_sibImg.img || _sibImg.hasImg));
+      const hasTgFile = Boolean(_sibFile && (_sibFile.tgFileId || _sibFile.downloadUrl));
+      const _pvImgSrc = h.img || (_sibImg && _sibImg.img) || "";
       const isShown = window._histRevealed.has(k);
       const dispFile = _cleanDisplayName(h.file || h.fcn || "Document");
+      const _fileExtLbl = String((_sibFile && _sibFile.fileExt) || (/\.png$/i.test(h.file || "") ? "PNG" : (/\.jpe?g$/i.test(h.file || "") ? "JPG" : "PDF"))).toUpperCase();
       const eyeBtn = hasAnyImg
         ? `<button class="btn o" style="padding:4px 8px;font-size:12px;line-height:1" data-eye="${k}" type="button" aria-label="View">${isShown ? "🙈" : "👁"}</button>`
         : "";
       const previewBox = (hasAnyImg && isShown)
-        ? (h.img
-            ? `<div style="margin-top:6px"><img src="${h.img}" alt="${_escTgHtml(dispFile)}" style="max-width:210px;width:100%;border-radius:8px;border:1px solid var(--border);display:block"></div>`
+        ? (_pvImgSrc
+            ? `<div style="margin-top:6px"><img src="${_pvImgSrc}" alt="${_escTgHtml(dispFile)}" style="max-width:210px;width:100%;border-radius:8px;border:1px solid var(--border);display:block"></div>`
             : `<div style="margin-top:6px;font-size:12px;color:var(--muted)">Loading preview…</div>`)
         : "";
       const leftLabel = _fmtDaysLeft(h);
@@ -4374,9 +4540,14 @@ async function rerenderAllHistoryToCurrentTemplate() {
       const editRowBtn = (h.snap && h.snap.fields)
         ? `<button class="btn o" style="padding:4px 7px;font-size:11.5px;line-height:1" data-edit="${k}" type="button" title="Edit ID Details" aria-label="Edit ID Details">✏️</button>`
         : "";
+      const _origFileBtn = hasTgFile
+        ? `<a href="#" data-dlfile="${k}" style="color:#5b21b6;font-weight:700;text-decoration:none" title="Download saved ${_fileExtLbl} file">↓ ${hasAnyImg ? "Orig" : _fileExtLbl}</a>`
+        : "";
       const dlLinks = hasAnyImg
-        ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><a href="#" data-d="${k}" style="color:var(--brand);font-weight:700;text-decoration:none">↓ PNG</a><a href="#" data-dp="${k}" style="color:var(--brand);font-weight:700;text-decoration:none">↓ PDF</a><a href="#" data-tg="${k}" style="color:#0284c7;font-weight:700;text-decoration:none">✈ TG</a>${(() => { const pm = _getHistProfObj(h); return `<button class="btn o" style="padding:4px 8px;font-size:11.5px;white-space:nowrap;${pm.style}" data-bw="${k}" type="button">${pm.label}</button>`; })()}${editRowBtn}${eyeBtn}</div>`
-        : `<span style="color:${h.tgSent ? "#0369a1" : "#b45309"};font-size:12px;font-weight:600" title="${h.tgSent ? "Copy saved in Telegram chat" : "No card image stored in cloud — re-convert or check Telegram"}">${h.tgSent ? "In Telegram" : "No image"}</span>`;
+        ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><a href="#" data-d="${k}" style="color:var(--brand);font-weight:700;text-decoration:none">↓ PNG</a><a href="#" data-dp="${k}" style="color:var(--brand);font-weight:700;text-decoration:none">↓ PDF</a>${_origFileBtn}<a href="#" data-tg="${k}" style="color:#0284c7;font-weight:700;text-decoration:none">✈ TG</a>${(() => { const pm = _getHistProfObj(h); return `<button class="btn o" style="padding:4px 8px;font-size:11.5px;white-space:nowrap;${pm.style}" data-bw="${k}" type="button">${pm.label}</button>`; })()}${editRowBtn}${eyeBtn}</div>`
+        : (hasTgFile
+            ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><a href="#" data-dlfile="${k}" style="color:var(--brand);font-weight:700;text-decoration:none">↓ ${_fileExtLbl}</a><a href="#" data-tg="${k}" style="color:#0284c7;font-weight:700;text-decoration:none">✈ TG</a></div>`
+            : `<span style="color:${h.tgSent ? "#0369a1" : "#b45309"};font-size:12px;font-weight:600" title="${h.tgSent ? "Copy saved in Telegram chat" : "No stored file found — re-convert or check Telegram"}">${h.tgSent ? "In Telegram" : "No image"}</span>`);
       return `<tr><td><label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="checkbox" data-k="${k}" ${sel.has(k) ? "checked" : ""} style="width:auto"><b>#${k + 1}</b>${rowBadge}</label></td><td style="word-break:break-word;overflow-wrap:anywhere"><b>${_escTgHtml(dispFile)}</b><br><small style="color:var(--muted)">${_escTgHtml(h.fcn || "—")}</small>${previewBox}</td><td>${_kindBadgeHtml(h.kind, h.tgSent)}${devTxt}</td><td>${_fmtHistDate(h)}<br><small style="color:${leftColor};font-weight:600;white-space:nowrap">${leftLabel}</small></td><td>${dlLinks}</td></tr>`;
     }).join("") : `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:28px">No history in the last 7 days.</td></tr>`;
     Q("#hp").textContent = `Page ${pg + 1} of ${Math.max(1, Math.ceil(H.length / rp))}`;
@@ -4397,8 +4568,9 @@ async function rerenderAllHistoryToCurrentTemplate() {
       } else {
         window._histRevealed.add(idx);
         const rec = H[idx];
-        if (rec && !rec.img && rec.cloudId) {
-          _ensureHistoryRowImage(rec).then(() => hist());
+        const target = (rec && (rec.img || rec.cloudId)) ? rec : _resolveHistorySibling(rec, "img");
+        if (target && !target.img && target.cloudId) {
+          _ensureHistoryRowImage(target).then(() => hist());
         }
       }
       hist();
@@ -4428,14 +4600,29 @@ async function rerenderAllHistoryToCurrentTemplate() {
   }
 
   Q("#hb").onclick = async e => {
-    const c = e.target.closest("[data-k]"), d = e.target.closest("[data-d]"), dp = e.target.closest("[data-dp]"), tg = e.target.closest("[data-tg]");
+    const c = e.target.closest("[data-k]"), d = e.target.closest("[data-d]"), dp = e.target.closest("[data-dp]"), tg = e.target.closest("[data-tg]"), dlf = e.target.closest("[data-dlfile]");
+    if (dlf) {
+      e.preventDefault();
+      const _fRec = H[+dlf.dataset.dlfile];
+      if (!_fRec) return;
+      await _downloadHistoryTgFile(_fRec, true);
+      return;
+    }
     if (tg) {
       e.preventDefault();
       const _tIdx = +tg.dataset.tg;
       const _tRec = H[_tIdx];
       if (!_tRec) return;
-      const _tImg = _tRec.img || await _ensureHistoryRowImage(_tRec);
-      if (!_tImg) return notify("Card image unavailable", "err");
+      const _tImgSrc = _tRec.img || await _ensureHistoryRowImage(_tRec) || await _ensureHistoryRowImage(_resolveHistorySibling(_tRec, "img"));
+      if (!_tImgSrc) {
+        const _tFileRec = (_tRec.tgFileId || _tRec.downloadUrl) ? _tRec : _resolveHistorySibling(_tRec, "file");
+        if (_tFileRec) {
+          const okDl = await _downloadHistoryTgFile(_tFileRec, true);
+          if (okDl) return;
+        }
+        return notify("Card image unavailable", "err");
+      }
+      const _tImg = _tImgSrc;
       const _tName = _cleanDisplayName(_tRec.file || _tRec.fcn);
       if (typeof window.openFaydaTelegramSend === "function") {
         window.openFaydaTelegramSend({
@@ -4455,7 +4642,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
       e.preventDefault();
       const _dRec = H[+d.dataset.d];
       if (!_dRec) return;
-      const _dImg = _dRec.img || await _ensureHistoryRowImage(_dRec);
+      const _dImg = _dRec.img || await _ensureHistoryRowImage(_dRec) || await _ensureHistoryRowImage(_resolveHistorySibling(_dRec, "img"));
       if (!_dImg) return notify("Card image unavailable", "err");
       const _dPaid = await window.faydaEnsureEditDownloadPaid([_dRec], "download");
       if (!_dPaid || !_dPaid.ok) return;
@@ -4466,7 +4653,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
       e.preventDefault();
       const _pRec = H[+dp.dataset.dp];
       if (!_pRec) return;
-      const _pImg = _pRec.img || await _ensureHistoryRowImage(_pRec);
+      const _pImg = _pRec.img || await _ensureHistoryRowImage(_pRec) || await _ensureHistoryRowImage(_resolveHistorySibling(_pRec, "img"));
       if (!_pImg) return notify("Card image unavailable", "err");
       const _pPaid = await window.faydaEnsureEditDownloadPaid([_pRec], "download");
       if (!_pPaid || !_pPaid.ok) return;
@@ -4501,7 +4688,12 @@ async function rerenderAllHistoryToCurrentTemplate() {
       if (bwBtn.dataset.busy === "1") return;
       const idx = +bwBtn.dataset.bw;
       const rec = H[idx];
-      if (!rec || !rec.img) return;
+      if (!rec) return;
+      if (!rec.img) {
+        const _bwImg = await _ensureHistoryRowImage(rec) || await _ensureHistoryRowImage(_resolveHistorySibling(rec, "img"));
+        if (_bwImg) rec.img = _bwImg;
+      }
+      if (!rec.img) return;
       bwBtn.dataset.busy = "1";
       bwBtn.disabled = true;
       bwBtn.textContent = "…";

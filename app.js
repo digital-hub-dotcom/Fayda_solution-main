@@ -6225,9 +6225,9 @@ async function render(rawF, bw) {
     : v("id_number").trim();
   txb(`FIN ${finFmt}`, 118, 536, 22, INK, "800", "left", 218);
 
-  /* Bottom Legal Disclaimer */
-  txb("ይህ መታወቂያ ጠፍቶ ካገኛችሁት በአቅራቢያዎ ላለ ፖሊስ ጣቢያ ወይም ለተቋሙ ያስረክቡ። ለተጨማሪ 9779 ላይ ይደውሉ ወይም id.et/cardprint ይጎብኙ።", 55, 579, 12.2, "#1f2937", "600", "left", 690);
-  txb("If lost and found, please return to nearby police station or to the institution. Call 9779 or visit id.et/cardprint for more.", 55, 597, 12.2, "#1f2937", "600", "left", 690);
+  /* Bottom Legal Disclaimer (v507: enlarged font for clarity, safely left of SN box at x=764) */
+  txb("ይህ መታወቂያ ጠፍቶ ካገኛችሁት በአቅራቢያዎ ላለ ፖሊስ ጣቢያ ወይም ለተቋሙ ያስረክቡ። ለተጨማሪ 9779 ላይ ይደውሉ ወይም id.et/cardprint ይጎብኙ።", 55, 576, 15.2, "#111827", "800", "left", 696);
+  txb("If lost and found, please return to nearby police station or to the institution. Call 9779 or visit id.et/cardprint for more.", 55, 601, 15.2, "#111827", "800", "left", 696);
 
   /* Serial Number (SN) White Box (Bottom-Right) */
   roundRectPath(cb, sx(764), sy(564), sx(200), sy(36), 7);

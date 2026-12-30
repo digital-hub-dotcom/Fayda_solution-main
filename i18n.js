@@ -69,14 +69,14 @@
     // Login / Sign Up / Forgot Password
     "National ID": { am: "ብሔራዊ መታወቂያ", om: "Waraqaa Eenyummaa Biyyaalessaa", ti: "ብሔራዊ መንነት", so: "Aqoonsiga Qaranka", aa: "Ayyuntiinoh Sumaaqita" },
     "Fayda": { am: "ፋይዳ", om: "Fayda", ti: "ፋይዳ", so: "Fayda", aa: "Fayda" },
-    "National ID Convertor Portal": {
+    "National ID Converter Portal": {
       am: "የብሔራዊ መታወቂያ መለወጫ ፖርታል",
       om: "Poortaalii Jijjiirraa Waraqaa Eenyummaa",
       ti: "ፖርታል መቀየሪ ብሔራዊ መንነት",
       so: "Barta Beddelka Aqoonsiga Qaranka",
       aa: "Ayyuntiinoh Sumaaqitah Milaagih Booxa"
     },
-    "National ID Convertor": {
+    "National ID Converter": {
       am: "የብሔራዊ መታወቂያ መለወጫ",
       om: "Jijjiiraa Waraqaa Eenyummaa",
       ti: "መቀየሪ ብሔራዊ መንነት",
