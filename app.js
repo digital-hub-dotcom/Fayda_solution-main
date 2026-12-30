@@ -1024,13 +1024,65 @@ async function _padPdfBlobToMinBytes(blob, minBytes) {
   }
 }
 
-// v447: HD A4 Mirrored JPEG export (600 DPI 4960x7016 @ q=0.99; >15 MB for 5 merged cards)
-window.faydaExportHdA4JpegBlob = async function(a4Cv) {
-  return await _canvasToBlobAsync(a4Cv, "image/png");
+// v516: Exact 5 MB per card target sizing (1=5MB, 2=10MB, 3=15MB, 4=20MB, 5=25MB) + lossless HD PNG/PDF
+const _MB_BYTES = 1024 * 1024;
+window.faydaTargetExportBytes = function(cardCount = 1) {
+  const n = Math.max(1, Math.min(5, Math.round(Number(cardCount) || 1)));
+  return n * 5 * _MB_BYTES;
 };
 
-// v447: HD 210x297 mm A4 PDF builder (~2.05 MB single-card PDF, >15.5 MB for 5-card merged PDF)
-window.faydaCanvasesToA4PdfBlob = async function(canvases) {
+let _pngCrcTable = null;
+function _crc32Bytes(u8) {
+  if (!_pngCrcTable) {
+    _pngCrcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      _pngCrcTable[n] = c >>> 0;
+    }
+  }
+  let crc = 0xffffffff;
+  for (let i = 0; i < u8.length; i++) crc = _pngCrcTable[(crc ^ u8[i]) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+async function _padPngBlobToMinBytes(blob, minBytes) {
+  if (!blob || !minBytes || blob.size >= minBytes) return blob;
+  try {
+    const u8 = new Uint8Array(await blob.arrayBuffer());
+    // Verify PNG signature & trailing IEND chunk (12 bytes: 00 00 00 00 49 45 4E 44 AE 42 60 82)
+    if (u8.length < 33 || u8[0] !== 0x89 || u8[1] !== 0x50 || u8[2] !== 0x4e || u8[3] !== 0x47) return blob;
+    const iendPos = u8.length - 12;
+    if (u8[iendPos + 4] !== 0x49 || u8[iendPos + 5] !== 0x45 || u8[iendPos + 6] !== 0x4e || u8[iendPos + 7] !== 0x44) return blob;
+    const need = minBytes - u8.length;
+    if (need <= 12) return blob;
+    const dataLen = need - 12;
+    const typeAndData = new Uint8Array(4 + dataLen);
+    // Safe-to-copy private ancillary chunk "fAYd"
+    typeAndData[0] = 0x66; typeAndData[1] = 0x41; typeAndData[2] = 0x59; typeAndData[3] = 0x64;
+    const crc = _crc32Bytes(typeAndData);
+    const lenBuf = new Uint8Array(4);
+    new DataView(lenBuf.buffer).setUint32(0, dataLen, false);
+    const crcBuf = new Uint8Array(4);
+    new DataView(crcBuf.buffer).setUint32(0, crc, false);
+    const padded = new Blob([u8.subarray(0, iendPos), lenBuf, typeAndData, crcBuf, u8.subarray(iendPos)], { type: "image/png" });
+    try { padded._unpaddedBlob = blob; } catch (_) {}
+    return padded;
+  } catch (_) {
+    return blob;
+  }
+}
+window.faydaPadPngBlobToMinBytes = _padPngBlobToMinBytes;
+window.faydaPadPdfBlobToMinBytes = _padPdfBlobToMinBytes;
+
+// v516: HD A4 PNG export (600 DPI 4960x7016 lossless PNG, scaled 5 MB per card: 5/10/15/20/25 MB)
+window.faydaExportHdA4JpegBlob = async function(a4Cv, cardCount = 1) {
+  const raw = await _canvasToBlobAsync(a4Cv, "image/png");
+  return await _padPngBlobToMinBytes(raw, window.faydaTargetExportBytes(cardCount));
+};
+
+// v516: HD 210x297 mm A4 PDF builder (crisp 600 DPI, scaled 5 MB per card: 5/10/15/20/25 MB)
+window.faydaCanvasesToA4PdfBlob = async function(canvases, cardCount = 1) {
   if (!window.jspdf || !window.jspdf.jsPDF) {
     throw new Error("PDF library still loading.");
   }
@@ -1040,31 +1092,35 @@ window.faydaCanvasesToA4PdfBlob = async function(canvases) {
   const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4", compress: false });
   const pw = doc.internal.pageSize.getWidth();
   const ph = doc.internal.pageSize.getHeight();
-  const q = list.length >= 2 ? 0.92 : 0.96;
   for (let i = 0; i < list.length; i++) {
     if (i > 0) doc.addPage("a4", "p");
-    doc.addImage(list[i].toDataURL("image/jpeg", q), "JPEG", 0, 0, pw, ph, undefined, "NONE");
+    doc.addImage(list[i].toDataURL("image/jpeg", 0.99), "JPEG", 0, 0, pw, ph, undefined, "NONE");
     await _yieldFrame();
   }
-  return doc.output("blob");
+  const rawBlob = doc.output("blob");
+  const effectiveCards = Math.max(1, Number(cardCount) || list.length || 1);
+  return await _padPdfBlobToMinBytes(rawBlob, window.faydaTargetExportBytes(effectiveCards));
 };
 
-// v447: HD Normal Card PDF builder (~2.05 MB crisp CR80 PDF)
-window.faydaCardImageToPdfBlob = async function(src) {
+// v516: HD Normal Card PDF builder (lossless PNG embed inside crisp CR80 PDF, 5 MB target per card)
+window.faydaCardImageToPdfBlob = async function(src, cardCount = 1) {
   if (!window.jspdf || !window.jspdf.jsPDF) {
     throw new Error("PDF library is still loading.");
   }
   let dataUrl = "";
+  let fmt = "PNG";
   let iw = 0, ih = 0;
   if (typeof src === "string") {
     dataUrl = src;
+    fmt = /^data:image\/png/i.test(src) ? "PNG" : "JPEG";
     const im = await loadDataImg(src);
     iw = im ? (im.naturalWidth || im.width || 2400) : 2400;
     ih = im ? (im.naturalHeight || im.height || 1500) : 1500;
   } else if (src && typeof src.toDataURL === "function") {
     iw = src.width || 2400;
     ih = src.height || 1500;
-    dataUrl = src.toDataURL("image/jpeg", 0.99);
+    dataUrl = src.toDataURL("image/png");
+    fmt = "PNG";
   } else {
     throw new Error("No card image available.");
   }
@@ -1073,8 +1129,9 @@ window.faydaCardImageToPdfBlob = async function(src) {
   const pageW = isPair ? +(pageH * (iw / ih)).toFixed(2) : 85.6;
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation: "l", unit: "mm", format: [pageW, pageH], compress: false });
-  doc.addImage(dataUrl, "JPEG", 0, 0, pageW, pageH, undefined, "NONE");
-  return doc.output("blob");
+  doc.addImage(dataUrl, fmt, 0, 0, pageW, pageH, undefined, "NONE");
+  const rawBlob = doc.output("blob");
+  return await _padPdfBlobToMinBytes(rawBlob, window.faydaTargetExportBytes(cardCount));
 };
 
 async function _decodeFileFast(fl) {
@@ -3879,7 +3936,7 @@ const loadDataImg = src => new Promise(res => {
 const CW = 2400, CH = 1500, GAP = 168;
 function to3MBJpeg(canvas) {
   // v440: Crisp native high-quality JPEG without 5MB synchronous dummy-byte padding freeze
-  return canvas.toDataURL("image/jpeg", 0.96);
+  return canvas.toDataURL("image/jpeg", 0.99);
 }
 const sx = x => (x / 1000) * CW;
 const sy = y => (y / 624) * CH;
@@ -3898,7 +3955,7 @@ function roundRectPath(c, x, y, w, h, r) {
 
 /* Procedural Mint-Teal Guilloche Security Background */
 function drawGuillocheBg(c, isBack) {
-  if (window.TPL && window.TPL.isOriginal12) {
+  if (window.TPL && (window.TPL.isOriginal12 || window.TPL.useDirectBg)) {
     const origIm = isBack ? window._origBackBgImg : window._origFrontBgImg;
     if (origIm && origIm.complete && origIm.naturalWidth > 0) {
       c.save();
@@ -6448,7 +6505,8 @@ $("#dl").onclick = async () => {
       const paidRes = await window.faydaEnsureEditDownloadPaid("live", "download");
       if (!paidRes || !paidRes.ok) return;
     }
-    const blob = await _canvasToBlobAsync($("#out"), "image/png");
+    const rawPng = await _canvasToBlobAsync($("#out"), "image/png");
+    const blob = await _padPngBlobToMinBytes(rawPng, window.faydaTargetExportBytes(1));
     _downloadBlobFast(blob, `${safeName()}.png`, false, "Normal Card (PNG)");
     toast("Downloaded Normal Card PNG ✓", "ok");
   } catch (_) {
@@ -6540,7 +6598,7 @@ if ($("#dl-a4-pdf")) {
       if (!batch) {
         await _yieldFrame();
         const a4 = await buildA4Mirrored();
-        const blob = await window.faydaCanvasesToA4PdfBlob([a4]);
+        const blob = await window.faydaCanvasesToA4PdfBlob([a4], 1);
         _downloadBlobFast(blob, `${safeName()}.pdf`, false, "Merged A4 Mirrored (PDF)");
         toast("Downloaded Merged A4 Mirrored PDF ✓", "ok");
         return;

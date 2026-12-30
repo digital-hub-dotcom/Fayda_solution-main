@@ -1030,14 +1030,6 @@
         </div>
 
         <div class="card">
-          <div id="quick-png-controls" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-            <button id="qctrl-pdf-png" class="btn o" type="button" style="flex:1 1 210px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border-radius:12px;font-weight:700;font-size:13.5px;" title="Switch to PDF to ID Card (PNG) using default settings">
-              <span>📄→🪪</span><span>PDF to ID Card (PNG)</span>
-            </button>
-            <button id="qctrl-fan-png" class="btn o" type="button" style="flex:1 1 210px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border-radius:12px;font-weight:700;font-size:13.5px;" title="Switch to FAN to ID Card (PNG) using default settings">
-              <span>#→🪪</span><span>FAN to ID Card (PNG)</span>
-            </button>
-          </div>
           <div id="tabs">
             <button data-t="fan" type="button"># Convert using FAN</button>
             <button data-t="two" type="button">3 Screenshot Basic ID</button>
@@ -1110,7 +1102,7 @@
             <button class="btn primary" id="dl-a4-pdf" type="button">⬇ Download Merged A4 Mirrored (PDF)</button>
             <button class="btn o" id="dl" type="button">⬇ Download Normal Card PNG</button>
             <button class="btn o" id="dl-pdf" type="button">⬇ Download Normal Card PDF</button>
-            <button class="btn primary" id="dl-tg" type="button">✈ Send to Telegram</button>
+            <button class="btn primary" id="dl-tg" type="button">✈ Send to Chat Box</button>
             <button class="btn o" id="rs-edit-btn" type="button">✏️ Edit</button>
             <button class="btn o hide" id="dl-otp-pdf" type="button">⬇ Download Fayda PDF (10 ETB)</button>
             <button class="btn o hide" id="dl-all-sep" type="button">⬇ Download All Separate PNGs</button>
@@ -1142,7 +1134,7 @@
             <button class="btn o" id="hj" type="button">⬇ Separate PNGs</button>
             <button class="btn o" id="hsp" type="button">⬇ Separate PDFs</button>
             <button class="btn o" id="hp2" type="button">🖨 Print A4</button>
-            <button class="btn primary" id="htg" type="button">✈ Send to Telegram</button>
+            <button class="btn primary" id="htg" type="button">✈ Send to Chat Box</button>
             <button class="btn o" id="hpv" type="button">👁 Preview</button>
             <button class="btn o" id="h-col" type="button">● Color</button>
             <button class="btn o" id="h-bw" type="button">◑ B&amp;W</button>
@@ -1331,7 +1323,7 @@
     window.__APP_JS_MISSING__ = false;
     window.__APP_JS_LOAD_ERROR__ = "";
     window.__loadFaydaAppJs = function () {
-      var urls = ["./app.js?v=515", "./app.js?v=515&r=" + Date.now(), "./app.js"];
+      var urls = ["./app.js?v=516", "./app.js?v=516&r=" + Date.now(), "./app.js"];
       return new Promise(function (resolve) {
         if (typeof TABS !== "undefined" && typeof drawSlots === "function") {
           window.__APP_JS_MISSING__ = false;
@@ -1369,11 +1361,11 @@
       });
     };
   </script>
-  <script src="./app.js?v=515" onerror="window.__APP_JS_MISSING__=true;window.__APP_JS_LOAD_ERROR__='Failed to load ./app.js?v=515';"></script>
-  <script src="fayda-bridge.js?v=515"></script>
+  <script src="./app.js?v=516" onerror="window.__APP_JS_MISSING__=true;window.__APP_JS_LOAD_ERROR__='Failed to load ./app.js?v=516';"></script>
+  <script src="fayda-bridge.js?v=516"></script>
   <script>window.DEFAULT_PAY=window.DEFAULT_PAY||[["Telebirr — Ermias Firew","Ermias Firew Mulugeta","0920889688","Pay using Telebirr mobile money"]];</script>
-<script src="i18n.js?v=515"></script>
-<script src="shell.js?v=515"></script>
+<script src="i18n.js?v=516"></script>
+<script src="shell.js?v=516"></script>
 <script>
   window.addEventListener("load", function () {
     if (document.querySelector("section.pg:not(.hide)")) return;
