@@ -2080,6 +2080,18 @@ let U = Lg("user"),
       try { document.body.classList.add("is-tg-miniapp"); } catch (_) {}
 
       const u = tg.initDataUnsafe && tg.initDataUnsafe.user;
+      const _validCustPages = ["home", "history", "pdf", "pricing", "template", "buy"];
+      const _curHashPage = (location.hash.slice(2) || "").split(/[/?]/)[0].toLowerCase();
+      const _spRaw = String((tg.initDataUnsafe && tg.initDataUnsafe.start_param) || "").trim().toLowerCase();
+      const _qpRaw = String(new URLSearchParams(location.search).get("page") || "").trim().toLowerCase();
+      const _deepPage = _validCustPages.includes(_curHashPage)
+        ? _curHashPage
+        : (_validCustPages.includes(_spRaw) ? _spRaw : (_validCustPages.includes(_qpRaw) ? _qpRaw : ""));
+      if (_deepPage) {
+        window._faydaTgTargetHash = "#/" + _deepPage;
+        if (_curHashPage !== _deepPage) location.hash = "#/" + _deepPage;
+      }
+
       if (u && u.id) {
         const cid = String(u.id);
         const uname = u.username ? ("@" + String(u.username).replace(/^@+/, "")) : "";
@@ -2731,7 +2743,11 @@ let U = Lg("user"),
     P = [];
     Sv("purch", P);
     Sv("users_db", { [U.email.toLowerCase()]: { email: U.email, name: U.name, status: "active", telegramUsername: uname, telegramPhone: phone, authProvider: "telegram", ...B } });
-    location.hash = "#/home";
+    const _validAfterTg = ["home", "history", "pdf", "pricing", "template", "buy"];
+    const _hAfter = (location.hash.slice(2) || "").split(/[/?]/)[0].toLowerCase();
+    const _keepHash = window._faydaTgTargetHash || (_validAfterTg.includes(_hAfter) ? ("#/" + _hAfter) : "#/home");
+    delete window._faydaTgTargetHash;
+    location.hash = _keepHash;
     route();
     syncFromCloud();
   }
