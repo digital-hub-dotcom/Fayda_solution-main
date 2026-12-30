@@ -6047,8 +6047,9 @@ async function rerenderAllHistoryToCurrentTemplate() {
   window.applySeamlessFaydaOverlays = function (_canvas) {
     /* Front & back card emblems, National ID header, and golden Fayda mark are rendered directly at their exact coordinates inside render(). */
   };
-  /* v514: Quick Control Buttons — PDF to ID Card (PNG) & FAN to ID Card (PNG) using default settings */
+  /* v515: Quick Control Buttons — PDF to ID Card (PNG) & FAN to ID Card (PNG) using default settings */
   (function initQuickPngControls() {
+    const Q = s => (typeof document !== "undefined" ? document.querySelector(s) : null);
     const applyDefaultGenSettings = () => {
       try {
         // Default Output Color Mode: Color Photo
@@ -6120,14 +6121,14 @@ async function rerenderAllHistoryToCurrentTemplate() {
       pdfCtrl.onclick = () => {
         window._faydaQuickPngMode = "pdf";
         switchToMode("pdf", true);
-        if (typeof notify === "function") notify("PDF to ID Card (PNG) · Default settings applied", "ok");
+        if (typeof window.notify === "function") window.notify("PDF to ID Card (PNG) · Default settings applied", "ok"); else if (typeof notify === "function") notify("PDF to ID Card (PNG) · Default settings applied", "ok");
       };
     }
     if (fanCtrl) {
       fanCtrl.onclick = () => {
         window._faydaQuickPngMode = "fan";
         switchToMode("fan", false);
-        if (typeof notify === "function") notify("FAN to ID Card (PNG) · Default settings applied", "ok");
+        if (typeof window.notify === "function") window.notify("FAN to ID Card (PNG) · Default settings applied", "ok"); else if (typeof notify === "function") notify("FAN to ID Card (PNG) · Default settings applied", "ok");
       };
     }
     if (Q("#tabs")) {
