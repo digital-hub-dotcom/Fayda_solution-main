@@ -1024,11 +1024,12 @@ async function _padPdfBlobToMinBytes(blob, minBytes) {
   }
 }
 
-// v516: Exact 5 MB per card target sizing (1=5MB, 2=10MB, 3=15MB, 4=20MB, 5=25MB) + lossless HD PNG/PDF
+// v528: Exact 4 MB per card target sizing (1=4MB, 2=8MB, 3=12MB, 4=16MB, 5=20MB) + lossless HD PNG/PDF
 const _MB_BYTES = 1024 * 1024;
+window.DEFAULT_CARD_RENDER_API_URL = window.DEFAULT_CARD_RENDER_API_URL || "https://fayda-render-api.onrender.com";
 window.faydaTargetExportBytes = function(cardCount = 1) {
   const n = Math.max(1, Math.min(5, Math.round(Number(cardCount) || 1)));
-  return n * 5 * _MB_BYTES;
+  return n * 4 * _MB_BYTES;
 };
 
 let _pngCrcTable = null;
@@ -5800,7 +5801,9 @@ async function render(rawF, bw) {
   window._bwProfile = profileBw;
   window._lastRenderData = { ...f };
   const keepWhite = !!(window.TPL && window.TPL.white);
-  const lc = "#B45E2A";
+  const _isTpl2 = !!(window.TPL && (String(window.TPL.id) === "2" || /template\s*#?\s*2|cool\s*mint/i.test(String(window.TPL.name || ""))));
+  const lc = _isTpl2 ? "#8E9F6E" : "#B45E2A";
+  const _nidCol = _isTpl2 ? "#0F5F6B" : "#0b4f64";
 
   const F = (sz, w = "800") => `${w === "600" ? "800" : w} ${Math.round((sz * 1.12) * (CW / 1000))}px "Noto Sans Ethiopic","Plus Jakarta Sans",sans-serif`;
   const v = k => cleanFieldVal(f && f[k] != null ? String(f[k]).trim() : "");
@@ -5876,8 +5879,8 @@ async function render(rawF, bw) {
     cf.drawImage(imgFlag, sx(62), sy(19.5), sx(142), sy(74.5));
   }
   drawNationalIdBadge(cf, sx(774), sy(58), sx(38));
-  txf("ብሔራዊ መታወቂያ", 884, 50, 17.5, "#0b4f64", "700", "center", 166);
-  txf("National ID", 884, 76, 21.5, "#0b4f64", "700", "center", 166);
+  txf("ብሔራዊ መታወቂያ", 884, 50, 17.5, _nidCol, "700", "center", 166);
+  txf("National ID", 884, 76, 21.5, _nidCol, "700", "center", 166);
   cf.restore();
 
   /* Header text */
@@ -6242,12 +6245,12 @@ async function render(rawF, bw) {
   };
 
   const MAX_ADDR_Y = 492; // Leaves 18u clear margin above FIN white box at sy(510)
-  let addrLayout = buildAddrLayout(25.5, 25.5, 27, 44);
+  let addrLayout = buildAddrLayout(27.5, 27.5, 29, 44);
   if (addrLayout.lastY > MAX_ADDR_Y) {
-    addrLayout = buildAddrLayout(25.5, 22.5, 24, 34);
+    addrLayout = buildAddrLayout(27.5, 24.5, 26, 36);
   }
   if (addrLayout.lastY > MAX_ADDR_Y) {
-    for (const fsz of [24, 22.5, 21, 19.5, 18.5]) {
+    for (const fsz of [25.5, 24, 22.5, 21, 19.5, 18.5]) {
       const candidate = buildAddrLayout(fsz, fsz * 0.96, fsz * 1.04, fsz * 1.38);
       addrLayout = candidate;
       if (candidate.lastY <= MAX_ADDR_Y) break;
@@ -6283,8 +6286,8 @@ async function render(rawF, bw) {
   txb(`FIN ${finFmt}`, 118, 536, 22, INK, "800", "left", 218);
 
   /* Bottom Legal Disclaimer (v507: enlarged font for clarity, safely left of SN box at x=764) */
-  txb("ይህ መታወቂያ ጠፍቶ ካገኛችሁት በአቅራቢያዎ ላለ ፖሊስ ጣቢያ ወይም ለተቋሙ ያስረክቡ። ለተጨማሪ 9779 ላይ ይደውሉ ወይም id.et/cardprint ይጎብኙ።", 55, 576, 15.2, "#111827", "800", "left", 696);
-  txb("If lost and found, please return to nearby police station or to the institution. Call 9779 or visit id.et/cardprint for more.", 55, 601, 15.2, "#111827", "800", "left", 696);
+  txb("ይህ መታወቂያ ጠፍቶ ካገኛችሁት በአቅራቢያዎ ላለ ፖሊስ ጣቢያ ወይም ለተቋሙ ያስረክቡ። ለተጨማሪ 9779 ላይ ይደውሉ ወይም id.et/cardprint ይጎብኙ።", 55, 577, 12.2, "#111827", "800", "left", 692);
+  txb("If lost and found, please return to nearby police station or to the institution. Call 9779 or visit id.et/cardprint for more.", 55, 597, 12.2, "#111827", "800", "left", 692);
 
   /* Serial Number (SN) White Box (Bottom-Right) */
   roundRectPath(cb, sx(764), sy(564), sx(200), sy(36), 7);
