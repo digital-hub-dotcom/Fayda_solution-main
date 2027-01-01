@@ -2008,7 +2008,7 @@ let U = Lg("user"),
       const savedUser = SET.tgUsername || SET.tgChatId || "";
       const needsSetup = !savedUser || !SET.tgBotStarted;
       const mode = opts.mode || "card"; // "card" | "a4" | "pdf"
-      const title = opts.title || "Send to Chat Box";
+      const title = opts.title || "Download All";
       const packInfoHtml = mode === "pdf"
         ? ""
         : `<div style="background:var(--subtle);border:1px solid var(--border);border-radius:10px;padding:9px 12px;font-size:12px;line-height:1.55;margin-bottom:10px">` +
@@ -2102,7 +2102,7 @@ let U = Lg("user"),
       if (Q("#tt-go-pdf")) Q("#tt-go-pdf").onclick = () => runSendFlow(true);
     }
 
-    async function _openUnifiedTelegramSend(customTitle = "Send to Chat Box") {
+    async function _openUnifiedTelegramSend(customTitle = "Download All") {
       const outCv = Q("#out");
       const hasLive = Boolean(outCv && outCv.width >= 100 && outCv.height >= 100);
       const batch = Array.isArray(window._lastBulkItems) && window._lastBulkItems.length > 1 ? window._lastBulkItems : null;
@@ -2198,7 +2198,7 @@ let U = Lg("user"),
           ? rawBlob
           : await _compressImageBlobIfLarge(rawBlob, outName, 26 * 1024 * 1024);
         if (!sendBlob || sendBlob.size > MAX_AUTO_BYTES) {
-          notify(`Downloaded ${kindLabel} locally (too large to auto-send — use Send to Chat Box)`, "err");
+          notify(`Downloaded ${kindLabel} locally (too large to auto-send — use Download All)`, "err");
           return;
         }
 
@@ -3410,8 +3410,8 @@ let U = Lg("user"),
   const FALLBACK_TABS = {
     three: { h: "3 Screenshots", d: "Upload Front, Back, and Profile photos", s: ["Front", "Back", "Profile"] },
     two: { h: "Front, Back & Profile Screenshots", d: "Upload Front, Back, and Profile screenshots", s: ["Front", "Back", "Profile"] },
-    pdf: { h: "Upload PDF", d: "Upload your official Fayda PDF file", s: ["Fayda PDF"] },
-    fan: { h: "Convert using FAN", d: "16-digit FAN → OTP → PDF / ID Card.", s: [] },
+    pdf: { h: "PDF to ID Card", d: "Upload your official Fayda PDF file", s: ["Fayda PDF"] },
+    fan: { h: "FAN to ID Card", d: "16-digit FAN → OTP → PDF / ID Card.", s: [] },
 swap: { h: "Order in Mirrored A4", d: "Free 5-slot Mirrored A4 (PDF, PNG, JPG, or any file).", s: ["ID File(s) — PDF, PNG, JPG, or Any File"], freeSwap: 1, multi: 1 }
   };
 
@@ -3700,7 +3700,7 @@ swap: { h: "Order in Mirrored A4", d: "Free 5-slot Mirrored A4 (PDF, PNG, JPG, o
   if (hasApp) {
     try { sessionStorage.removeItem("fayda_app_retry_once"); } catch (_) {}
     Object.assign(TABS.two, { h: "3 Screenshot Basic ID", d: "Upload Profile, Front, and Back screenshots", s: ["Profile", "Front", "Back"] });
-    TABS.fan = { h: "Convert using FAN", d: "Enter your 16-digit FAN number to receive an OTP and get your Fayda PDF / ID card.", s: [] };
+    TABS.fan = { h: "FAN to ID Card", d: "Enter your 16-digit FAN number to receive an OTP and get your Fayda PDF / ID card.", s: [] };
 try {
       const _pick = pick;
       pick = function (d, f, allFiles) { _pick(d, f, allFiles); cnt(); };
@@ -4836,7 +4836,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
       if (typeof window.openFaydaTelegramSend === "function") {
         window.openFaydaTelegramSend({
           mode: "card",
-          title: "Send to Chat Box",
+          title: "Download All",
           subtitle: _tName,
           img: _tImg,
           snap: _tRec.snap,
@@ -5483,7 +5483,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
         const name = _cleanDisplayName(p[0].file || p[0].fcn);
         window.openFaydaTelegramSend && window.openFaydaTelegramSend({
           mode: "card",
-          title: "Send to Chat Box",
+          title: "Download All",
           subtitle: name,
           img: p[0].img,
           snap: p[0].snap,
@@ -5508,7 +5508,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
   if (Q("#dl-tg")) {
     Q("#dl-tg").onclick = () => {
       if (typeof window.openFaydaTelegramSendUnified === "function") {
-        window.openFaydaTelegramSendUnified("Send to Chat Box");
+        window.openFaydaTelegramSendUnified("Download All");
       }
     };
   }
@@ -6293,7 +6293,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
   const RENDER_API_URL = "https://fayda-render-api.onrender.com";
   window.FAYDA_V522_CONFIG = Object.assign(
     {
-      version: "529",
+      version: "532",
       renderApiUrl: RENDER_API_URL,
       renderMaxSeconds: 10,
       targetMbPerId: 4,

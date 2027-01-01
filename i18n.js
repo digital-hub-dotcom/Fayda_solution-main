@@ -127,6 +127,10 @@
 
     // Main Tabs & Headings
     "# Convert using FAN": { am: "# በ FAN ቀይር", om: "# FAN tiin Jijjiiri", ti: "# ብ FAN ቀይር", so: "# Ku Beddel FAN", aa: "# FAN lih Milaag" },
+    "FAN to ID Card": { am: "FAN ወደ መታወቂያ", om: "FAN gara Waraqaa Eenyummaa", ti: "FAN ናብ መታወቂያ", so: "FAN ilaa Kaarka Aqoonsiga", aa: "FAN ID Kaardih" },
+    "PDF to ID Card": { am: "PDF ወደ መታወቂያ", om: "PDF gara Waraqaa Eenyummaa", ti: "PDF ናብ መታወቂያ", so: "PDF ilaa Kaarka Aqoonsiga", aa: "PDF ID Kaardih" },
+    "Download All": { am: "ሁሉንም አውርድ", om: "Hunda Buusi", ti: "ኩሉ ኣውርድ", so: "Soo Deji Dhammaan", aa: "Inkih Oobis" },
+    "⬇ Download All": { am: "⬇ ሁሉንም አውርድ", om: "⬇ Hunda Buusi", ti: "⬇ ኩሉ ኣውርድ", so: "⬇ Soo Deji Dhammaan", aa: "⬇ Inkih Oobis" },
     "3 Screenshot Basic ID": { am: "3 ስክሪንሾት መታወቂያ", om: "Suuraa Iskiriinii 3", ti: "3 ስክሪንሾት መንነት", so: "3 Sawirka Shaashadda", aa: "3 Iskiriin-shot ID" },
     "Upload PDF": { am: "ፒዲኤፍ ጫን", om: "PDF Olkaa'i", ti: "ፒዲኤፍ ጽዓን", so: "Soo Geli PDF", aa: "PDF Faylis" },
     "Upload Fayda PDF": { am: "የፋይዳ ፒዲኤፍ ጫን", om: "PDF Fayda Olkaa'i", ti: "ፒዲኤፍ ፋይዳ ጽዓን", so: "Soo Geli PDF-ka Fayda", aa: "Fayda PDF Faylis" },

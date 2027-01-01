@@ -113,7 +113,7 @@ function cleanFieldVal(val) {
 const $ = s => document.querySelector(s);
 
 const TABS = {
-  pdf: { h: "Upload PDF", d: "", s: ["Fayda PDF(s)"], pdf: 1 },
+  pdf: { h: "PDF to ID Card", d: "", s: ["Fayda PDF(s)"], pdf: 1 },
   two: { h: "3 Screenshots", d: "", s: ["Profile", "Front", "Back"] },
   swap: { h: "Order in Mirrored A4", d: "", s: ["ID File(s) — PDF, PNG, JPG, or Any File"], freeSwap: 1, multi: 1 }
 };
