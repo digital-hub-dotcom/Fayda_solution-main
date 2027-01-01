@@ -668,12 +668,12 @@
   body.is-login #bnav {
     display: none !important;
   }
-  @media (min-width: 741px) {
+  @media (min-width: 861px) {
     #bnav {
       display: none !important;
     }
   }
-  @media (max-width: 740px) {
+  @media (max-width: 860px) {
     #bnav {
       display: block !important;
       position: fixed !important;
@@ -824,10 +824,37 @@
   <style id="fayda-v528-styles">
 /* FaydaPass v522 Upgrade Styles */
 
-/* --- Navigation Grid --- */
-#hdr nav,
+/* --- Responsive Navigation Alignment (v530) --- */
 #bnav nav {
   display: grid;
+  grid-template-columns: repeat(5, 1fr);
+}
+@media (max-width: 860px) {
+  #hdr {
+    max-width: 100%;
+    box-sizing: border-box;
+    justify-content: space-between;
+  }
+  #hdr nav {
+    display: none !important;
+  }
+  #hdr .brand {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  #hdr .brand .bt {
+    min-width: 0;
+    overflow: hidden;
+  }
+  #hdr .brand .bt small {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #hdr .hdr-controls {
+    flex-shrink: 0;
+  }
 }
 
 /* --- Simplified 5-Column Conversion History Table --- */
@@ -1635,7 +1662,7 @@
     window.__APP_JS_MISSING__ = false;
     window.__APP_JS_LOAD_ERROR__ = "";
     window.__loadFaydaAppJs = function () {
-      var urls = ["./app.js?v=528", "./app.js?v=528&r=" + Date.now(), "./app.js"];
+      var urls = ["./app.js?v=530", "./app.js?v=530&r=" + Date.now(), "./app.js"];
       return new Promise(function (resolve) {
         if (typeof TABS !== "undefined" && typeof drawSlots === "function") {
           window.__APP_JS_MISSING__ = false;
@@ -1673,11 +1700,11 @@
       });
     };
   </script>
-  <script src="./app.js?v=528" onerror="window.__APP_JS_MISSING__=true;window.__APP_JS_LOAD_ERROR__='Failed to load ./app.js?v=528';"></script>
-  <script src="fayda-bridge.js?v=528"></script>
+  <script src="./app.js?v=530" onerror="window.__APP_JS_MISSING__=true;window.__APP_JS_LOAD_ERROR__='Failed to load ./app.js?v=530';"></script>
+  <script src="fayda-bridge.js?v=530"></script>
   <script>window.DEFAULT_PAY=window.DEFAULT_PAY||[["Telebirr — Ermias Firew","Ermias Firew Mulugeta","0920889688","Pay using Telebirr mobile money"]];</script>
-<script src="i18n.js?v=528"></script>
-<script src="shell.js?v=528"></script>
+<script src="i18n.js?v=530"></script>
+<script src="shell.js?v=530"></script>
 <script>
   window.addEventListener("load", function () {
     if (document.querySelector("section.pg:not(.hide)")) return;
