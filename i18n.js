@@ -229,6 +229,10 @@
     "Click to select Back screenshot": { am: "የኋላ ገጽ ስክሪንሾት ለመምረጥ ይጫኑ", om: "Suuraa Fuula Duubaa filachuuf cuqaasi", ti: "ስክሪንሾት ድሕሪት ንምምራጽ ጠውቕ", so: "Guji si aad u doorato sawirka Dambe", aa: "Wadir iskiriin-shot doorittuh xuk" },
 
     // Color Mode, Templates & Actions
+    "Photo Background": { am: "የፎቶ ዳራ", om: "Duuba Suuraa", ti: "ድሕረ ባይታ ስእሊ", so: "Gadaalka Sawirka", aa: "Sawir Wadir" },
+    "Clean Cutout": { am: "ንፁህ ዳራ", om: "Qulqulluu", ti: "ጽሩይ ድሕረ ባይታ", so: "Gadaal Nadiif ah", aa: "Sayto Wadir" },
+    "White Photo Halo": { am: "ነጭ የፎቶ ጠርዝ", om: "Naannoo Adii", ti: "ጻዕዳ ጠርዝ", so: "Wareeg Caddaan", aa: "Qado Halo" },
+    "Choose your photo mode and card template color.": { am: "የፎቶ ሁነታ እና የካርድ አብነት ቀለም ይምረጡ።", om: "Haala suuraa fi halluu unka kaardii filadhu.", ti: "ሁነታ ስእሊን ሕብሪ ቅጥዒ ካርድን ምረጽ።", so: "Dooro habka sawirka iyo midabka qaabka kaarka.", aa: "Sawir halat kee kaardii qayna halluu doorit." },
     "Output Color Mode": { am: "የፎቶ ቀለም ምርጫ", om: "Haala Halluu Suuraa", ti: "ምርጫ ሕብሪ ስእሊ", so: "Habka Midabka Sawirka", aa: "Suurah Bisu Doorit" },
     "Color Photo": { am: "ባለ ቀለም ፎቶ", om: "Suuraa Halluu", ti: "ብሕብሪ ስእሊ", so: "Sawir Midab leh", aa: "Bisu le Suura" },
     "Black & White": { am: "ጥቁር እና ነጭ", om: "Gurraachaa fi Adii", ti: "ጸሊምን ጻዕዳን", so: "Madow & Caddaan", aa: "Data kee Qado" },
