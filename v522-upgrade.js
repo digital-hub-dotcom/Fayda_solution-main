@@ -13,8 +13,9 @@
   const RENDER_API_URL = "https://fayda-render-api.onrender.com";
   window.FAYDA_V522_CONFIG = Object.assign(
     {
-      version: "522",
+      version: "525",
       renderApiUrl: RENDER_API_URL,
+      renderMaxSeconds: 10,
       targetMbPerId: 4,
       maxBatchIds: 5,
       backAddressFontSize: 27.5,
@@ -294,11 +295,15 @@
     _busy.active = true;
     if (label) _busy.label = label;
     if (_busy.timer) clearTimeout(_busy.timer);
+    const isRenderJob = label === "ID Card Rendering" || label === "Portrait Cutout";
+    const safetyMs = isRenderJob ? 12000 : 130000;
     _busy.timer = setTimeout(() => {
       _busy.count = 0;
       _busy.active = false;
       _busy.label = "";
-    }, 130000);
+      const m = document.getElementById("fayda-busy-modal");
+      if (m) m.classList.remove("open");
+    }, safetyMs);
   }
 
   function _lockEnd() {
