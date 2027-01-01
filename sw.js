@@ -1,5 +1,5 @@
-/* FaydaPass Service Worker v522 */
-const CACHE_NAME = "fayda-v522";
+/* FaydaPass Service Worker v529 */
+const CACHE_NAME = "fayda-v529";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
