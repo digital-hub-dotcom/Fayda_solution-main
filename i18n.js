@@ -229,6 +229,9 @@
     "Click to select Back screenshot": { am: "የኋላ ገጽ ስክሪንሾት ለመምረጥ ይጫኑ", om: "Suuraa Fuula Duubaa filachuuf cuqaasi", ti: "ስክሪንሾት ድሕሪት ንምምራጽ ጠውቕ", so: "Guji si aad u doorato sawirka Dambe", aa: "Wadir iskiriin-shot doorittuh xuk" },
 
     // Color Mode, Templates & Actions
+    "Field Label Color": { am: "የመስክ መለያ ቀለም", om: "Halluu Maqaa Dirree", ti: "ሕብሪ መለለዪ ዓውዲ", so: "Midabka Cinwaanka Xogta", aa: "Aydaadi Migaq Halluu" },
+    "Terracotta": { am: "ቡናማ-ብርቱካናማ", om: "Burtukaana-Magaala", ti: "ቡናዊ-ኣራንሺ", so: "Buni-Oranji", aa: "Terracotta" },
+    "Olive Green": { am: "ወይራ አረንጓዴ", om: "Magariisa Ejersaa", ti: "ቀጠልያ ኣውሊዕ", so: "Cagaar Saytuun", aa: "Olive Green" },
     "Photo Background": { am: "የፎቶ ዳራ", om: "Duuba Suuraa", ti: "ድሕረ ባይታ ስእሊ", so: "Gadaalka Sawirka", aa: "Sawir Wadir" },
     "Clean Cutout": { am: "ንፁህ ዳራ", om: "Qulqulluu", ti: "ጽሩይ ድሕረ ባይታ", so: "Gadaal Nadiif ah", aa: "Sayto Wadir" },
     "White Photo Halo": { am: "ነጭ የፎቶ ጠርዝ", om: "Naannoo Adii", ti: "ጻዕዳ ጠርዝ", so: "Wareeg Caddaan", aa: "Qado Halo" },

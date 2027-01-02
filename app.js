@@ -94,8 +94,8 @@ window.FAYDA_PALETTE = {
   guillocheYellow: "#E0F5C8",
   guillocheCyan: "#B8EFE0",
   starOutline: "#2E7D6F",
-  faydaWatermarkGold: "#B45E2A",
-  fieldLabelTerracotta: "#B45E2A",
+  faydaWatermarkGold: "#b87044",
+  fieldLabelTerracotta: "#b87044",
   primaryInk: "#1A1E22",
   logoNavy: "#0E3A5D"
 };
@@ -1405,7 +1405,8 @@ async function restyleExistingCardInPlace(file, bw = false) {
   const dec = decList[0];
   if (!dec) throw new Error("Could not read selected ID file");
   try {
-    const LABEL_RGB = [180, 94, 42];  // Current system label color: #B45E2A
+    const _curLcHex = String((window.TPL && window.TPL.labelColor) || window._fieldLabelColor || "#b87044").toLowerCase();
+    const LABEL_RGB = (_curLcHex === "#787b2e" || _curLcHex === "#8e9f6e") ? [120, 123, 46] : [184, 112, 68];  // #787b2e or #b87044
     const VALUE_RGB = [11, 15, 20];   // Current system value ink:   #0b0f14
     const isWidePair = dec.w > dec.h * 1.45;
 
@@ -1639,19 +1640,62 @@ function injectInterchangeActionsUI() {
   window._updateKeepAsIsBtnLabels();
 }
 
-if ($("#newconv")) {
-  $("#newconv").onclick = () => {
+window.faydaResetConversionWorkspace = function (resetToDefaultTab = true) {
+  try {
+    files = [];
     bulkFiles = [];
+    imgs = [];
+    qrImg = null;
+    portraitImg = null;
+    lastData = {};
+    if (typeof _frontCanvas !== "undefined") _frontCanvas = null;
+    if (typeof _backCanvas !== "undefined") _backCanvas = null;
+    window._lastRenderData = null;
+    window.lastData = {};
     window._lastBulkItems = null;
+    window._lastMappedFaydaFields = null;
+    window.FAYDA_STAGING_JSON = null;
     window._faydaLiveEditCharge = null;
     if (typeof window.faydaRefreshLiveEditBadge === "function") { try { window.faydaRefreshLiveEditBadge(); } catch (_) {} }
-    if ($("#bulk-groups")) $("#bulk-groups").classList.add("hide");
+
+    const outCv = $("#out");
+    if (outCv && outCv.getContext) {
+      try {
+        outCv.getContext("2d").clearRect(0, 0, outCv.width || 1, outCv.height || 1);
+        outCv.width = 1;
+        outCv.height = 1;
+      } catch (_) {}
+    }
+    if ($("#prev")) $("#prev").innerHTML = "";
+    if ($("#bulk-queue-list")) { $("#bulk-queue-list").innerHTML = ""; $("#bulk-queue-list").classList.add("hide"); }
+    if ($("#bulk-groups")) { $("#bulk-groups").innerHTML = ""; $("#bulk-groups").classList.add("hide"); }
+    if ($("#rs-sub")) $("#rs-sub").textContent = "";
     if ($("#dl-all-sep")) $("#dl-all-sep").classList.add("hide");
     if ($("#dl-all-sep-pdf")) $("#dl-all-sep-pdf").classList.add("hide");
     if ($("#dl-otp-pdf")) $("#dl-otp-pdf").classList.add("hide");
-    $("#rs").classList.add("hide");
-    $("#up").classList.remove("hide");
-    drawSlots();
+    if ($("#m3")) { try { $("#m3").value = ""; } catch (_) {} }
+    FIELDS.forEach(([k]) => {
+      const el = $("#f-" + k);
+      if (el) el.value = "";
+    });
+    if ($("#fs")) $("#fs").classList.add("hide");
+    if ($("#rs")) $("#rs").classList.add("hide");
+    if ($("#ov")) $("#ov").classList.add("hide");
+    if ($("#up")) $("#up").classList.remove("hide");
+
+    if (resetToDefaultTab) {
+      tab = "pdf";
+      document.querySelectorAll("#tabs button").forEach((b) => {
+        b.classList.toggle("on", b.dataset.t === "pdf");
+      });
+    }
+    if (typeof drawSlots === "function") drawSlots();
+  } catch (_) {}
+};
+
+if ($("#newconv")) {
+  $("#newconv").onclick = () => {
+    window.faydaResetConversionWorkspace(false);
   };
 }
 if ($("#back")) {
@@ -4261,9 +4305,9 @@ function drawFaydaWordmark(c, x, y, w, h, bw) {
     strokeGrad.addColorStop(0, "#606060");
     strokeGrad.addColorStop(1, "#3f3f3f");
   } else {
-    strokeGrad.addColorStop(0, "#B45E2A");
-    strokeGrad.addColorStop(0.5, "#B45E2A");
-    strokeGrad.addColorStop(1, "#B45E2A");
+    strokeGrad.addColorStop(0, "#b87044");
+    strokeGrad.addColorStop(0.5, "#b87044");
+    strokeGrad.addColorStop(1, "#b87044");
   }
 
   c.lineCap = "round";
@@ -5802,7 +5846,9 @@ async function render(rawF, bw) {
   window._lastRenderData = { ...f };
   const keepWhite = !!(window.TPL && window.TPL.white);
   const _isTpl2 = !!(window.TPL && (String(window.TPL.id) === "2" || /template\s*#?\s*2|cool\s*mint/i.test(String(window.TPL.name || ""))));
-  const lc = _isTpl2 ? "#8E9F6E" : "#B45E2A";
+  const _rawExplicitLc = String((window.TPL && window.TPL.labelColor) || window._fieldLabelColor || "").trim().toLowerCase();
+  const _explicitLc = _rawExplicitLc === "#8e9f6e" ? "#787b2e" : (_rawExplicitLc === "#b45e2a" ? "#b87044" : _rawExplicitLc);
+  const lc = /^#[0-9a-f]{6}$/i.test(_explicitLc) ? _explicitLc : (_isTpl2 ? "#787b2e" : "#b87044");
   const _nidCol = _isTpl2 ? "#0F5F6B" : "#0b4f64";
 
   const F = (sz, w = "800") => `${w === "600" ? "800" : w} ${Math.round((sz * 1.12) * (CW / 1000))}px "Noto Sans Ethiopic","Plus Jakarta Sans",sans-serif`;
@@ -6686,6 +6732,7 @@ window.captureFullRenderSnapshot = function(fieldsOverride = null, bwOverride = 
     fields: { ...base },
     bw: typeof bwOverride === "boolean" ? bwOverride : Boolean(window._bwProfile),
     whiteHalo: typeof whiteHaloOverride === "boolean" ? whiteHaloOverride : Boolean(window._whitePhotoHalo),
+    labelColor: String(window._fieldLabelColor || (window.TPL && window.TPL.labelColor) || "#b87044"),
     portraitUrl: pUrl,
     qrUrl: qUrl,
     _isDirectSwap: isSwap,
@@ -6712,6 +6759,7 @@ window.renderSnapshotToDataUrl = async function(snap, targetTpl = null, opts = n
   const prevLastData = lastData;
   const prevBw = window._bwProfile;
   const prevHalo = window._whitePhotoHalo;
+  const prevLabelColor = window._fieldLabelColor;
 
   try {
     if (targetTpl && typeof targetTpl === "object") window.TPL = targetTpl;
@@ -6731,8 +6779,17 @@ window.renderSnapshotToDataUrl = async function(snap, targetTpl = null, opts = n
     };
     const useBw = (opts && typeof opts.bw === "boolean") ? opts.bw : Boolean(snap.bw);
     const useHalo = (opts && typeof opts.whiteHalo === "boolean") ? opts.whiteHalo : Boolean(snap.whiteHalo);
+    const _optLc = opts && /^#[0-9a-f]{6}$/i.test(String(opts.labelColor || "")) ? opts.labelColor : "";
+    const _tplLc = targetTpl && /^#[0-9a-f]{6}$/i.test(String(targetTpl.labelColor || "")) ? targetTpl.labelColor : "";
+    const _snapLc = snap && /^#[0-9a-f]{6}$/i.test(String(snap.labelColor || "")) ? snap.labelColor : "";
+    const _pickedLc = String(_optLc || _tplLc || _snapLc || window._fieldLabelColor || "#b87044").toLowerCase();
+    const useLabelColor = _pickedLc === "#8e9f6e" ? "#787b2e" : (_pickedLc === "#b45e2a" ? "#b87044" : _pickedLc);
     window._bwProfile = useBw;
     window._whitePhotoHalo = useHalo;
+    window._fieldLabelColor = useLabelColor;
+    if (window.TPL && typeof window.TPL === "object") {
+      window.TPL = { ...window.TPL, labelColor: useLabelColor };
+    }
     await render(payload, useBw);
     const outCv = $("#out");
     return outCv ? outCv.toDataURL("image/jpeg", 0.92) : "";
@@ -6750,6 +6807,7 @@ window.renderSnapshotToDataUrl = async function(snap, targetTpl = null, opts = n
     lastData = prevLastData;
     window._bwProfile = prevBw;
     window._whitePhotoHalo = prevHalo;
+    window._fieldLabelColor = prevLabelColor;
   }
 };
 

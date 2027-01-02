@@ -361,6 +361,19 @@ let U = Lg("user"),
     const tBtn = Q("#toggle-photo-halo");
     if (tBtn) tBtn.textContent = on ? "✦ Bg: White Photo Halo" : "✦ Bg: Clean Background";
   };
+  const _normLabelColor = (val) => {
+    const s = String(val || "").trim().toLowerCase();
+    return (s === "#787b2e" || s === "#8e9f6e") ? "#787b2e" : "#b87044";
+  };
+  const _syncLabelColorUI = (colorVal) => {
+    const hex = _normLabelColor(colorVal);
+    window._fieldLabelColor = hex;
+    if (window.TPL) window.TPL.labelColor = hex;
+    try { localStorage.setItem("fayda_label_color", hex); } catch (_) {}
+    document.querySelectorAll("#tpl-lbl-seg button[data-lc]").forEach((b) => {
+      b.classList.toggle("on", String(b.dataset.lc || "").toLowerCase() === hex);
+    });
+  };
   const _rerenderActivePreviewIfReady = async () => {
     try {
       if (typeof window.applyTemplateWithFullData === "function" && window._lastRenderData) {
@@ -375,7 +388,11 @@ let U = Lg("user"),
     if (savedMode === "bw" || savedMode === "color") window._bwProfile = savedMode === "bw";
     const savedHalo = localStorage.getItem("fayda_photo_halo");
     if (savedHalo === "1" || savedHalo === "0") window._whitePhotoHalo = savedHalo === "1";
-  } catch (_) {}
+    const savedLbl = localStorage.getItem("fayda_label_color");
+    window._fieldLabelColor = _normLabelColor(savedLbl);
+  } catch (_) {
+    window._fieldLabelColor = "#b87044";
+  }
 
   const setTpl = () => {
     const t = (getAllTemplates().find(x => x.id === TID) || getAllTemplates()[0]);
@@ -385,6 +402,7 @@ let U = Lg("user"),
       name: t.name,
       filter: t.filter,
       halo: window._whitePhotoHalo ? 1 : 0,
+      labelColor: _normLabelColor(window._fieldLabelColor),
       white: 0,
       bg: t.bg,
       bgImage: t.bgImage || "",
@@ -395,10 +413,6 @@ let U = Lg("user"),
       finStyle: t.finStyle,
       fanStyle: t.fanStyle
     };
-    const selEl = Q("#tpl-opt");
-    if (selEl) selEl.value = String(TID);
-    const pgSel = Q("#tpl-page-sel");
-    if (pgSel) pgSel.value = String(TID);
   };
   const drawTplPicker = () => {
     const allT = getAllTemplates();
@@ -406,26 +420,11 @@ let U = Lg("user"),
     const grad = Array.isArray(cur.bg) ? `linear-gradient(135deg, ${cur.bg[0]}, ${cur.bg[1]}, ${cur.bg[2]})` : "";
     const lbl = Q("#tpl-btn-label");
     const sw = Q("#tpl-btn-swatch");
-    const selEl = Q("#tpl-opt");
     if (lbl) lbl.textContent = `${cur.id}. ${cur.name}`;
     if (sw && grad) sw.style.background = grad;
-    if (selEl) selEl.value = String(cur.id);
-    const dd = Q("#tpl-dd");
-    if (dd) dd.textContent = `${cur.id}. ${cur.name} ▾`;
-
-    const pgSel = Q("#tpl-page-sel");
-    if (pgSel) {
-      if (pgSel.options.length !== allT.length) {
-        pgSel.innerHTML = allT.map(t => `<option value="${t.id}">${t.id}. ${t.name}</option>`).join("");
-      }
-      pgSel.value = String(cur.id);
-    }
-    const pgLbl = Q("#tpl-page-label");
-    const pgSw = Q("#tpl-page-swatch");
-    if (pgLbl) pgLbl.textContent = `${cur.id}. ${cur.name}`;
-    if (pgSw && grad) pgSw.style.background = grad;
     _syncColorModeUI(Boolean(window._bwProfile));
     _syncPhotoHaloUI(Boolean(window._whitePhotoHalo));
+    _syncLabelColorUI(window._fieldLabelColor);
   };
 
   function openTemplateSelectorModal() {
@@ -499,47 +498,9 @@ let U = Lg("user"),
       };
     }
   }
-  function lightDropdown(sel) {
-    if (Q("#tpl-dd")) return;
-    const btn = document.createElement("button"), list = document.createElement("div");
-    btn.type = "button"; btn.id = "tpl-dd";
-    btn.style.cssText = "width:100%;text-align:left;padding:12px;border-radius:10px;border:1px solid #9bbcc7;background:#fff;color:#0f172a;font-weight:700";
-    list.style.cssText = "display:none;margin-top:6px;max-height:55vh;overflow-y:auto;background:#fff;border:1px solid #9bbcc7;border-radius:12px";
-    const label = () => { const t = (getAllTemplates().find(x => x.id === TID) || getAllTemplates()[0]); btn.textContent = `${t.id}. ${t.name} ▾`; };
-    getAllTemplates().forEach(t => {
-      const o = document.createElement("button");
-      o.type = "button";
-      o.textContent = `${t.id}. ${t.name}`;
-      const g = Array.isArray(t.bg) ? `,linear-gradient(135deg,${t.bg.join(",")})` : "";
-      o.style.cssText = `display:block;width:100%;text-align:left;padding:13px 12px;border:0;border-bottom:1px solid #dbe7eb;color:#0f172a;font-weight:600;background:linear-gradient(rgba(255,255,255,.6),rgba(255,255,255,.6))${g}`;
-      o.onclick = () => { sel.value = String(t.id); sel.onchange({ target: sel }); list.style.display = "none"; label(); };
-      list.appendChild(o);
-    });
-    btn.onclick = () => { list.style.display = list.style.display === "none" ? "block" : "none"; };
-    sel.style.display = "none";
-    sel.after(btn, list);
-    label();
-  }
   const initTplOpt = () => {
-    const selEl = Q("#tpl-opt");
-    if (selEl) {
-      selEl.innerHTML = getAllTemplates().map(t => `<option value="${t.id}">${t.id}. ${t.name}</option>`).join("");
-      selEl.value = String(TID);
-      lightDropdown(selEl);
-      selEl.onchange = async e => {
-        TID = +e.target.value;
-        Sv("tpl", TID);
-        setTpl();
-        drawTplPicker();
-        tpls();
-        if (typeof window.applyTemplateWithFullData === "function") {
-          await window.applyTemplateWithFullData(window.TPL, Boolean(window._bwProfile));
-        } else if (typeof render === "function" && window._lastRenderData) {
-          await render(window._lastRenderData, Boolean(window._bwProfile));
-        }
-        await rerenderAllHistoryToCurrentTemplate();
-      };
-    }
+    const legacySelWrap = Q("#mbox-tpl-sel");
+    if (legacySelWrap) legacySelWrap.remove();
     const box = Q("#tpl-picker");
     if (box) {
       drawTplPicker();
@@ -598,8 +559,21 @@ let U = Lg("user"),
         };
       }
     });
+    ["#tpl-lbl-seg"].forEach((s) => {
+      const el = Q(s);
+      if (el) {
+        el.onclick = async (ev) => {
+          const b = ev.target.closest("button[data-lc]");
+          if (!b) return;
+          _syncLabelColorUI(b.dataset.lc);
+          await _rerenderActivePreviewIfReady();
+          if (typeof rerenderAllHistoryToCurrentTemplate === "function") { rerenderAllHistoryToCurrentTemplate(); }
+        };
+      }
+    });
     _syncColorModeUI(Boolean(window._bwProfile));
     _syncPhotoHaloUI(Boolean(window._whitePhotoHalo));
+    _syncLabelColorUI(window._fieldLabelColor);
   };
   setTpl();
   initTplOpt();
@@ -1001,9 +975,13 @@ let U = Lg("user"),
     
 
     if (act === "logout") {
-      U = null;
-      localStorage.removeItem("user");
-      _clearAccountLocalHistory();
+      _resetAllAccountSessionState({ signOut: true });
+      try {
+        localStorage.removeItem("fayda_last_account_email");
+        localStorage.removeItem("fayda_last_tg_uid");
+        sessionStorage.setItem("fayda_just_logged_out", "1");
+      } catch (_) {}
+      location.hash = "#/home";
       notify("Signed out");
       route();
       return;
@@ -2001,28 +1979,112 @@ let U = Lg("user"),
       return n + " B";
     }
 
-    function _showTelegramSentSuccessPopup(sentTo, sentDocs) {
+    function _triggerLocalBlobSave(blob, filename) {
+      if (!blob || blob.size < 50) return false;
+      const safeName = _safeTgDlFileName(filename || "Document.png");
+      try {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = safeName;
+        a.style.display = "none";
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+          try { a.remove(); } catch (_) {}
+          try { URL.revokeObjectURL(url); } catch (_) {}
+        }, 12000);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function _savePackToLocalStorage(docs, isMiniApp) {
+      const list = (Array.isArray(docs) ? docs : []).filter(d => d && (d.blob || d._downloadUrl));
+      if (!list.length) return 0;
+
+      // In Telegram Mini App (Bot API 8.0+): chain native downloadFile smoothly one-by-one via callback
+      const tg = window.Telegram && window.Telegram.WebApp;
+      const canNativeDl = Boolean(
+        isMiniApp &&
+        tg &&
+        typeof tg.downloadFile === "function" &&
+        (typeof tg.isVersionAtLeast !== "function" || tg.isVersionAtLeast("8.0"))
+      );
+      if (canNativeDl) {
+        const urlDocs = list.filter(d => d._downloadUrl && /^https:\/\//i.test(d._downloadUrl));
+        if (urlDocs.length) {
+          const runNext = (idx) => {
+            if (idx >= urlDocs.length) return;
+            const d = urlDocs[idx];
+            const safeName = _safeTgDlFileName(d.filename || "Document.png");
+            try {
+              tg.downloadFile({ url: d._downloadUrl, file_name: safeName }, (accepted) => {
+                if (accepted && idx + 1 < urlDocs.length) {
+                  setTimeout(() => runNext(idx + 1), 350);
+                }
+              });
+            } catch (_) {}
+          };
+          runNext(0);
+          return urlDocs.length;
+        }
+      }
+
+      // Standard browser (PC / Mobile Chrome / Safari): stagger <a download> so all files save cleanly to Downloads
+      let savedCount = 0;
+      list.forEach((d, idx) => {
+        if (!d.blob) return;
+        savedCount++;
+        setTimeout(() => {
+          _triggerLocalBlobSave(d.blob, d.filename);
+        }, idx * 280);
+      });
+      return savedCount;
+    }
+
+    function _showTelegramSentSuccessPopup(sentTo, sentDocs, localSavedCount = 0, tgSentOk = true) {
       const c = _readTgBotCacheSafe();
       const botU = String(c.botUsername || _DEFAULT_TG_BOT_U).replace(/^@+/, "");
       const botUrl = `https://t.me/${botU}`;
-      const rowsHtml = sentDocs.map(d =>
-        `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:12.5px">` +
-          `<span style="word-break:break-word;overflow-wrap:anywhere">✓ <b>${_escTgHtml(d.filename)}</b></span>` +
-          `<small style="color:var(--muted);white-space:nowrap">${_fmtFileSizeShort(d.blob && d.blob.size)}</small>` +
+      const rowsHtml = sentDocs.map((d, idx) =>
+        `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12.5px">` +
+          `<span style="word-break:break-word;overflow-wrap:anywhere;flex:1">✓ <b>${_escTgHtml(d.filename)}</b> <small style="color:var(--muted)">(${_fmtFileSizeShort(d.blob && d.blob.size)})</small></span>` +
+          `<button type="button" class="btn o" data-save-pack-idx="${idx}" style="padding:4px 9px;font-size:11.5px;white-space:nowrap">⬇ Save</button>` +
         `</div>`
       ).join("");
-      openModal("Sent to Telegram ✓", `
+      const bannerMsg = tgSentOk
+        ? `✅ ${sentDocs.length} file${sentDocs.length > 1 ? "s" : ""} saved to device &amp; sent to ${_escTgHtml(sentTo)}!`
+        : `✅ ${sentDocs.length} file${sentDocs.length > 1 ? "s" : ""} downloaded to your device!`;
+      openModal(tgSentOk ? "Downloaded & Sent ✓" : "Downloaded ✓", `
         <div style="display:grid;gap:12px">
           <div style="background:var(--ok-bg);color:var(--ok-fg);border:1px solid #86efac;border-radius:12px;padding:12px 14px;font-weight:700;font-size:14px;text-align:center">
-            ✅ ${sentDocs.length} file${sentDocs.length > 1 ? "s" : ""} sent successfully to ${_escTgHtml(sentTo)}!
+            ${bannerMsg}
           </div>
-          <div style="max-height:220px;overflow-y:auto;padding:2px 4px">${rowsHtml}</div>
+          <div id="tg-sent-rows" style="max-height:220px;overflow-y:auto;padding:2px 4px">${rowsHtml}</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <a href="${_escTgHtml(botUrl)}" target="_blank" rel="noopener noreferrer" class="tg-btn" style="flex:1;min-width:140px;text-align:center;text-decoration:none">▶ Open @${_escTgHtml(botU)}</a>
+            ${tgSentOk ? `<a href="${_escTgHtml(botUrl)}" target="_blank" rel="noopener noreferrer" class="tg-btn" style="flex:1;min-width:140px;text-align:center;text-decoration:none">▶ Open @${_escTgHtml(botU)}</a>` : ""}
             <button type="button" class="btn primary" id="tg-sent-done" style="flex:1;min-width:120px">✓ Done</button>
           </div>
         </div>
       `);
+      const rowsEl = Q("#tg-sent-rows");
+      if (rowsEl) {
+        rowsEl.onclick = (ev) => {
+          const b = ev.target.closest("[data-save-pack-idx]");
+          if (!b) return;
+          const item = sentDocs[Number(b.dataset.savePackIdx)];
+          if (!item) return;
+          const isMa = Boolean(window._faydaTgMiniApp && window._faydaTgMiniApp.active);
+          if (isMa && item._downloadUrl && typeof window.faydaMiniAppDownload === "function") {
+            window.faydaMiniAppDownload(item.blob || null, item.filename, "", item._downloadUrl);
+          } else if (item.blob) {
+            _triggerLocalBlobSave(item.blob, item.filename);
+            notify(`⬇ Saved ${item.filename} ✓`, "ok");
+          }
+        };
+      }
       const doneBtn = Q("#tg-sent-done");
       if (doneBtn) doneBtn.onclick = closeModal;
     }
@@ -2179,8 +2241,8 @@ let U = Lg("user"),
       const _ttFeeBanner = _ttUnpaidInit.length
         ? `<div style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:10px;padding:8px 11px;font-size:12.5px;font-weight:700;margin-bottom:10px">Edited ID fee: ${_ttUnpaidInit.length} × ${editUnitRate()} ETB = ${(_ttUnpaidInit.length * editUnitRate()).toFixed(0)} ETB</div>`
         : "";
-      const btnLabel = mode === "pdf" ? "✈ Send PDF" : "✈ Send All PNG Files";
-      const pdfBtnLabel = "📄 Send PDF Files";
+      const btnLabel = mode === "pdf" ? "⬇ Download & Send PDF" : "⬇ Download All PNGs (Device + Telegram)";
+      const pdfBtnLabel = "📄 Download All PDFs (Device + Telegram)";
       const pdfBtnHtml = mode === "pdf"
         ? ""
         : `<button class="btn o" id="tt-go-pdf" type="button" style="width:100%;margin-top:10px;border:1.5px solid var(--accent,#115e59);color:var(--accent,#115e59);font-weight:700">${pdfBtnLabel}</button>`;
@@ -2189,7 +2251,7 @@ let U = Lg("user"),
         ${packInfoHtml}
         ${_ttFeeBanner}
         <div id="tt-bot-card" class="hide"></div>
-        <label>${needsSetup ? "Step 2 · Telegram Phone or @username" : "Telegram Phone or @username"}</label>
+        <label>${needsSetup ? "Telegram Phone or @username (for Telegram copy)" : "Telegram Phone or @username"}</label>
         <input id="tt-id" value="${_escTgHtml(savedUser)}" placeholder="0912345678 or @username" autocomplete="off">
         <div id="tt-start-box" class="hide"></div>
         <button class="btn primary" id="tt-go" type="button" style="width:100%;margin-top:14px">${btnLabel}</button>
@@ -2198,12 +2260,13 @@ let U = Lg("user"),
       if (needsSetup) _refreshTgBotInfo(Q("#tt-bot-card"));
 
       const runSendFlow = async (sendAsPdf) => {
-        const username = Q("#tt-id").value.trim();
-        if (!username) return notify("Enter a Telegram phone number or @username", "err");
-        if (_isTgPhoneLike(username)) SET.tgPhone = username;
-        SET.tgUsername = username;
-        SET.tgChatId = username;
-        Sv("settings", SET);
+        const username = (Q("#tt-id") ? Q("#tt-id").value.trim() : "") || (window._faydaTgMiniApp && window._faydaTgMiniApp.chatId) || "";
+        if (username) {
+          if (_isTgPhoneLike(username)) SET.tgPhone = username;
+          SET.tgUsername = username;
+          SET.tgChatId = username;
+          Sv("settings", SET);
+        }
         const startBox = Q("#tt-start-box");
         if (startBox) startBox.classList.add("hide");
         const pngBtn = Q("#tt-go");
@@ -2235,17 +2298,59 @@ let U = Lg("user"),
             items = await _buildTelegramPrintPack(opts, activeBtn);
           }
 
-          const res = await _sendTelegramPack("transferTelegram", username, items, startBox, activeBtn);
-          if (res && res.ok) {
-            if (_ttUnpaidNow.length) await window.faydaEnsureEditDownloadPaid(_ttTargetRef, "telegram");
-            SET.tgBotStarted = true;
-            Sv("settings", SET);
-            const sentList = res.sentDocs || [];
-            notify(`Sent ${sentList.length} file${sentList.length > 1 ? "s" : ""} to ${res.sentTo || username} ✓`, "ok");
-            _showTelegramSentSuccessPopup(res.sentTo || username, sentList);
+          const docsOnly = items.filter(x => x && x.kind !== "message" && x.blob);
+          const isMiniApp = Boolean(window._faydaTgMiniApp && window._faydaTgMiniApp.active);
+
+          // 1. In standard browsers (PC / Mobile Chrome / Safari), immediately save all files to local device storage!
+          let localSaved = 0;
+          if (!isMiniApp && docsOnly.length) {
+            localSaved = _savePackToLocalStorage(docsOnly, false);
+          }
+
+          // 2. Send all files to Telegram when a handle/chatId is available
+          let tgOk = false;
+          let sentToDisp = username;
+          let finalDocs = docsOnly;
+          if (username) {
+            try {
+              const res = await _sendTelegramPack("transferTelegram", username, items, startBox, activeBtn);
+              if (res && res.ok) {
+                tgOk = true;
+                sentToDisp = res.sentTo || username;
+                finalDocs = (Array.isArray(res.sentDocs) && res.sentDocs.length) ? res.sentDocs : docsOnly;
+                SET.tgBotStarted = true;
+                Sv("settings", SET);
+              }
+            } catch (tgErr) {
+              // Do not fail local download if Telegram delivery encounters an error
+              if (!isMiniApp && localSaved > 0) {
+                notify(`Saved ${localSaved} file${localSaved > 1 ? "s" : ""} locally (Telegram: ${(tgErr && tgErr.message) || "skipped"})`, "ok");
+              } else {
+                throw tgErr;
+              }
+            }
+          }
+
+          // 3. In Telegram Mini App, now trigger native device storage save using the signed HTTPS download URLs!
+          if (isMiniApp && finalDocs.length) {
+            localSaved = _savePackToLocalStorage(finalDocs, true);
+          }
+
+          if (_ttUnpaidNow.length && (tgOk || localSaved > 0)) {
+            await window.faydaEnsureEditDownloadPaid(_ttTargetRef, tgOk ? "telegram" : "download");
+          }
+
+          if (tgOk || localSaved > 0) {
+            notify(
+              tgOk
+                ? `Saved to device & sent ${finalDocs.length} file${finalDocs.length > 1 ? "s" : ""} to ${sentToDisp} ✓`
+                : `Downloaded ${finalDocs.length} file${finalDocs.length > 1 ? "s" : ""} to your device ✓`,
+              "ok"
+            );
+            _showTelegramSentSuccessPopup(sentToDisp, finalDocs, localSaved, tgOk);
           }
         } catch (err) {
-          notify((err && err.message) || "Send failed", "err");
+          notify((err && err.message) || "Download failed", "err");
         } finally {
           if (pngBtn && document.body.contains(pngBtn)) { pngBtn.disabled = false; pngBtn.textContent = btnLabel; }
           if (pdfBtn && document.body.contains(pdfBtn)) { pdfBtn.disabled = false; pdfBtn.textContent = pdfBtnLabel; }
@@ -2421,18 +2526,7 @@ let U = Lg("user"),
       try { document.body.classList.add("is-tg-miniapp"); } catch (_) {}
 
       const u = tg.initDataUnsafe && tg.initDataUnsafe.user;
-      const _validCustPages = ["home", "history", "pdf", "pricing", "template", "buy"];
-      const _curHashPage = (location.hash.slice(2) || "").split(/[/?]/)[0].toLowerCase();
-      const _spRaw = String((tg.initDataUnsafe && tg.initDataUnsafe.start_param) || "").trim().toLowerCase();
-      const _qpRaw = String(new URLSearchParams(location.search).get("page") || "").trim().toLowerCase();
-      const _deepPage = _validCustPages.includes(_curHashPage)
-        ? _curHashPage
-        : (_validCustPages.includes(_spRaw) ? _spRaw : (_validCustPages.includes(_qpRaw) ? _qpRaw : ""));
-      if (_deepPage) {
-        window._faydaTgTargetHash = "#/" + _deepPage;
-        if (_curHashPage !== _deepPage) location.hash = "#/" + _deepPage;
-      }
-
+      let switchedTgAccount = false;
       if (u && u.id) {
         const cid = String(u.id);
         const uname = u.username ? ("@" + String(u.username).replace(/^@+/, "")) : "";
@@ -2442,12 +2536,48 @@ let U = Lg("user"),
           username: uname,
           firstName: u.first_name || ""
         };
+
+        // Detect if Telegram account changed since last Mini App open (same phone, 2 Telegram accounts!)
+        const storedCid = String(
+          (U && U.telegramChatId) ||
+          ((U && /^tg_(\d{5,20})@telegram\.fayda$/i.test(String(U.email || ""))) ? String(U.email).match(/^tg_(\d{5,20})/i)[1] : "") ||
+          ""
+        ).trim();
+        let lastTgUid = "";
+        try { lastTgUid = String(localStorage.getItem("fayda_last_tg_uid") || "").trim(); } catch (_) {}
+        const isTgAcctLoggedIn = Boolean(U && (U.authProvider === "telegram" || /@telegram\.fayda$/i.test(String(U.email || "")) || storedCid));
+
+        if ((isTgAcctLoggedIn && storedCid && storedCid !== cid) || (lastTgUid && lastTgUid !== cid)) {
+          switchedTgAccount = true;
+          _resetAllAccountSessionState({ signOut: true });
+          window._faydaNeedAutoTgReauth = true;
+        }
+        try { localStorage.setItem("fayda_last_tg_uid", cid); } catch (_) {}
+
         SET.tgMiniAppChatId = cid;
-        SET.tgUsername = uname || SET.tgUsername || cid;
+        SET.tgUsername = uname || cid;
         SET.tgChatId = cid;
         SET.tgBotStarted = true;
         Sv("settings", SET);
         if (typeof window.faydaResetTgAutoCooldown === "function") window.faydaResetTgAutoCooldown();
+      }
+
+      // Never resume a previous account's hash when logged out or switching accounts — always start on #/home!
+      const _validCustPages = ["home", "history", "pdf", "pricing", "template", "buy"];
+      const _curHashPage = (location.hash.slice(2) || "").split(/[/?]/)[0].toLowerCase();
+      const _spRaw = String((tg.initDataUnsafe && tg.initDataUnsafe.start_param) || "").trim().toLowerCase();
+      const _qpRaw = String(new URLSearchParams(location.search).get("page") || "").trim().toLowerCase();
+      if (switchedTgAccount || !U) {
+        delete window._faydaTgTargetHash;
+        if (_curHashPage && _curHashPage !== "home") location.hash = "#/home";
+      } else {
+        const _deepPage = _validCustPages.includes(_curHashPage)
+          ? _curHashPage
+          : (_validCustPages.includes(_spRaw) ? _spRaw : (_validCustPages.includes(_qpRaw) ? _qpRaw : ""));
+        if (_deepPage) {
+          window._faydaTgTargetHash = "#/" + _deepPage;
+          if (_curHashPage !== _deepPage) location.hash = "#/" + _deepPage;
+        }
       }
     } catch (_) {}
   })();
@@ -2935,9 +3065,14 @@ let U = Lg("user"),
     } catch (err) {
       return notify(err.message || "Cannot reach the server", "err");
     }
-    if (U && U.email && U.email.toLowerCase() !== String(res.email || em).toLowerCase()) {
-      _clearAccountLocalHistory();
-    }
+    // Always wipe any leftover state/workspace/history/OTP from a prior session so every login starts fresh on Home!
+    _resetAllAccountSessionState({ signOut: false });
+    const nextEmailLower = String(res.email || em).trim().toLowerCase();
+    try {
+      localStorage.setItem("fayda_last_account_email", nextEmailLower);
+      sessionStorage.removeItem("fayda_just_logged_out");
+    } catch (_) {}
+
     B = res.bal;
     Sv("bal", B);
     U = {
@@ -2961,7 +3096,7 @@ let U = Lg("user"),
     }
     P = [];
     Sv("purch", P);
-    Sv("users_db", { [uk]: { email: U.email, name: U.name, status: "active", telegramUsername: U.telegramUsername, telegramPhone: U.telegramPhone, authProvider: U.authProvider, ...B } });
+    Sv("users_db", { [nextEmailLower]: { email: U.email, name: U.name, status: "active", telegramUsername: U.telegramUsername, telegramPhone: U.telegramPhone, authProvider: U.authProvider, ...B } });
 
     location.hash = "#/home";
     route();
@@ -3055,9 +3190,15 @@ let U = Lg("user"),
   }
 
   function _finishTgLogin(res, fallbackInput) {
-    if (U && U.email && U.email.toLowerCase() !== String(res.email || "").toLowerCase()) {
-      _clearAccountLocalHistory();
-    }
+    // Always wipe any leftover workspace/history/OTP from a previous account & start cleanly on Home!
+    _resetAllAccountSessionState({ signOut: false });
+    const nextEmailLower = String(res.email || "").trim().toLowerCase();
+    try {
+      if (nextEmailLower) localStorage.setItem("fayda_last_account_email", nextEmailLower);
+      if (res.telegramChatId) localStorage.setItem("fayda_last_tg_uid", String(res.telegramChatId));
+      sessionStorage.removeItem("fayda_just_logged_out");
+    } catch (_) {}
+
     B = res.bal;
     Sv("bal", B);
     const fbIsPh = _isTgPhoneLike(fallbackInput);
@@ -3079,16 +3220,17 @@ let U = Lg("user"),
     if (phone) SET.tgPhone = phone;
     SET.tgChatId = res.telegramChatId || SET.tgUsername;
     SET.tgBotStarted = true;
+    if (window._faydaTgMiniApp && window._faydaTgMiniApp.chatId) {
+      SET.tgMiniAppChatId = window._faydaTgMiniApp.chatId;
+    }
     Sv("settings", SET);
     if (typeof window.faydaResetTgAutoCooldown === "function") window.faydaResetTgAutoCooldown();
     P = [];
     Sv("purch", P);
-    Sv("users_db", { [U.email.toLowerCase()]: { email: U.email, name: U.name, status: "active", telegramUsername: uname, telegramPhone: phone, authProvider: "telegram", ...B } });
-    const _validAfterTg = ["home", "history", "pdf", "pricing", "template", "buy"];
-    const _hAfter = (location.hash.slice(2) || "").split(/[/?]/)[0].toLowerCase();
-    const _keepHash = window._faydaTgTargetHash || (_validAfterTg.includes(_hAfter) ? ("#/" + _hAfter) : "#/home");
+    Sv("users_db", { [nextEmailLower]: { email: U.email, name: U.name, status: "active", telegramUsername: uname, telegramPhone: phone, authProvider: "telegram", ...B } });
+
     delete window._faydaTgTargetHash;
-    location.hash = _keepHash;
+    location.hash = "#/home";
     route();
     syncFromCloud();
   }
@@ -3787,7 +3929,6 @@ swap: { h: "Order in Mirrored A4", d: "Free 5-slot Mirrored A4 (PDF, PNG, JPG, o
     }
     Q("#ct").classList.toggle("hide", f);
     Q("#mbox").classList.toggle("hide", isSwapTab);
-    if (Q("#mbox-tpl-sel")) Q("#mbox-tpl-sel").classList.toggle("hide", isSwapTab);
     if (Q("#mbox-tpl-opt")) Q("#mbox-tpl-opt").classList.toggle("hide", isSwapTab);
     if (Q("#go")) {
       Q("#go").textContent = f ? "Send OTP" : (cur === "pdf" ? "Convert PDF" : "Convert Images");
@@ -4739,11 +4880,88 @@ try {
   function _clearAccountLocalHistory() {
     H.length = 0;
     sel.clear();
+    pg = 0;
+    _lastPaidUploadKey = "";
+    _histImgLoading.clear();
+    if (window._histRevealed && typeof window._histRevealed.clear === "function") {
+      try { window._histRevealed.clear(); } catch (_) {}
+    }
+    window._faydaImgBackfillSet = new Set();
     try {
-      localStorage.removeItem("hist");
-      localStorage.removeItem("history_cloud_meta");
-      localStorage.removeItem("bal");
-      localStorage.removeItem("purch");
+      if (typeof updateHistoryMirrorPreview === "function") updateHistoryMirrorPreview(false);
+    } catch (_) {}
+    try {
+      [
+        "hist",
+        "history_cloud_meta",
+        "bal",
+        "purch",
+        "users_db",
+        "fayda_paid_edits",
+        "fayda_v522_home_fan",
+        "fayda_v522_pdf_dl",
+        "pending_reset_otp",
+        "pending_signup_otp",
+        "fayda_user"
+      ].forEach(k => localStorage.removeItem(k));
+    } catch (_) {}
+  }
+
+  function _resetAllAccountSessionState(opts = {}) {
+    const signOut = Boolean(opts.signOut);
+    if (window.FaydaBridge && typeof window.FaydaBridge.resetSession === "function") {
+      try { window.FaydaBridge.resetSession(); } catch (_) {}
+    }
+    if (signOut) {
+      U = null;
+      try { localStorage.removeItem("user"); } catch (_) {}
+    }
+    B = { left: 0, used: 0, total: 0 };
+    P = [];
+    _clearAccountLocalHistory();
+
+    // Reset BOTH separated OTP flows (PDF Download & Home FAN) + clear sessionStorage OTP tokens & inputs
+    try { _resetOtpSess("pdf"); } catch (_) {}
+    try { _resetOtpSess("fan"); } catch (_) {}
+    try {
+      sessionStorage.removeItem("fayda_otp_session_pdf_v529");
+      sessionStorage.removeItem("fayda_otp_session_fan_v529");
+      sessionStorage.removeItem("fayda_otp_session_v421");
+    } catch (_) {}
+    ["#fan", "#pd-id", "#fi-otp", "#pd-otp", "#dep-ref", "#bref"].forEach(s => {
+      const el = Q(s);
+      if (el) { el.value = ""; el.disabled = false; }
+    });
+    if (Q("#fan-inline-otp")) { Q("#fan-inline-otp").innerHTML = ""; Q("#fan-inline-otp").classList.add("hide"); }
+
+    // Clear account-specific Telegram handles in SET while preserving theme/language preferences
+    SET = {
+      theme: (SET && SET.theme) || "light",
+      tgChatId: ""
+    };
+    Sv("settings", SET);
+
+    // Clear any open modals, pending deep-link target hash, and active conversion workspace (even mid-conversion!)
+    delete window._faydaTgTargetHash;
+    try { if (typeof closeModal === "function") closeModal(); } catch (_) {}
+    try {
+      if (typeof window.faydaResetConversionWorkspace === "function") {
+        window.faydaResetConversionWorkspace(true);
+      } else {
+        if (Q("#fs")) Q("#fs").classList.add("hide");
+        if (Q("#rs")) Q("#rs").classList.add("hide");
+        if (Q("#up")) Q("#up").classList.remove("hide");
+        if (typeof localTab !== "undefined") localTab = "pdf";
+        if (typeof localFiles !== "undefined" && Array.isArray(localFiles)) localFiles = [];
+        document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === "pdf"));
+        if (typeof renderFallbackSlots === "function") renderFallbackSlots();
+      }
+    } catch (_) {}
+    try { if (Q("#hb")) Q("#hb").innerHTML = ""; } catch (_) {}
+    try {
+      if (Q("#em")) Q("#em").value = "";
+      if (Q("#pw")) Q("#pw").value = "";
+      if (Q("#tg-auth-user")) Q("#tg-auth-user").value = "";
     } catch (_) {}
   }
 
@@ -4822,7 +5040,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
       if (!rec) continue;
       if (rec.snap && rec.snap.fields) {
         const _pm = _getHistProfObj(rec);
-        const nextUrl = await window.renderSnapshotToDataUrl(rec.snap, window.TPL, { bw: _pm.bw, whiteHalo: _pm.halo });
+        const curLc = _normLabelColor(window._fieldLabelColor); rec.snap.labelColor = curLc; const nextUrl = await window.renderSnapshotToDataUrl(rec.snap, window.TPL, { bw: _pm.bw, whiteHalo: _pm.halo, labelColor: curLc });
         if (nextUrl) {
           rec.img = nextUrl;
           changed = true;
@@ -5957,7 +6175,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
     Q("#tl").innerHTML = getAllTemplates().map(t => {
       const active = TID === t.id;
       const bgGrad = Array.isArray(t.bg) ? `linear-gradient(135deg, ${t.bg[0]} 0%, ${t.bg[1]} 50%, ${t.bg[2]} 100%)` : "var(--surface)";
-      return `<div class="tr${active ? " on" : ""}" style="background:${bgGrad};">
+      return `<div class="tr${active ? " on" : ""}" data-t="${t.id}" role="button" tabindex="0" aria-pressed="${active ? "true" : "false"}" style="background:${bgGrad};">
         <img class="tpl-thumb" src="${t.thumb}" alt="${t.name}" loading="lazy">
         <div class="top" style="align-items:flex-start">
           <div>
@@ -5969,15 +6187,30 @@ async function rerenderAllHistoryToCurrentTemplate() {
       </div>`;
     }).join("");
   }
-  Q("#tl").onclick = e => {
-    const b = e.target.closest("[data-t]");
-    if (!b) return;
-    TID = +b.dataset.t;
+  const _selectTemplateCard = async (rawId) => {
+    const nextId = Number(rawId);
+    if (!Number.isFinite(nextId) || nextId <= 0 || nextId === TID) return;
+    TID = nextId;
     Sv("tpl", TID);
     setTpl();
     drawTplPicker();
     tpls();
+    const picked = getAllTemplates().find(x => x.id === TID);
+    if (picked) notify(`${picked.id}. ${picked.name} selected ✓`, "ok");
+    await _rerenderActivePreviewIfReady();
     if (typeof rerenderAllHistoryToCurrentTemplate === "function") { rerenderAllHistoryToCurrentTemplate(); }
+  };
+  Q("#tl").onclick = e => {
+    const b = e.target.closest("[data-t]");
+    if (!b) return;
+    _selectTemplateCard(b.dataset.t);
+  };
+  Q("#tl").onkeydown = e => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const b = e.target.closest("[data-t]");
+    if (!b) return;
+    e.preventDefault();
+    _selectTemplateCard(b.dataset.t);
   };
 
   /* FAN → OTP → PDF */
@@ -6442,7 +6675,22 @@ async function rerenderAllHistoryToCurrentTemplate() {
   };
 
   try { route(); } catch (e) { console.error(e); }
-  syncFromCloud();
+  if (window._faydaNeedAutoTgReauth) {
+    delete window._faydaNeedAutoTgReauth;
+    (async () => {
+      try {
+        const tgWeb = window.Telegram && window.Telegram.WebApp;
+        if (tgWeb && tgWeb.initData && window.FaydaBridge && typeof window.FaydaBridge.call === "function") {
+          const authRes = await window.FaydaBridge.call("tgMiniAppAuth", { initData: tgWeb.initData });
+          if (authRes && authRes.token) {
+            _finishTgLogin(authRes, authRes.telegramUsername || authRes.telegramPhone || "");
+          }
+        }
+      } catch (_) {}
+    })();
+  } else {
+    syncFromCloud();
+  }
   try {
     if (hasApp) drawSlots();
     else renderFallbackSlots();
@@ -6610,7 +6858,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
   const RENDER_API_URL = "https://fayda-render-api.onrender.com";
   window.FAYDA_V522_CONFIG = Object.assign(
     {
-      version: "541",
+      version: "549",
       renderApiUrl: RENDER_API_URL,
       renderMaxSeconds: 10,
       targetMbPerId: 4,
@@ -6619,13 +6867,13 @@ async function rerenderAllHistoryToCurrentTemplate() {
       legalNoticeMaxWidth: 692,
       template2: {
         id: 2,
-        labels: "#8E9F6E",
+        labels: "#787b2e",
         wordmark: "#8A8649",
         nationalId: "#0F5F6B",
         starVisible: true,
         cleanCutout: true,
         name: "Cool Mint Clean (Template #2)",
-        tag: "Cool mint · #8E9F6E labels · #8A8649 ፋይዳ · #0F5F6B National ID"
+        tag: "Cool mint · #787b2e labels · #8A8649 ፋይዳ · #0F5F6B National ID"
       }
     },
     window.FAYDA_V522_CONFIG || {}
@@ -6840,135 +7088,15 @@ async function rerenderAllHistoryToCurrentTemplate() {
   };
 
   // ---------------------------------------------------------------------------
-  // 2. Global Processing Lock & Busy Popup
+  // 2. Smooth Non-Blocking Background Execution (v546: zero blocking busy popups)
   // ---------------------------------------------------------------------------
-  const _busy = { active: false, count: 0, label: "", timer: null };
-
-  function _ensureBusyModal() {
-    let el = document.getElementById("fayda-busy-modal");
-    if (el) return el;
-    el = document.createElement("div");
-    el.id = "fayda-busy-modal";
-    el.innerHTML =
-      '<div class="busy-card" role="alertdialog" aria-modal="true">' +
-      '<div class="busy-spinner"></div>' +
-      '<h3>Another Process Is Running</h3>' +
-      '<p id="fayda-busy-msg">Please wait until the current request finishes before tapping another button.</p>' +
-      '<button type="button" id="fayda-busy-ok">OK</button>' +
-      '</div>';
-    document.body.appendChild(el);
-    el.querySelector("#fayda-busy-ok").addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      el.classList.remove("open");
-    });
-    el.addEventListener("click", (ev) => {
-      if (ev.target === el) el.classList.remove("open");
-    });
-    return el;
-  }
-
-  function _showBusyPopup(reason) {
-    const text = reason
-      ? `Another process (${reason}) is currently running. Please wait until it completes.`
-      : "Another process is currently running. Please wait until it completes.";
-    const tg = window.Telegram && window.Telegram.WebApp;
-    if (tg && typeof tg.showPopup === "function") {
-      try {
-        tg.showPopup({ title: "Processing in Progress", message: text, buttons: [{ type: "ok" }] });
-        return;
-      } catch (_) {}
-    }
-    if (tg && typeof tg.showAlert === "function") {
-      try { tg.showAlert(text); return; } catch (_) {}
-    }
-    const modal = _ensureBusyModal();
-    const p = modal.querySelector("#fayda-busy-msg");
-    if (p) p.textContent = text;
-    modal.classList.add("open");
-  }
-
-  function _lockStart(label) {
-    _busy.count++;
-    _busy.active = true;
-    if (label) _busy.label = label;
-    if (_busy.timer) clearTimeout(_busy.timer);
-    const isRenderJob = label === "ID Card Rendering" || label === "Portrait Cutout";
-    const safetyMs = isRenderJob ? 12000 : 130000;
-    _busy.timer = setTimeout(() => {
-      _busy.count = 0;
-      _busy.active = false;
-      _busy.label = "";
-      const m = document.getElementById("fayda-busy-modal");
-      if (m) m.classList.remove("open");
-    }, safetyMs);
-  }
-
-  function _lockEnd() {
-    _busy.count = Math.max(0, _busy.count - 1);
-    if (_busy.count === 0) {
-      _busy.active = false;
-      _busy.label = "";
-      if (_busy.timer) { clearTimeout(_busy.timer); _busy.timer = null; }
-      const m = document.getElementById("fayda-busy-modal");
-      if (m) m.classList.remove("open");
-    }
-  }
-
-  window.faydaWithBusyLock = async function (label, fn) {
-    if (_busy.active) { _showBusyPopup(_busy.label); return null; }
-    _lockStart(label);
-    try { return await fn(); } finally { _lockEnd(); }
+  window.faydaWithBusyLock = async function (_label, fn) {
+    return typeof fn === "function" ? await fn() : null;
   };
-
-  document.addEventListener(
-    "click",
-    (e) => {
-      if (!_busy.active) return;
-      const btn = e.target.closest("button, a[data-d], a[data-dlfile], a[data-tg], #bnav a, #hdr nav a");
-      if (!btn) return;
-      if (
-        btn.id === "fayda-busy-ok" ||
-        btn.id === "v522-tg-cancel" ||
-        btn.closest("#fayda-busy-modal") ||
-        btn.id === "hist-pv-close"
-      ) return;
-      e.preventDefault();
-      e.stopPropagation();
-      e.stopImmediatePropagation();
-      _showBusyPopup(_busy.label);
-    },
-    true
-  );
-
-  if (typeof window.fetch === "function" && !window.__FAYDA_FETCH_LOCKED_V522__) {
-    window.__FAYDA_FETCH_LOCKED_V522__ = true;
-    const _origFetch = window.fetch.bind(window);
-    window.fetch = async function (input, init) {
-      const urlStr = typeof input === "string" ? input : (input && input.url) || "";
-      const bodyStr = init && typeof init.body === "string" ? init.body : "";
-      const probe = (urlStr + " " + bodyStr).toLowerCase();
-      const isPolling =
-        probe.includes("checktgconfirm") ||
-        probe.includes("/health") ||
-        probe.includes("tgminiappstatus") ||
-        probe.includes("getsettings") ||
-        probe.includes("pull");
-      const isHeavy = !isPolling && (
-        urlStr.includes("/functions/v1/fayda-otp") ||
-        urlStr.includes("fayda-render-api.onrender.com") ||
-        probe.includes("/api/render-card-png") ||
-        probe.includes("/api/remove")
-      );
-      if (!isHeavy) return _origFetch(input, init);
-      const lbl = urlStr.includes("render-card-png")
-        ? "ID Card Rendering"
-        : urlStr.includes("/api/remove")
-          ? "Portrait Cutout"
-          : "Server Request";
-      _lockStart(lbl);
-      try { return await _origFetch(input, init); } finally { _lockEnd(); }
-    };
-  }
+  try {
+    const staleBusy = document.getElementById("fayda-busy-modal");
+    if (staleBusy) staleBusy.remove();
+  } catch (_) {}
 
   // ---------------------------------------------------------------------------
   // 3. Navigation Order: Home -> PDF -> Deposit -> History -> Template
