@@ -7580,7 +7580,6 @@ async function rerenderAllHistoryToCurrentTemplate() {
     const bar = document.createElement("div");
     bar.className = "v522-zoom-toolbar";
     bar.innerHTML =
-      '<small style="color:#475569;font-weight:600">Pinch, scroll, or double-tap to zoom · Drag to pan · Drop PDF/photo to replace</small>' +
       '<div class="v522-zoom-btns">' +
       '  <button type="button" id="v522-z-out" aria-label="Zoom out">−</button>' +
       '  <span id="v522-z-pct" style="font-size:12px;font-weight:700;min-width:44px;text-align:center;color:#0f172a">100%</span>' +
