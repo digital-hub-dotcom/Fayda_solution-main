@@ -348,7 +348,7 @@ let U = Lg("user"),
       });
     });
   };
-  const _syncPhotoHaloUI = (haloVal) => {
+  const _syncPhotoHaloUI = (haloVal, skipCloudPush = false) => {
     const on = Boolean(haloVal === 1 || haloVal === "1" || haloVal === true);
     window._whitePhotoHalo = on;
     if (window.TPL) window.TPL.halo = on ? 1 : 0;
@@ -377,7 +377,7 @@ let U = Lg("user"),
     if (!skipCloudPush && typeof _pushRenderPrefsToCloud === "function") _pushRenderPrefsToCloud();
   };
   let _prefsPushTimer = null;
-  const _pushRenderPrefsToCloud = () => {
+  function _pushRenderPrefsToCloud() {
     if (!U || !U.token || !window.FaydaBridge || typeof window.FaydaBridge.call !== "function") return;
     if (_prefsPushTimer) clearTimeout(_prefsPushTimer);
     _prefsPushTimer = setTimeout(() => {
@@ -390,7 +390,7 @@ let U = Lg("user"),
         white_halo: window._whitePhotoHalo ? 1 : 0
       }).catch(() => {});
     }, 220);
-  };
+  }
   const _pullRenderPrefsFromCloud = async () => {
     if (!U || !U.token || !window.FaydaBridge || typeof window.FaydaBridge.call !== "function") return;
     try {
@@ -6848,7 +6848,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
   const RENDER_API_URL = "https://fayda-render-api.onrender.com";
   window.FAYDA_V522_CONFIG = Object.assign(
     {
-      version: "554",
+      version: "555",
       renderApiUrl: RENDER_API_URL,
       renderMaxSeconds: 10,
       targetMbPerId: 4,
