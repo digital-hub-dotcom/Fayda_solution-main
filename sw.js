@@ -1,4 +1,4 @@
-const CACHE_NAME = "fayda-v549";
+const CACHE_NAME = "fayda-v551";
 const CDN_CACHE = "fayda-cdn-v1";
 const ASSETS = [
   "./",

@@ -684,7 +684,25 @@ let U = Lg("user"),
   }
 
   function _saveDirectToDeviceStorage(httpsUrl, rawBlob, safeName, tg, chatBackedUp) {
-    // 1. Native Telegram Mini App downloadFile (Bot API 8.0+) -> direct phone/local storage popup
+    const _triggerAnchor = (b, nm) => {
+      if (!b || b.size < 50) return false;
+      try {
+        const url = URL.createObjectURL(b);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = nm;
+        a.rel = "noopener";
+        a.style.display = "none";
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { try { a.remove(); URL.revokeObjectURL(url); } catch (_) {} }, 12000);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    };
+
+    // 1. Native Telegram Mini App downloadFile (Bot API 8.0+) -> direct phone/local storage
     const canNativeDl = Boolean(
       httpsUrl &&
       /^https:\/\//i.test(httpsUrl) &&
@@ -697,65 +715,41 @@ let U = Lg("user"),
         tg.downloadFile({ url: httpsUrl, file_name: safeName }, (accepted) => {
           if (accepted) {
             notify(`⬇ Downloading ${safeName} to device storage ✓`, "ok");
-          } else {
-            notify(
-              chatBackedUp
-                ? `Download cancelled — copy also saved in Telegram chat`
-                : `Download cancelled`,
-              ""
-            );
+          } else if (chatBackedUp) {
+            notify(`Copy saved in Telegram chat ✓`, "ok");
           }
         });
         return true;
       } catch (_) {}
     }
 
-    // 2. Fallback: native OS Web Share API (Save to Files / Drive / Gallery) from local Blob
-    if (rawBlob && rawBlob.size >= 100) {
-      try {
-        const mime = rawBlob.type || (/\.png$/i.test(safeName) ? "image/png" : (/\.jpe?g$/i.test(safeName) ? "image/jpeg" : "application/pdf"));
-        const f = new File([rawBlob], safeName, { type: mime });
-        if (navigator.share && navigator.canShare && navigator.canShare({ files: [f] })) {
-          navigator.share({ files: [f] }).then(() => {
-            notify(`Saved ${safeName} ✓`, "ok");
-          }).catch((e) => {
-            if (e && e.name === "AbortError") return;
-            if (httpsUrl && tg && typeof tg.openLink === "function") {
-              try { tg.openLink(httpsUrl, { try_instant_view: false }); notify(`Opening browser to save ${safeName}…`, "ok"); } catch (_) {}
-            }
-          });
-          return true;
-        }
-      } catch (_) {}
-    }
-
-    // 3. Fallback: open signed HTTPS download link in phone external browser (bypasses WebView sandbox)
+    // 2. Open signed HTTPS URL via Telegram openLink / browser when inside Telegram WebView
     if (httpsUrl && /^https:\/\//i.test(httpsUrl)) {
       if (tg && typeof tg.openLink === "function") {
         try {
           tg.openLink(httpsUrl, { try_instant_view: false });
-          notify(`Opening browser to download ${safeName}…`, "ok");
+          notify(`⬇ Downloading ${safeName}…`, "ok");
           return true;
         } catch (_) {}
       }
       try {
         window.open(httpsUrl, "_blank", "noopener,noreferrer");
-        notify(`Opening ${safeName} for download…`, "ok");
+        notify(`⬇ Downloading ${safeName}…`, "ok");
         return true;
       } catch (_) {}
     }
 
-    // 4. Last resort: standard browser blob download (outside Telegram WebView sandbox)
-    if (rawBlob && rawBlob.size >= 100) {
-      const url = URL.createObjectURL(rawBlob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = safeName;
-      a.style.display = "none";
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => { try { a.remove(); URL.revokeObjectURL(url); } catch (_) {} }, 8000);
-      return true;
+    // 3. Direct browser anchor download from local Blob (never hangs on expired Web Share gesture!)
+    if (rawBlob && rawBlob.size >= 50) {
+      if (_triggerAnchor(rawBlob, safeName)) return true;
+      try {
+        const mime = rawBlob.type || (/\.png$/i.test(safeName) ? "image/png" : (/\.jpe?g$/i.test(safeName) ? "image/jpeg" : "application/pdf"));
+        const f = new File([rawBlob], safeName, { type: mime });
+        if (navigator.share && navigator.canShare && navigator.canShare({ files: [f] })) {
+          navigator.share({ files: [f] }).then(() => notify(`Saved ${safeName} ✓`, "ok")).catch(() => {});
+          return true;
+        }
+      } catch (_) {}
     }
     return false;
   }
@@ -771,7 +765,7 @@ let U = Lg("user"),
     // Fast path: History or pre-signed HTTPS file URL — download straight to phone without re-uploading
     if (directHttpsUrl && /^https:\/\//i.test(directHttpsUrl)) {
       const okDirect = _saveDirectToDeviceStorage(directHttpsUrl, null, safeName, tg, false);
-      if (okDirect) return;
+      if (okDirect) return true;
     }
 
     let rawBlob = null;
@@ -782,57 +776,52 @@ let U = Lg("user"),
         rawBlob = await (await fetch(blobOrUrl)).blob();
       }
     } catch (_) {}
-    if (!rawBlob || rawBlob.size < 100) return notify("File unavailable", "err");
+    if (!rawBlob || rawBlob.size < 100) {
+      notify("File unavailable", "err");
+      return false;
+    }
 
-    // Stage file via Supabase/Telegram to obtain a 7-day signed HTTPS URL required by WebApp.downloadFile
-    // (also backs up the file to the user's bot chat & History)
+    // Use unpadded compact blob for Telegram staging (<= 3.8 MB) so upload finishes in 1–3s & NEVER stalls!
+    const stageChatId = String(
+      (ma && ma.chatId) ||
+      (U && U.telegramChatId) ||
+      (SET && (SET.tgMiniAppChatId || SET.tgChatId)) ||
+      ""
+    ).trim();
+
     let signedUrl = "";
     let chatBackedUp = false;
     let outSafeName = safeName;
-    if (tg && ma && ma.chatId && window.FaydaBridge && typeof window.FaydaBridge.call === "function") {
-      if (!_miniAppDlBusy) {
-        _miniAppDlBusy = true;
-        notify("Preparing download…");
-      }
+
+    if (stageChatId && window.FaydaBridge && typeof window.FaydaBridge.call === "function") {
       try {
-        const sendBlob = await _compressImageBlobIfLarge(rawBlob, safeName, 26 * 1024 * 1024);
+        const cleanRaw = (rawBlob._unpaddedBlob instanceof Blob) ? rawBlob._unpaddedBlob : rawBlob;
+        const sendBlob = await _compressImageBlobIfLarge(cleanRaw, safeName, 3800000);
         const baseCap = tgLabel ? `Fayda ${tgLabel} — ${safeName}` : "";
-        let r = await window.FaydaBridge.call("transferTelegram", {
-          target: ma.chatId,
-          username: ma.username || ma.chatId,
-          chatId: ma.chatId,
-          miniAppChatId: ma.chatId,
+        const r = await window.FaydaBridge.call("transferTelegram", {
+          target: stageChatId,
+          username: (ma && ma.username) || stageChatId,
+          chatId: stageChatId,
+          miniAppChatId: stageChatId,
           file: safeName,
           filename: safeName,
           caption: baseCap,
-          blob: sendBlob
+          blob: sendBlob,
+          timeoutMs: 25000
         });
-        if ((!r || !r.ok) && sendBlob.size > 4900000) {
-          const compactRaw = (rawBlob._unpaddedBlob instanceof Blob) ? rawBlob._unpaddedBlob : rawBlob;
-          const compactBlob = await _compressImageBlobIfLarge(compactRaw, safeName, 4900000);
-          r = await window.FaydaBridge.call("transferTelegram", {
-            target: ma.chatId,
-            username: ma.username || ma.chatId,
-            chatId: ma.chatId,
-            miniAppChatId: ma.chatId,
-            file: safeName,
-            filename: safeName,
-            caption: baseCap,
-            blob: compactBlob
-          });
-        }
         if (r && r.ok) {
           chatBackedUp = true;
           outSafeName = _safeTgDlFileName(r.filename || safeName);
           if (r.downloadUrl && /^https:\/\//i.test(r.downloadUrl)) {
             signedUrl = r.downloadUrl;
-          } else if (r.fileId && typeof window.FaydaBridge.call === "function") {
+          } else if (r.fileId) {
             const _ext = /\.pdf$/i.test(outSafeName) ? "pdf" : (/\.jpe?g$/i.test(outSafeName) ? "jpg" : "png");
             const _mime = _ext === "pdf" ? "application/pdf" : (_ext === "jpg" ? "image/jpeg" : "image/png");
             const dlInfo = await window.FaydaBridge.call("telegramDownloadLink", {
               fileId: r.fileId,
               filename: outSafeName,
-              mime: _mime
+              mime: _mime,
+              timeoutMs: 12000
             }).catch(() => null);
             if (dlInfo && dlInfo.ok && dlInfo.downloadUrl) signedUrl = dlInfo.downloadUrl;
           }
@@ -846,18 +835,19 @@ let U = Lg("user"),
             });
           }
         }
-      } catch (_) {
-      } finally {
-        _miniAppDlBusy = false;
-      }
+      } catch (_) {}
     }
 
     const saved = _saveDirectToDeviceStorage(signedUrl, rawBlob, outSafeName, tg, chatBackedUp);
     if (!saved && chatBackedUp) {
       notify(`✈ Saved ${outSafeName} to your Telegram chat ✓`, "ok");
-    } else if (!saved) {
-      notify("Could not start download — please try again", "err");
+      return true;
     }
+    if (!saved) {
+      notify("Could not start download — please try again", "err");
+      return false;
+    }
+    return true;
   };
 
   const dlBlob = (blob, n, skipAutoTg = false, tgLabel = "") => {
@@ -1730,7 +1720,7 @@ let U = Lg("user"),
       const isBatch = opts && opts.mode === "a4" && Array.isArray(opts.items) && opts.items.length > 1;
       if (isBatch) {
         const items = opts.items.slice(0, 5);
-        if (btnEl) btnEl.textContent = "Building A4 PNGs…";
+        if (btnEl) btnEl.textContent = "Building 4 PNGs…";
         const hdList = await _upgradeItemsToHd(items);
         const rawBatchStem = typeof window.faydaBatchFileName === "function"
           ? window.faydaBatchFileName(hdList, "png")
@@ -1748,49 +1738,61 @@ let U = Lg("user"),
           grayItems.push({ canvas: gryCv, fcn: it.fcn, file: stem });
         }
 
-        const [a4ColorRaw, a4GrayRaw] = await Promise.all([
+        const buildNorm = typeof window.buildA4Normal === "function" ? window.buildA4Normal : window.buildA4Mirrored;
+        const [a4ColorMir, a4GrayMir, a4ColorNorm, a4GrayNorm] = await Promise.all([
           window.buildA4Mirrored(colorItems),
-          window.buildA4Mirrored(grayItems)
+          window.buildA4Mirrored(grayItems),
+          buildNorm(colorItems),
+          buildNorm(grayItems)
         ]);
-        const [a4ColorBlob, a4GrayBlob] = await Promise.all([
-          window.faydaExportHdA4JpegBlob(a4ColorRaw, colorItems.length),
-          window.faydaExportHdA4JpegBlob(a4GrayRaw, grayItems.length)
+        const [bColMir, bGryMir, bColNorm, bGryNorm] = await Promise.all([
+          window.faydaExportHdA4JpegBlob(a4ColorMir, colorItems.length),
+          window.faydaExportHdA4JpegBlob(a4GrayMir, grayItems.length),
+          window.faydaExportHdA4JpegBlob(a4ColorNorm, colorItems.length),
+          window.faydaExportHdA4JpegBlob(a4GrayNorm, grayItems.length)
         ]);
 
-        const pack = [
+        return [
           {
             kind: "document",
             preserveFilename: true,
-            label: "Color Printable A4",
+            label: "Color Mirrored A4 PNG",
             file: `color_A4_efayda_${batchStem}`,
             filename: `color_A4_efayda_${batchStem}.png`,
-            caption: "🎨 Color Printable A4 (High Quality PNG)",
-            blob: a4ColorBlob
+            caption: "🎨 Color Mirrored A4 (PNG)",
+            blob: bColMir
           },
           {
             kind: "document",
             preserveFilename: true,
-            label: "Grayscale Printable A4",
+            label: "Grayscale Mirrored A4 PNG",
             file: `grayscale_A4_efayda_${batchStem}`,
             filename: `grayscale_A4_efayda_${batchStem}.png`,
-            caption: "🖨 Grayscale Printable A4 (High Quality PNG)",
-            blob: a4GrayBlob
+            caption: "🖨 Grayscale Mirrored A4 (PNG)",
+            blob: bGryMir
           },
           {
-            kind: "message",
-            text: "🖨 Generating Card-Only Individual Files..."
+            kind: "document",
+            preserveFilename: true,
+            label: "Color Normal A4 PNG",
+            file: `color_normal_A4_efayda_${batchStem}`,
+            filename: `color_normal_A4_efayda_${batchStem}.png`,
+            caption: "🪪 Color Normal A4 (PNG)",
+            blob: bColNorm
+          },
+          {
+            kind: "document",
+            preserveFilename: true,
+            label: "Grayscale Normal A4 PNG",
+            file: `gray_normal_A4_efayda_${batchStem}`,
+            filename: `gray_normal_A4_efayda_${batchStem}.png`,
+            caption: "◑ Grayscale Normal A4 (PNG)",
+            blob: bGryNorm
           }
         ];
-
-        for (let i = 0; i < colorItems.length; i++) {
-          if (btnEl) btnEl.textContent = `Building Card ${i + 1}/${colorItems.length}…`;
-          const four = await _buildCardOnlyFourPngs(colorItems[i].canvas, grayItems[i].canvas, colorItems[i].file);
-          pack.push(...four);
-        }
-        return pack;
       }
 
-      if (btnEl) btnEl.textContent = "Building A4 & Card PNGs…";
+      if (btnEl) btnEl.textContent = "Building 4 PNGs…";
       let resolvedOpts = { ...opts };
       if (!resolvedOpts.canvas && !resolvedOpts.img && !resolvedOpts.snap && resolvedOpts.rec) {
         const hydrated = await _ensureHistoryRowImage(resolvedOpts.rec);
@@ -1806,36 +1808,50 @@ let U = Lg("user"),
         window.buildA4Mirrored([{ canvas: grayPairCv, fcn: resolvedOpts.fcn, file: stem }])
       ]);
 
-      const [a4ColorBlob, a4GrayBlob, fourCards] = await Promise.all([
+      const [a4ColorBlob, a4GrayBlob, normColorBlob, normGrayBlob] = await Promise.all([
         window.faydaExportHdA4JpegBlob(a4ColorRaw, 1),
         window.faydaExportHdA4JpegBlob(a4GrayRaw, 1),
-        _buildCardOnlyFourPngs(colorPairCv, grayPairCv, stem)
+        _canvasToSmartPngBlob(colorPairCv, 4100000),
+        _canvasToSmartPngBlob(grayPairCv, 4100000)
       ]);
 
       return [
         {
           kind: "document",
           preserveFilename: true,
-          label: "Color Printable A4",
+          label: "Color Mirrored A4 PNG",
           file: `color_A4_efayda_${stem}`,
           filename: `color_A4_efayda_${stem}.png`,
-          caption: "🎨 Color Printable A4 (High Quality PNG)",
+          caption: "🎨 Color Mirrored A4 (PNG)",
           blob: a4ColorBlob
         },
         {
           kind: "document",
           preserveFilename: true,
-          label: "Grayscale Printable A4",
+          label: "Grayscale Mirrored A4 PNG",
           file: `grayscale_A4_efayda_${stem}`,
           filename: `grayscale_A4_efayda_${stem}.png`,
-          caption: "🖨 Grayscale Printable A4 (High Quality PNG)",
+          caption: "🖨 Grayscale Mirrored A4 (PNG)",
           blob: a4GrayBlob
         },
         {
-          kind: "message",
-          text: "🖨 Generating Card-Only Individual Files..."
+          kind: "document",
+          preserveFilename: true,
+          label: "Color Normal Card PNG",
+          file: `color_normal_card_efayda_${stem}`,
+          filename: `color_normal_card_efayda_${stem}.png`,
+          caption: "🪪 Color Normal Card (PNG)",
+          blob: normColorBlob
         },
-        ...fourCards
+        {
+          kind: "document",
+          preserveFilename: true,
+          label: "Grayscale Normal Card PNG",
+          file: `gray_normal_card_efayda_${stem}`,
+          filename: `gray_normal_card_efayda_${stem}.png`,
+          caption: "◑ Grayscale Normal Card (PNG)",
+          blob: normGrayBlob
+        }
       ];
     }
 
@@ -1867,15 +1883,18 @@ let U = Lg("user"),
           grayItems.push({ canvas: gryCv, fcn: it.fcn, file: stem });
         }
 
-        const [a4ColorMir, a4GrayMir, a4ColorNorm] = await Promise.all([
+        const buildNormPdf = typeof window.buildA4Normal === "function" ? window.buildA4Normal : window.buildA4Mirrored;
+        const [a4ColorMir, a4GrayMir, a4ColorNorm, a4GrayNorm] = await Promise.all([
           window.buildA4Mirrored(colorItems),
           window.buildA4Mirrored(grayItems),
-          typeof window.buildA4Normal === "function" ? window.buildA4Normal(colorItems) : window.buildA4Mirrored(colorItems)
+          buildNormPdf(colorItems),
+          buildNormPdf(grayItems)
         ]);
-        const [a4ColorMirBlob, a4GrayMirBlob, a4ColorNormBlob] = await Promise.all([
+        const [a4ColorMirBlob, a4GrayMirBlob, a4ColorNormBlob, a4GrayNormBlob] = await Promise.all([
           _canvasToFittedA4PdfBlob(a4ColorMir, colorItems.length),
           _canvasToFittedA4PdfBlob(a4GrayMir, grayItems.length),
-          _canvasToFittedA4PdfBlob(a4ColorNorm, colorItems.length)
+          _canvasToFittedA4PdfBlob(a4ColorNorm, colorItems.length),
+          _canvasToFittedA4PdfBlob(a4GrayNorm, grayItems.length)
         ]);
 
         return [
@@ -1885,7 +1904,7 @@ let U = Lg("user"),
             label: "Color Mirrored A4 PDF",
             file: `color_A4_efayda_${batchStem}`,
             filename: `color_A4_efayda_${batchStem}.pdf`,
-            caption: "🎨 Color Printable A4 (Mirrored PDF)",
+            caption: "🎨 Color Mirrored A4 (PDF)",
             blob: a4ColorMirBlob
           },
           {
@@ -1894,17 +1913,26 @@ let U = Lg("user"),
             label: "Grayscale Mirrored A4 PDF",
             file: `grayscale_A4_efayda_${batchStem}`,
             filename: `grayscale_A4_efayda_${batchStem}.pdf`,
-            caption: "🖨 Grayscale Printable A4 (Mirrored PDF)",
+            caption: "🖨 Grayscale Mirrored A4 (PDF)",
             blob: a4GrayMirBlob
           },
           {
             kind: "document",
             preserveFilename: true,
             label: "Color Normal A4 PDF",
-            file: `normal_A4_efayda_${batchStem}`,
-            filename: `normal_A4_efayda_${batchStem}.pdf`,
-            caption: "🪪 Color Printable A4 (Normal PDF)",
+            file: `color_normal_A4_efayda_${batchStem}`,
+            filename: `color_normal_A4_efayda_${batchStem}.pdf`,
+            caption: "🪪 Color Normal A4 (PDF)",
             blob: a4ColorNormBlob
+          },
+          {
+            kind: "document",
+            preserveFilename: true,
+            label: "Grayscale Normal A4 PDF",
+            file: `gray_normal_A4_efayda_${batchStem}`,
+            filename: `gray_normal_A4_efayda_${batchStem}.pdf`,
+            caption: "◑ Grayscale Normal A4 (PDF)",
+            blob: a4GrayNormBlob
           }
         ];
       }
@@ -2122,6 +2150,11 @@ let U = Lg("user"),
             ? `Sending ${docNum}/${docsOnly.length}${it.label ? ": " + it.label : ""}…`
             : "Sending file…";
         }
+        const uploadBlob = await _compressImageBlobIfLarge(
+          (it.blob && it.blob._unpaddedBlob instanceof Blob) ? it.blob._unpaddedBlob : it.blob,
+          it.filename,
+          3800000
+        );
         const r = await api(actionName, {
           target: username,
           username,
@@ -2133,7 +2166,8 @@ let U = Lg("user"),
           caption: it.caption,
           parseMode: it.parseMode || "",
           preserveFilename: it.preserveFilename ? "1" : "0",
-          blob: it.blob
+          blob: uploadBlob,
+          timeoutMs: 35000
         });
         if (r && r.needsStart) {
           _renderTgStartHint(startBox, r);
@@ -2229,8 +2263,8 @@ let U = Lg("user"),
         ? ""
         : `<div style="background:var(--subtle);border:1px solid var(--border);border-radius:10px;padding:9px 12px;font-size:12px;line-height:1.55;margin-bottom:10px">` +
             `<b>Files included:</b><br>` +
-            `🎨 <b>PNG:</b> Color &amp; Grayscale A4 + 4 Card-Only PNGs<br>` +
-            `📄 <b>PDF:</b> Color &amp; Grayscale Mirrored A4 + Normal Card PDFs` +
+            `🎨 <b>PNG (4):</b> Color &amp; Grayscale Mirrored A4 + Normal Card PNGs<br>` +
+            `📄 <b>PDF (4):</b> Color &amp; Grayscale Mirrored A4 + Normal Card PDFs` +
           `</div>`;
       const subtitle = opts.subtitle || (mode === "pdf"
         ? `Ready: <b>${opts.file || "Official Fayda PDF"}.pdf</b>`
@@ -2369,7 +2403,7 @@ let U = Lg("user"),
         return _openTelegramSendModal({
           mode: "a4",
           title: customTitle === "Telegram Backup" ? "Telegram Backup" : `Send ${Math.min(5, batch.length)} IDs to Telegram`,
-          subtitle: `${Math.min(5, batch.length)} IDs · Color/Gray A4 + Card-Only PNGs`,
+          subtitle: `${Math.min(5, batch.length)} IDs · 4 Files · Color & Grayscale Mirrored A4 + Normal Card`,
           items: batch.slice(0, 5),
           file: window.faydaBatchFileName ? window.faydaBatchFileName(batch.slice(0, 5), "png") : `${batch.length} IDs.png`,
           editItems: batch.slice(0, 5)
@@ -2514,18 +2548,57 @@ let U = Lg("user"),
   };
 
   /* v470: Telegram Mini App integration (auto-expand + auto-detect @username & numeric chat_id) */
+  function _readTgAuthTokenAndUser() {
+    let rawTga = "";
+    try {
+      const sp = new URLSearchParams(location.search || "");
+      const qTga = (sp.get("tga") || "").trim();
+      if (qTga && qTga.includes(".")) {
+        rawTga = qTga;
+        sessionStorage.setItem("fayda_tg_tga", rawTga);
+        sp.delete("tga");
+        const qStr = sp.toString();
+        const cleanUrl = location.pathname + (qStr ? `?${qStr}` : "") + (location.hash || "");
+        try { history.replaceState(null, "", cleanUrl); } catch (_) {}
+      } else {
+        rawTga = (sessionStorage.getItem("fayda_tg_tga") || "").trim();
+      }
+    } catch (_) {}
+    if (!rawTga || !rawTga.includes(".")) return { tga: "", user: null };
+    try {
+      const pB64 = rawTga.split(".")[0].replace(/-/g, "+").replace(/_/g, "/");
+      const pad = (4 - (pB64.length % 4)) % 4;
+      const obj = JSON.parse(decodeURIComponent(escape(atob(pB64 + "=".repeat(pad)))));
+      if (obj && obj.cid && (!obj.exp || Number(obj.exp) > Date.now())) {
+        return {
+          tga: rawTga,
+          user: {
+            id: String(obj.cid),
+            username: String(obj.u || "").replace(/^@+/, ""),
+            first_name: String(obj.n || "")
+          }
+        };
+      }
+    } catch (_) {}
+    return { tga: "", user: null };
+  }
+
   (function initTelegramMiniApp() {
     try {
       const tg = window.Telegram && window.Telegram.WebApp;
-      if (!tg) return;
-      const hasSession = Boolean(tg.initData || (tg.initDataUnsafe && tg.initDataUnsafe.user));
+      const tgaInfo = _readTgAuthTokenAndUser();
+      const rawInit = (tg && typeof tg.initData === "string") ? tg.initData : "";
+      const rawUnsafeU = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+      const hasSession = Boolean(rawInit || rawUnsafeU || tgaInfo.user || (tg && tg.platform && tg.platform !== "unknown"));
       if (!hasSession) return;
-      try { tg.ready(); } catch (_) {}
-      try { tg.expand(); } catch (_) {}
-      try { if (typeof tg.disableVerticalSwipes === "function") tg.disableVerticalSwipes(); } catch (_) {}
+      if (tg) {
+        try { tg.ready(); } catch (_) {}
+        try { tg.expand(); } catch (_) {}
+        try { if (typeof tg.disableVerticalSwipes === "function") tg.disableVerticalSwipes(); } catch (_) {}
+      }
       try { document.body.classList.add("is-tg-miniapp"); } catch (_) {}
 
-      const u = tg.initDataUnsafe && tg.initDataUnsafe.user;
+      const u = (rawUnsafeU && rawUnsafeU.id) ? rawUnsafeU : tgaInfo.user;
       let switchedTgAccount = false;
       if (u && u.id) {
         const cid = String(u.id);
@@ -2534,7 +2607,8 @@ let U = Lg("user"),
           active: true,
           chatId: cid,
           username: uname,
-          firstName: u.first_name || ""
+          firstName: u.first_name || "",
+          tgAuthToken: tgaInfo.tga || ""
         };
 
         // Detect if Telegram account changed since last Mini App open (same phone, 2 Telegram accounts!)
@@ -2816,7 +2890,8 @@ let U = Lg("user"),
 
     const tgWeb = window.Telegram && window.Telegram.WebApp;
     const hasInitData = Boolean(tgWeb && typeof tgWeb.initData === "string" && tgWeb.initData.length > 10);
-    if (Q("#tg-miniapp-btn")) Q("#tg-miniapp-btn").classList.toggle("hide", !hasInitData);
+    const hasTgaToken = Boolean((window._faydaTgMiniApp && window._faydaTgMiniApp.tgAuthToken) || (() => { try { return Boolean(sessionStorage.getItem("fayda_tg_tga")); } catch (_) { return false; } })());
+    if (Q("#tg-miniapp-btn")) Q("#tg-miniapp-btn").classList.toggle("hide", !(hasInitData || hasTgaToken));
     if (typeof window._syncTgAuthHints === "function") window._syncTgAuthHints();
   }
 
@@ -3322,14 +3397,18 @@ let U = Lg("user"),
   if (Q("#tg-miniapp-btn")) {
     Q("#tg-miniapp-btn").onclick = async () => {
       const tgWeb = window.Telegram && window.Telegram.WebApp;
-      if (!tgWeb || !tgWeb.initData) return notify("Open this portal inside Telegram first", "err");
+      const initDataStr = (tgWeb && typeof tgWeb.initData === "string") ? tgWeb.initData : "";
+      let tgaStr = (window._faydaTgMiniApp && window._faydaTgMiniApp.tgAuthToken) || "";
+      if (!tgaStr) { try { tgaStr = (sessionStorage.getItem("fayda_tg_tga") || "").trim(); } catch (_) {} }
+      if (!initDataStr && !tgaStr) return notify("Open this portal inside Telegram first", "err");
       const btn = Q("#tg-miniapp-btn");
       btn.disabled = true;
       btn.textContent = "Signing in with Telegram…";
       try {
         const maRefCode = _getPendingReferralCode("#tg-ref-code");
         const res = await window.FaydaBridge.call("tgMiniAppAuth", {
-          initData: tgWeb.initData,
+          initData: initDataStr,
+          tgAuthToken: tgaStr || undefined,
           referralCode: maRefCode || undefined
         });
         if (maRefCode) { try { localStorage.removeItem("fayda_ref_code"); } catch (_) {} }
@@ -6030,7 +6109,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
         window.openFaydaTelegramSend && window.openFaydaTelegramSend({
           mode: "a4",
           title: `Send ${p.length} IDs to Telegram`,
-          subtitle: `${p.length} selected IDs · Color/Gray A4 + Card-Only PNGs`,
+          subtitle: `${p.length} selected IDs · 4 Files · Color & Grayscale Mirrored A4 + Normal Card`,
           items: p,
           fcn: `${p.length} IDs`,
           file: batchName,
@@ -6680,8 +6759,11 @@ async function rerenderAllHistoryToCurrentTemplate() {
     (async () => {
       try {
         const tgWeb = window.Telegram && window.Telegram.WebApp;
-        if (tgWeb && tgWeb.initData && window.FaydaBridge && typeof window.FaydaBridge.call === "function") {
-          const authRes = await window.FaydaBridge.call("tgMiniAppAuth", { initData: tgWeb.initData });
+        const initStr = (tgWeb && typeof tgWeb.initData === "string") ? tgWeb.initData : "";
+        let tgaBoot = (window._faydaTgMiniApp && window._faydaTgMiniApp.tgAuthToken) || "";
+        if (!tgaBoot) { try { tgaBoot = (sessionStorage.getItem("fayda_tg_tga") || "").trim(); } catch (_) {} }
+        if ((initStr || tgaBoot) && window.FaydaBridge && typeof window.FaydaBridge.call === "function") {
+          const authRes = await window.FaydaBridge.call("tgMiniAppAuth", { initData: initStr, tgAuthToken: tgaBoot || undefined });
           if (authRes && authRes.token) {
             _finishTgLogin(authRes, authRes.telegramUsername || authRes.telegramPhone || "");
           }
@@ -6858,7 +6940,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
   const RENDER_API_URL = "https://fayda-render-api.onrender.com";
   window.FAYDA_V522_CONFIG = Object.assign(
     {
-      version: "549",
+      version: "551",
       renderApiUrl: RENDER_API_URL,
       renderMaxSeconds: 10,
       targetMbPerId: 4,
@@ -6990,10 +7072,12 @@ async function rerenderAllHistoryToCurrentTemplate() {
     const crcFinal = _crc32AppendZeros(_crc32Bytes(header.subarray(4, 8), 0), dataLen);
     const crcBytes = new Uint8Array(4);
     new DataView(crcBytes.buffer).setUint32(0, crcFinal, false);
-    return new Blob(
+    const _paddedPng = new Blob(
       [blob.slice(0, iendPos), header, ..._makeZeroBlobParts(dataLen), crcBytes, tail],
       { type: "image/png" }
     );
+    _paddedPng._unpaddedBlob = blob;
+    return _paddedPng;
   };
 
   window.faydaPadPdfBlobToMinBytes = async function (blob, minBytes) {
@@ -7016,7 +7100,9 @@ async function rerenderAllHistoryToCurrentTemplate() {
     }
     if (rem > 0) parts.push(padChar.subarray(0, rem));
     parts.push(suffix);
-    return new Blob(parts, { type: "application/pdf" });
+    const _paddedPdf = new Blob(parts, { type: "application/pdf" });
+    _paddedPdf._unpaddedBlob = blob;
+    return _paddedPdf;
   };
 
   // Pre-staging URL cache + raw binary upload helper (no base64 bloat)

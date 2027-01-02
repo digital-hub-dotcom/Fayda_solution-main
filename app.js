@@ -16,13 +16,37 @@ window._faydaExactLogoReady = (function() {
   return p;
 })();
 
-window.faydaDrawExactMark = function(ctx, x, y, w, h, bw) {
+window.faydaDrawExactMark = function(ctx, x, y, w, h, bw, tintColor) {
   if (!ctx) return false;
   const img = window._faydaExactLogoImg;
   if (img && img.complete && img.naturalWidth > 0) {
+    const rawHex = String(tintColor || (window.TPL && window.TPL.labelColor) || window._fieldLabelColor || "#b87044").trim().toLowerCase();
+    const normHex = rawHex === "#8e9f6e" ? "#787b2e" : (rawHex === "#b45e2a" ? "#b87044" : (/^#[0-9a-f]{6}$/i.test(rawHex) ? rawHex : "#b87044"));
+    const fillHex = bw ? "#4f4f4f" : normHex;
+    const cacheKey = `${fillHex}_${img.naturalWidth}x${img.naturalHeight}`;
+    if (!window._faydaTintedLogoCache) window._faydaTintedLogoCache = {};
+    let tinted = window._faydaTintedLogoCache[cacheKey];
+    if (!tinted) {
+      try {
+        const tc = document.createElement("canvas");
+        tc.width = img.naturalWidth;
+        tc.height = img.naturalHeight;
+        const tctx = tc.getContext("2d");
+        tctx.clearRect(0, 0, tc.width, tc.height);
+        tctx.drawImage(img, 0, 0, tc.width, tc.height);
+        tctx.globalCompositeOperation = "source-in";
+        tctx.fillStyle = fillHex;
+        tctx.fillRect(0, 0, tc.width, tc.height);
+        tctx.globalCompositeOperation = "source-over";
+        window._faydaTintedLogoCache[cacheKey] = tc;
+        tinted = tc;
+      } catch (_) {
+        tinted = img;
+      }
+    }
     ctx.save();
-    if (bw) ctx.filter = "grayscale(100%) contrast(1.08)";
-    ctx.drawImage(img, x, y, w, h);
+    try { ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high"; } catch (_) {}
+    ctx.drawImage(tinted, x, y, w, h);
     ctx.restore();
     return true;
   }
@@ -895,16 +919,41 @@ function mapStagedJsonToTemplate(bufferObj = null, targetTpl = null) {
 /* ---------- v437: Smooth Keep As-Is Mirrored A4 & Zero-Rerender Font Color/Size Swapper ---------- */
 const _yieldFrame = () => new Promise(res => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => res()) : setTimeout(res, 0)));
 
+function _dataUrlToBlobSync(dataUrl, fallbackMime = "image/png") {
+  const parts = String(dataUrl || "").split(",");
+  if (parts.length < 2) return null;
+  const mimeMatch = /^data:([^;]+);/i.exec(parts[0]);
+  const mime = (mimeMatch && mimeMatch[1]) || fallbackMime;
+  const bin = atob(parts[1]);
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return new Blob([u8], { type: mime });
+}
+
 function _canvasToBlobAsync(cv, mime = "image/jpeg", quality = 0.95) {
   return new Promise((resolve, reject) => {
+    if (!cv) return reject(new Error("Canvas unavailable"));
+    let settled = false;
+    const finish = (b, err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (b && b.size > 0) return resolve(b);
+      try {
+        const fb = _dataUrlToBlobSync(cv.toDataURL(mime, quality), mime);
+        if (fb && fb.size > 0) return resolve(fb);
+      } catch (_) {}
+      reject(err || new Error("Canvas export failed"));
+    };
+    const timer = setTimeout(() => finish(null, new Error("Canvas export timed out")), 8000);
     try {
-      if (cv && typeof cv.toBlob === "function") {
-        cv.toBlob(b => (b ? resolve(b) : reject(new Error("Canvas export failed"))), mime, quality);
+      if (typeof cv.toBlob === "function") {
+        cv.toBlob((b) => finish(b, null), mime, quality);
       } else {
-        reject(new Error("Canvas unavailable"));
+        finish(null, null);
       }
     } catch (err) {
-      reject(err);
+      finish(null, err);
     }
   });
 }
@@ -1079,7 +1128,9 @@ window.faydaPadPdfBlobToMinBytes = _padPdfBlobToMinBytes;
 // v516: HD A4 PNG export (600 DPI 4960x7016 lossless PNG, scaled 5 MB per card: 5/10/15/20/25 MB)
 window.faydaExportHdA4JpegBlob = async function(a4Cv, cardCount = 1) {
   const raw = await _canvasToBlobAsync(a4Cv, "image/png");
-  return await _padPngBlobToMinBytes(raw, window.faydaTargetExportBytes(cardCount));
+  const out = await _padPngBlobToMinBytes(raw, window.faydaTargetExportBytes(cardCount));
+  if (out && out !== raw) out._unpaddedBlob = raw;
+  return out;
 };
 
 // v516: HD 210x297 mm A4 PDF builder (crisp 600 DPI, scaled 5 MB per card: 5/10/15/20/25 MB)
@@ -4293,8 +4344,10 @@ function drawNationalIdBadge(c, cx, cy, r) {
 }
 
 /* Draw Custom Geometric Metallic Gold "ፋይዳ" Logotype (matches official Fayda emblem) */
-function drawFaydaWordmark(c, x, y, w, h, bw) {
-  if (window.faydaDrawExactMark && window.faydaDrawExactMark(c, x, y, w, h, bw)) return;
+function drawFaydaWordmark(c, x, y, w, h, bw, tintColor) {
+  const rawHex = String(tintColor || (window.TPL && window.TPL.labelColor) || window._fieldLabelColor || "#b87044").trim().toLowerCase();
+  const activeHex = rawHex === "#8e9f6e" ? "#787b2e" : (rawHex === "#b45e2a" ? "#b87044" : (/^#[0-9a-f]{6}$/i.test(rawHex) ? rawHex : "#b87044"));
+  if (window.faydaDrawExactMark && window.faydaDrawExactMark(c, x, y, w, h, bw, activeHex)) return;
   c.save();
   c.translate(x, y);
   const scX = w / 210, scY = h / 78;
@@ -4305,9 +4358,9 @@ function drawFaydaWordmark(c, x, y, w, h, bw) {
     strokeGrad.addColorStop(0, "#606060");
     strokeGrad.addColorStop(1, "#3f3f3f");
   } else {
-    strokeGrad.addColorStop(0, "#b87044");
-    strokeGrad.addColorStop(0.5, "#b87044");
-    strokeGrad.addColorStop(1, "#b87044");
+    strokeGrad.addColorStop(0, activeHex);
+    strokeGrad.addColorStop(0.5, activeHex);
+    strokeGrad.addColorStop(1, activeHex);
   }
 
   c.lineCap = "round";
@@ -5990,7 +6043,7 @@ async function render(rawF, bw) {
   drawPortrait(cf, activePortrait, sx(822), sy(454), sx(98), sy(122), profileBw, keepWhite, true);
 
   /* Metallic gold "ፋይዳ" wordmark */
-  drawFaydaWordmark(cf, sx(791), sy(382), sx(156), sy(62), false);
+  drawFaydaWordmark(cf, sx(791), sy(382), sx(156), sy(62), false, lc);
 
   /* Front Details Column (x = 398) — Exact Reference Baselines */
   txf("ሙሉ ስም | Full Name", 398, 152, 20, lc, "800", "left", 520);
@@ -6359,7 +6412,14 @@ async function render(rawF, bw) {
 
 /* Build A4 Mirrored Sheet (Rows 1..5 in exact sequence: Back mirrored on Left, Front mirrored on Right — PVC heat-transfer layout) */
 async function buildA4Mirrored(streamItems) {
-  const A4W = 4960, A4H = 7016;
+  const _isCompactA4 = Boolean(
+    (typeof window !== "undefined" && window._faydaTgMiniApp && window._faydaTgMiniApp.active) ||
+    (typeof window !== "undefined" && window.innerWidth <= 920) ||
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "")
+  );
+  const A4W = _isCompactA4 ? 2480 : 4960;
+  const A4H = _isCompactA4 ? 3508 : 7016;
+  const _scA4 = A4W / 4960;
   const c = document.createElement("canvas");
   c.width = A4W; c.height = A4H;
   const x = c.getContext("2d");
@@ -6383,7 +6443,7 @@ async function buildA4Mirrored(streamItems) {
     x.restore();
   };
 
-  const padX = 240, padTop = 0, padBottom = 220, colGap = 220;
+  const padX = Math.round(240 * _scA4), padTop = 0, padBottom = Math.round(220 * _scA4), colGap = Math.round(220 * _scA4);
   const maxCardW = Math.floor((A4W - padX * 2 - colGap) / 2);
   const availH = A4H - padTop - padBottom;
   const slotStep = Math.floor(availH / 5);
@@ -6460,7 +6520,14 @@ async function buildA4Mirrored(streamItems) {
 window.buildA4Mirrored = buildA4Mirrored;
 
 async function buildA4Normal(streamItems) {
-  const A4W = 4960, A4H = 7016;
+  const _isCompactA4 = Boolean(
+    (typeof window !== "undefined" && window._faydaTgMiniApp && window._faydaTgMiniApp.active) ||
+    (typeof window !== "undefined" && window.innerWidth <= 920) ||
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "")
+  );
+  const A4W = _isCompactA4 ? 2480 : 4960;
+  const A4H = _isCompactA4 ? 3508 : 7016;
+  const _scA4 = A4W / 4960;
   const c = document.createElement("canvas");
   c.width = A4W; c.height = A4H;
   const x = c.getContext("2d");
@@ -6468,7 +6535,7 @@ async function buildA4Normal(streamItems) {
   x.fillStyle = "#ffffff";
   x.fillRect(0, 0, A4W, A4H);
 
-  const padX = 240, padTop = 0, padBottom = 220, colGap = 220;
+  const padX = Math.round(240 * _scA4), padTop = 0, padBottom = Math.round(220 * _scA4), colGap = Math.round(220 * _scA4);
   const maxCardW = Math.floor((A4W - padX * 2 - colGap) / 2);
   const availH = A4H - padTop - padBottom;
   const slotStep = Math.floor(availH / 5);
