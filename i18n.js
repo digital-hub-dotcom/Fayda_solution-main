@@ -196,7 +196,6 @@
     "Enter your 16-digit FAN number.": { am: "ባለ 16-አሃዝ የFAN ቁጥርዎን ያስገቡ።", om: "Lakkoofsa FAN dijitii 16 galchi.", ti: "16-ኣሃዝ ቁጽሪ FAN ኣእቱ።", so: "Geli lambarkaaga FAN ee 16-lambar ah.", aa: "Ku 16-lakkoh FAN culus." },
     "Enter your 16-digit FAN number to receive an OTP.": { am: "OTP ለመቀበል ባለ 16-አሃዝ የFAN ቁጥርዎን ያስገቡ።", om: "OTP argachuuf lakkoofsa FAN dijitii 16 galchi.", ti: "OTP ንምቕባል 16-ኣሃዝ ቁጽሪ FAN ኣእቱ።", so: "Geli 16-lambar FAN si aad u hesho OTP.", aa: "OTP geytuh 16-lakkoh FAN culus." },
     "✓ 16-digit FAN ready — tap Send OTP": { am: "✓ 16-አሃዝ FAN ዝግጁ ነው — OTP ላክ ይጫኑ", om: "✓ FAN dijitii 16 qophaa'eera — OTP Ergi tuqi", ti: "✓ 16-ኣሃዝ FAN ድሉው እዩ — OTP ስደድ ጠውቕ", so: "✓ 16-lambar FAN waa diyaar — taabo Dir OTP", aa: "✓ 16-lakkoh FAN bicise — OTP Rub xuk" },
-    "Lost FAN or FIN?": { am: "FAN ወይም FIN ጠፋብዎ?", om: "FAN ykn FIN baddee?", ti: "FAN ወይ FIN ጠፊኡካ?", so: "Ma lumisay FAN ama FIN?", aa: "FAN hinnay FIN baytee?" },
     "Send OTP": { am: "OTP ላክ", om: "OTP Ergi", ti: "OTP ስደድ", so: "Dir OTP", aa: "OTP Rub" },
     "Sending OTP…": { am: "OTP በመላክ ላይ…", om: "OTP ergaa jira…", ti: "OTP ይስደድ ኣሎ…", so: "Diraya OTP…", aa: "OTP rubaak yan…" },
     "OTP Verification Code": { am: "የOTP ማረጋገጫ ኮድ", om: "Koodii Mirkaneessaa OTP", ti: "መረጋገጺ ኮድ OTP", so: "Koodhka Xaqiijinta OTP", aa: "OTP Asmat Kood" },
@@ -424,13 +423,6 @@
     "Download JSON": { am: "JSON አውርድ", om: "JSON Buusi", ti: "JSON ኣውርድ", so: "Soo Deji JSON", aa: "JSON Oobis" },
     "Clear": { am: "አጽዳ", om: "Qulqulleessi", ti: "ኣጽሪ", so: "Nadiifi", aa: "Dug" },
     "+ Add More": { am: "+ ተጨማሪ ጨምር", om: "+ Dabalata Dabali", ti: "+ ተወሳኺ ወስኽ", so: "+ Ku Dar Kale", aa: "+ Osos" },
-    "Lost FAN or FIN — Recover by Name & Phone": {
-      am: "የጠፋ FAN ወይም FIN — በስም እና ስልክ ይመልሱ",
-      om: "FAN ykn FIN Bade — Maqaa fi Bilbilaan Deebisi",
-      ti: "ዝጠፍአ FAN ወይ FIN — ብስምን ስልክን ምለስ",
-      so: "FAN ama FIN Lumay — Ku Soo Celi Magac & Taleefan",
-      aa: "Bayte FAN hinnay FIN — Migaq kee Silkih Gacis"
-    },
     "OTP verified ✓": { am: "OTP ተረጋግጧል ✓", om: "OTP mirkaneeffameera ✓", ti: "OTP ተረጋጊጹ ✓", so: "OTP waa la xaqiijiyay ✓", aa: "OTP asmate ✓" },
     "Fayda PDF downloaded ✓": { am: "የፋይዳ ፒዲኤፍ ወርዷል ✓", om: "PDF Fayda buufameera ✓", ti: "ፒዲኤፍ ፋይዳ ወሪዱ ✓", so: "PDF-ka Fayda waa la soo dejiyay ✓", aa: "Fayda PDF oobime ✓" },
     "ID card generated ✓": { am: "መታወቂያ ካርድ ተዘጋጅቷል ✓", om: "Kaardiin ID qophaa'eera ✓", ti: "መንነት ካርድ ተዳልዩ ✓", so: "Kaarka ID waa la sameeyay ✓", aa: "ID Kaardi bicisime ✓" },

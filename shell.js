@@ -360,12 +360,13 @@ let U = Lg("user"),
     });
     const tBtn = Q("#toggle-photo-halo");
     if (tBtn) tBtn.textContent = on ? "✦ Bg: White Photo Halo" : "✦ Bg: Clean Background";
+    if (!skipCloudPush && typeof _pushRenderPrefsToCloud === "function") _pushRenderPrefsToCloud();
   };
   const _normLabelColor = (val) => {
     const s = String(val || "").trim().toLowerCase();
     return (s === "#787b2e" || s === "#8e9f6e") ? "#787b2e" : "#b87044";
   };
-  const _syncLabelColorUI = (colorVal) => {
+  const _syncLabelColorUI = (colorVal, skipCloudPush = false) => {
     const hex = _normLabelColor(colorVal);
     window._fieldLabelColor = hex;
     if (window.TPL) window.TPL.labelColor = hex;
@@ -373,7 +374,43 @@ let U = Lg("user"),
     document.querySelectorAll("#tpl-lbl-seg button[data-lc]").forEach((b) => {
       b.classList.toggle("on", String(b.dataset.lc || "").toLowerCase() === hex);
     });
+    if (!skipCloudPush && typeof _pushRenderPrefsToCloud === "function") _pushRenderPrefsToCloud();
   };
+  let _prefsPushTimer = null;
+  const _pushRenderPrefsToCloud = () => {
+    if (!U || !U.token || !window.FaydaBridge || typeof window.FaydaBridge.call !== "function") return;
+    if (_prefsPushTimer) clearTimeout(_prefsPushTimer);
+    _prefsPushTimer = setTimeout(() => {
+      _prefsPushTimer = null;
+      if (!U || !U.token) return;
+      window.FaydaBridge.call("userRenderPrefsSave", {
+        token: U.token,
+        template: String(TID || 1),
+        label_color: _normLabelColor(window._fieldLabelColor),
+        white_halo: window._whitePhotoHalo ? 1 : 0
+      }).catch(() => {});
+    }, 220);
+  };
+  const _pullRenderPrefsFromCloud = async () => {
+    if (!U || !U.token || !window.FaydaBridge || typeof window.FaydaBridge.call !== "function") return;
+    try {
+      const res = await window.FaydaBridge.call("userRenderPrefsGet", { token: U.token });
+      const p = res && res.ok && res.prefs;
+      if (!p) return;
+      const nextTid = Number(p.template || 1);
+      if (Number.isFinite(nextTid) && nextTid >= 1 && nextTid <= 12) {
+        TID = nextTid;
+        Sv("tpl", TID);
+      }
+      if (p.label_color) _syncLabelColorUI(p.label_color, true);
+      if (typeof p.white_halo === "boolean") _syncPhotoHaloUI(p.white_halo ? "1" : "0", true);
+      setTpl();
+      drawTplPicker();
+      if (typeof tpls === "function") tpls();
+    } catch (_) {}
+  };
+  window.faydaPullRenderPrefs = _pullRenderPrefsFromCloud;
+
   const _rerenderActivePreviewIfReady = async () => {
     try {
       if (typeof window.applyTemplateWithFullData === "function" && window._lastRenderData) {
@@ -423,8 +460,8 @@ let U = Lg("user"),
     if (lbl) lbl.textContent = `${cur.id}. ${cur.name}`;
     if (sw && grad) sw.style.background = grad;
     _syncColorModeUI(Boolean(window._bwProfile));
-    _syncPhotoHaloUI(Boolean(window._whitePhotoHalo));
-    _syncLabelColorUI(window._fieldLabelColor);
+    _syncPhotoHaloUI(Boolean(window._whitePhotoHalo), true);
+    _syncLabelColorUI(window._fieldLabelColor, true);
   };
 
   function openTemplateSelectorModal() {
@@ -490,6 +527,7 @@ let U = Lg("user"),
         TID = +btn.dataset.pickTpl;
         Sv("tpl", TID);
         setTpl();
+        _pushRenderPrefsToCloud();
         drawTplPicker();
         tpls();
         closeModal();
@@ -510,6 +548,7 @@ let U = Lg("user"),
         TID = +card.dataset.tp;
         Sv("tpl", TID);
         setTpl();
+        _pushRenderPrefsToCloud();
         drawTplPicker();
         tpls();
         if (typeof rerenderAllHistoryToCurrentTemplate === "function") { await rerenderAllHistoryToCurrentTemplate(); }
@@ -531,6 +570,7 @@ let U = Lg("user"),
         TID = +e.target.value;
         Sv("tpl", TID);
         setTpl();
+        _pushRenderPrefsToCloud();
         drawTplPicker();
         tpls();
         await _rerenderActivePreviewIfReady();
@@ -572,11 +612,12 @@ let U = Lg("user"),
       }
     });
     _syncColorModeUI(Boolean(window._bwProfile));
-    _syncPhotoHaloUI(Boolean(window._whitePhotoHalo));
-    _syncLabelColorUI(window._fieldLabelColor);
+    _syncPhotoHaloUI(Boolean(window._whitePhotoHalo), true);
+    _syncLabelColorUI(window._fieldLabelColor, true);
   };
   setTpl();
   initTplOpt();
+  if (U && U.token) { setTimeout(() => { _pullRenderPrefsFromCloud(); }, 180); }
 
   /* Theme */
   function applyTheme(t) {
@@ -623,7 +664,7 @@ let U = Lg("user"),
       if (j.error) throw new Error(j.error);
       return j;
     } catch (e) {
-      notify("API error: " + e.message, "err");
+      notify(/^❌/.test(String(e && e.message || "")) ? e.message : ("API error: " + e.message), "err");
       return null;
     }
   }
@@ -1808,11 +1849,22 @@ let U = Lg("user"),
         window.buildA4Mirrored([{ canvas: grayPairCv, fcn: resolvedOpts.fcn, file: stem }])
       ]);
 
-      const [a4ColorBlob, a4GrayBlob, normColorBlob, normGrayBlob] = await Promise.all([
+      const _padSingle4Mb = async (b) => {
+        if (!b || typeof window.faydaPadPngBlobToMinBytes !== "function") return b;
+        const tgt = typeof window.faydaTargetExportBytes === "function" ? window.faydaTargetExportBytes(1) : (4 * 1024 * 1024);
+        const p = await window.faydaPadPngBlobToMinBytes(b, tgt);
+        if (p && p !== b) p._unpaddedBlob = b;
+        return p;
+      };
+      const [a4ColorBlob, a4GrayBlob, normColorRaw, normGrayRaw] = await Promise.all([
         window.faydaExportHdA4JpegBlob(a4ColorRaw, 1),
         window.faydaExportHdA4JpegBlob(a4GrayRaw, 1),
         _canvasToSmartPngBlob(colorPairCv, 4100000),
         _canvasToSmartPngBlob(grayPairCv, 4100000)
+      ]);
+      const [normColorBlob, normGrayBlob] = await Promise.all([
+        _padSingle4Mb(normColorRaw),
+        _padSingle4Mb(normGrayRaw)
       ]);
 
       return [
@@ -3299,6 +3351,7 @@ let U = Lg("user"),
       SET.tgMiniAppChatId = window._faydaTgMiniApp.chatId;
     }
     Sv("settings", SET);
+    setTimeout(() => { _pullRenderPrefsFromCloud(); }, 120);
     if (typeof window.faydaResetTgAutoCooldown === "function") window.faydaResetTgAutoCooldown();
     P = [];
     Sv("purch", P);
@@ -3824,145 +3877,6 @@ swap: { h: "Order in Mirrored A4", d: "Free 5-slot Mirrored A4 (PDF, PNG, JPG, o
     }
   };
 
-  function _openForgotFinModal(prefill) {
-    const curPhone = _parseEthPhone(prefill || "").value;
-    openModal("Lost FAN or FIN — Recover by Name & Phone", `
-      <div style="display:grid;gap:10px;">
-        <p class="d" style="margin:0;">Enter your full name and phone number. We will send a message / OTP to your phone using the Fayda API to recover your FAN &amp; FIN.</p>
-        <div>
-          <label for="f-fin-name">Full Name (First, Father&apos;s, Grandfather&apos;s Name)</label>
-          <input id="f-fin-name" type="text" maxlength="100" placeholder="e.g. Abebe Bikila Tadesse" autocomplete="name">
-        </div>
-        <div>
-          <label for="f-fin-phone">Phone Number</label>
-          <input id="f-fin-phone" type="tel" maxlength="16" inputmode="tel" value="${curPhone}" placeholder="0912345678 or +251912345678" autocomplete="tel">
-        </div>
-        <div id="f-fin-otp-wrap" class="hide" style="display:grid;gap:8px;margin-top:4px;">
-          <label for="f-fin-otp">OTP Code (if sent to your phone)</label>
-          <input id="f-fin-otp" maxlength="8" inputmode="numeric" autocomplete="one-time-code" placeholder="Enter 6-digit OTP">
-        </div>
-        <div id="f-fin-result" style="font-size:13px;color:var(--ok-fg);font-weight:600;line-height:1.45;"></div>
-        <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:4px;">
-          <button class="btn o hide" type="button" id="f-fin-use">Use This FAN</button>
-          <button class="btn o" type="button" id="f-fin-cancel">Close</button>
-          <button class="btn primary" type="button" id="f-fin-send">Send Message to Phone</button>
-        </div>
-      </div>
-    `);
-    let finSess = "";
-    let finPhone = "";
-    let finName = "";
-    let foundFan = "";
-    const nInp = Q("#f-fin-name");
-    const pInp = Q("#f-fin-phone");
-    const oWrap = Q("#f-fin-otp-wrap");
-    const oInp = Q("#f-fin-otp");
-    const resEl = Q("#f-fin-result");
-    const actBtn = Q("#f-fin-send");
-    const useBtn = Q("#f-fin-use");
-    if (Q("#f-fin-cancel")) Q("#f-fin-cancel").onclick = closeModal;
-    if (useBtn) {
-      useBtn.onclick = () => {
-        if (foundFan && foundFan.length === 16) {
-          const onPdfPage = Boolean(Q("#p-pdf") && !Q("#p-pdf").classList.contains("hide"));
-          const activeFlow = _getOtpFlow(onPdfPage ? "pdf" : "fan");
-          activeFlow.pf = foundFan;
-          const fanInp = onPdfPage ? Q("#pd-id") : Q("#fan");
-          if (fanInp) {
-            fanInp.value = foundFan;
-            fanInp.dispatchEvent(new Event("input", { bubbles: true }));
-          }
-          closeModal();
-          notify("16-digit FAN filled in ✓", "ok");
-        }
-      };
-    }
-    if (actBtn) {
-      actBtn.onclick = async () => {
-        if (!finSess) {
-          const fullName = (nInp ? nInp.value : "").replace(/\s+/g, " ").trim();
-          if (fullName.length < 3) return notify("Enter your full name.", "err");
-          const parsed = _parseEthPhone(pInp ? pInp.value : "");
-          if (!parsed.ok) return notify("Enter a valid 10-digit Ethiopian phone number (09… / 07… / +251…).", "err");
-          const nameParts = fullName.split(" ").filter(Boolean);
-          actBtn.disabled = true;
-          actBtn.textContent = "Sending…";
-          try {
-            const r = await api("lookupFinByPhone", {
-              fullName,
-              name: fullName,
-              firstName: nameParts[0] || "",
-              middleName: nameParts[1] || "",
-              lastName: nameParts.slice(2).join(" ") || "",
-              phone: parsed.value,
-              phoneNumber: parsed.value,
-              msisdn: "+251" + parsed.value.slice(1)
-            });
-            if (r && r.ok !== false) {
-              finName = fullName;
-              finPhone = parsed.value;
-              const sid = String(r.sessionId || r.session_id || (r.data && (r.data.sessionId || r.data.session_id)) || "").trim();
-              if (sid && !r.directMessageSent) {
-                finSess = sid;
-                if (oWrap) oWrap.classList.remove("hide");
-                if (resEl) resEl.textContent = r.message || `OTP message sent to ${finPhone}. Enter the code below.`;
-                actBtn.textContent = "Verify & Show FAN / FIN";
-                if (oInp) oInp.focus();
-                notify(`Message sent to ${finPhone} ✓`, "ok");
-              } else {
-                const directFan = String(r.fanNumber || r.fan || (r.data && (r.data.fanNumber || r.data.fan)) || "").replace(/\D/g, "");
-                const directFin = String(r.finNumber || r.fin || r.finMasked || (r.data && (r.data.finNumber || r.data.fin)) || "");
-                if (directFan.length === 16) {
-                  foundFan = directFan;
-                  if (useBtn) useBtn.classList.remove("hide");
-                }
-                if (resEl) {
-                  resEl.textContent = r.message || (directFan || directFin
-                    ? `Message sent to ${finPhone} · ${directFan ? "FAN: " + directFan : ""}${directFin ? " · FIN: " + directFin : ""}`
-                    : `Recovery message sent to ${finPhone}. Please check your SMS.`);
-                }
-                notify(`Message sent to ${finPhone} ✓`, "ok");
-              }
-            }
-          } finally {
-            actBtn.disabled = false;
-            if (!finSess) actBtn.textContent = "Send Message to Phone";
-          }
-        } else {
-          const code = (oInp ? oInp.value : "").replace(/\D/g, "").trim();
-          if (!/^\d{4,8}$/.test(code)) return notify("Enter the numeric OTP code.", "err");
-          actBtn.disabled = true;
-          actBtn.textContent = "Verifying…";
-          try {
-            const r = await api("verifyOtp", {
-              sessionId: finSess,
-              fullName: finName,
-              phone: finPhone,
-              phoneNumber: finPhone,
-              targetType: "phone",
-              otp: code
-            });
-            if (r && r.ok !== false) {
-              const resObj = r.resident || r.raw || r;
-              const mapped = (typeof window.faydaMapResidentJson === "function") ? window.faydaMapResidentJson(resObj, finPhone).fields : {};
-              const fanVal = (mapped.fan_number || resObj?.fan || resObj?.fanNumber || resObj?.fcn || "").replace(/\D/g, "");
-              const finVal = mapped.id_number || r.finMasked || resObj?.fin || resObj?.finNumber || "Verified (check SMS / record)";
-              if (fanVal.length === 16) {
-                foundFan = fanVal;
-                if (useBtn) useBtn.classList.remove("hide");
-              }
-              if (resEl) resEl.textContent = `FAN: ${fanVal || "Sent to phone"} · FIN: ${finVal}`;
-              notify("FAN & FIN retrieved for " + finPhone + " ✓", "ok");
-            }
-          } finally {
-            actBtn.disabled = false;
-            actBtn.textContent = "Verify & Show FAN / FIN";
-          }
-        }
-      };
-    }
-  }
-
   function _refreshFanUi() {
     const cur = getCurTab();
     if (cur !== "fan") return;
@@ -4020,12 +3934,9 @@ swap: { h: "Order in Mirrored A4", d: "Free 5-slot Mirrored A4 (PDF, PNG, JPG, o
           `<label for="fan">FAN Number (16 Digits)</label>` +
           `<input id="fan" type="text" maxlength="19" inputmode="numeric" value="${_otpFlows.fan.pf || ""}" placeholder="Enter 16-digit FAN">` +
           `<small id="fan-hint" style="display:block;margin-top:6px;color:var(--muted)">Enter your 16-digit FAN number to receive an OTP.</small>` +
-          `<div style="margin-top:6px"><a href="#" id="forgot-fin-link" style="font-size:12.5px;font-weight:700;color:var(--brand);text-decoration:none">Lost FAN or FIN?</a></div>` +
         `</div>` +
         `<div id="fan-inline-otp" class="hide" style="grid-column:1/-1;background:var(--surface);border:1px solid var(--border-strong);border-radius:14px;padding:16px"></div>`
       );
-      const ffLink = Q("#forgot-fin-link");
-      if (ffLink) ffLink.onclick = e => { e.preventDefault(); _openForgotFinModal(""); };
     }
     const fanEl = Q("#fan");
     const hintEl = Q("#fan-hint");
@@ -4319,7 +4230,7 @@ try {
     }
     if (getCurTab() === "fan") {
       const parsed = _parseFanNumber(Q("#fan") ? Q("#fan").value : "");
-      if (!parsed.ok) return notify("Enter a valid 16-digit FAN number.", "err");
+      if (!parsed.ok) return notify("❌ FAN number is incorrect. Please check and try again!", "err");
       const goBtn = Q("#go");
       const prevTxt = goBtn ? goBtn.textContent : "Send OTP";
       if (goBtn) { goBtn.disabled = true; goBtn.textContent = "Sending OTP…"; }
@@ -6272,6 +6183,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
     TID = nextId;
     Sv("tpl", TID);
     setTpl();
+        _pushRenderPrefsToCloud();
     drawTplPicker();
     tpls();
     const picked = getAllTemplates().find(x => x.id === TID);
@@ -6437,7 +6349,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
         `<label for="${prefix}-id">FAN Number (16 digits)</label>` +
         `<input id="${prefix}-id" type="text" maxlength="19" inputmode="numeric" value="${st.pf}" placeholder="Enter 16-digit FAN">` +
         `<small id="${prefix}-hint" style="display:block;color:var(--muted);margin-top:6px">Enter your 16-digit FAN number to receive an OTP.</small>` +
-        `<div style="margin-top:6px"><a href="#" id="${prefix}-forgot-fin" style="font-size:12.5px;font-weight:700;color:var(--brand);text-decoration:none">Lost FAN or FIN?</a></div><br>` +
+        `<br>` +
         `<button class="btn primary" type="button" id="${prefix}-p1" style="width:100%">Send OTP</button>`;
     } else if (st.step === 2) {
       const phoneNotice = st.pfMaskedPhone
@@ -6485,8 +6397,6 @@ async function rerenderAllHistoryToCurrentTemplate() {
     const idHint = container.querySelector("#" + prefix + "-hint");
     const b1 = container.querySelector("#" + prefix + "-p1");
     if (b1 && idInp) {
-      const ffBtn = container.querySelector("#" + prefix + "-forgot-fin");
-      if (ffBtn) ffBtn.onclick = e => { e.preventDefault(); _openForgotFinModal(""); };
       const syncId = () => {
         const cleaned = idInp.value.replace(/\D/g, "").slice(0, 16);
         if (cleaned !== idInp.value) idInp.value = cleaned;
@@ -6504,7 +6414,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
       syncId();
       b1.onclick = async () => {
         const parsed = _parseFanNumber(idInp.value);
-        if (!parsed.ok) return notify("Enter a valid 16-digit FAN number.", "err");
+        if (!parsed.ok) return notify("❌ FAN number is incorrect. Please check and try again!", "err");
         b1.disabled = true;
         b1.textContent = "Sending OTP…";
         try {
@@ -6824,14 +6734,12 @@ async function rerenderAllHistoryToCurrentTemplate() {
       // 2. Check balance if not already paid in bot
       if (!botPaid && typeof gate === "function" && !gate(1)) return;
 
-      // 3. Apply default settings: Template #1 + Color Photo
+      // 3. Keep user's selected default Template + Color Photo
       try {
-        TID = 1;
-        Sv("tpl", 1);
+        await _pullRenderPrefsFromCloud();
         setTpl();
         drawTplPicker();
         window._bwProfile = false;
-        window._whitePhotoHalo = false;
         if (Q("#mode")) Q("#mode").value = "color";
         document.querySelectorAll("#seg button").forEach(b => b.classList.toggle("on", b.dataset.m === "color"));
       } catch (_) {}
@@ -6940,7 +6848,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
   const RENDER_API_URL = "https://fayda-render-api.onrender.com";
   window.FAYDA_V522_CONFIG = Object.assign(
     {
-      version: "551",
+      version: "554",
       renderApiUrl: RENDER_API_URL,
       renderMaxSeconds: 10,
       targetMbPerId: 4,
