@@ -959,13 +959,20 @@ function _canvasToBlobAsync(cv, mime = "image/jpeg", quality = 0.95) {
 }
 
 window.faydaCleanFileName = function (rawName, fallbackExt) {
-  const extMatch = /\.(pdf|jpe?g|png)$/i.exec(String(rawName || "").trim());
-  const ext = extMatch ? extMatch[1].toLowerCase().replace("jpeg", "jpg") : String(fallbackExt || "pdf").toLowerCase().replace(/^\./, "");
-  let base = String(rawName || "")
-    .replace(/\.(?:pdf|jpe?g|png|json)$/i, "")
+  const rawStr = String(rawName || "").trim();
+  const extMatch = /\.(pdf|jpe?g|png)(?:\.(?:pdf|jpe?g|png|json))*$/i.exec(rawStr);
+  const ext = extMatch
+    ? extMatch[1].toLowerCase().replace("jpeg", "jpg")
+    : String(fallbackExt || "pdf").toLowerCase().replace(/^\./, "");
+  let base = rawStr
+    .replace(/(?:\.(?:pdf|jpe?g|png|json))+$/gi, "")
+    .split(",")
+    .map((part) => part.trim().replace(/(?:\.(?:pdf|jpe?g|png|json))+$/gi, ""))
+    .filter(Boolean)
+    .join(", ")
     .replace(/^#\d+[\s_-]*/, "")
     .replace(/^(?:color[\s_-]+(?:normal[\s_-]+card|a4)[\s_-]+efayda|fayda[\s_-]+original|fayda|efayda|keep[\s_-]+as[\s_-]+is)[\s_-]+/i, "")
-    .replace(/[\s_-]+(?:mirrored[\s_-]*(?:a4)?|normal[\s_-]*(?:card)?|pair|bw[\s_-]*profile|color[\s_-]*halo|white[\s_-]*halo|bw|color)$/gi, "")
+    .replace(/[\s_-]+(?:mirrored[\s_-]*(?:a4)?|normal[\s_-]*(?:card)?|pair|bw[\s_-]*profile|color[\s_-]*profile|color[\s_-]*halo|white[\s_-]*halo|bw|color)$/gi, "")
     .replace(/[\s_-]+(?:mirrored[\s_-]*(?:a4)?|normal[\s_-]*(?:card)?|pair)$/gi, "")
     .replace(/[\s_-]+\d{12,16}$/, "")
     .replace(/[_]+/g, " ")
@@ -973,7 +980,7 @@ window.faydaCleanFileName = function (rawName, fallbackExt) {
     .replace(/\s+/g, " ")
     .trim();
   if (!base) {
-    const digits = String(rawName || "").replace(/\D/g, "");
+    const digits = rawStr.replace(/\D/g, "");
     base = digits.length >= 12 ? digits.slice(0, 16) : "Document";
   }
   return `${base.slice(0, 120).trim()}.${ext}`;
@@ -993,12 +1000,6 @@ window.faydaBatchFileName = function (items, ext) {
 
 function _downloadBlobFast(blob, filename, skipAutoTg = false, tgLabel = "") {
   const outName = window.faydaCleanFileName(filename || "Document.png");
-  if (!skipAutoTg && typeof window.faydaRecordDownloadHistory === "function") {
-    try {
-      const kind = /\.pdf$/i.test(outName) ? "download_pdf" : "download_jpg";
-      window.faydaRecordDownloadHistory(kind, outName, blob);
-    } catch (_) {}
-  }
   if (!skipAutoTg && window._faydaTgMiniApp && window._faydaTgMiniApp.active && typeof window.faydaMiniAppDownload === "function") {
     window.faydaMiniAppDownload(blob, outName, tgLabel);
     return;

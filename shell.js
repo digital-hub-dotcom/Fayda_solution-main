@@ -122,10 +122,18 @@ let U = Lg("user"),
         return `<span style="background:${bg};color:${fg};padding:2px 7px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap">${lbl}</span>${tgPill}`;
       },
       _cleanDisplayName = (raw) => {
-        if (typeof window.faydaCleanFileName === "function") {
-          return window.faydaCleanFileName(raw || "Document", "pdf").replace(/\.pdf$/i, "");
-        }
-        return String(raw || "Document").replace(/_pair$/i, "").replace(/\.(?:pdf|jpe?g|png)$/i, "").replace(/_/g, " ").trim();
+        const s = typeof window.faydaCleanFileName === "function"
+          ? window.faydaCleanFileName(raw || "Document", "png")
+          : String(raw || "Document");
+        return s
+          .replace(/(?:\.(?:pdf|jpe?g|png|json))+$/gi, "")
+          .split(",")
+          .map((p) => p.trim().replace(/(?:\.(?:pdf|jpe?g|png|json))+$/gi, ""))
+          .filter(Boolean)
+          .join(", ")
+          .replace(/_pair$/i, "")
+          .replace(/_/g, " ")
+          .trim() || "Document";
       },
       H = _pruneExpiredH(_repairHist(Lg("hist") || [])),
       _histImgLoading = new Set(),
@@ -866,15 +874,7 @@ let U = Lg("user"),
             }).catch(() => null);
             if (dlInfo && dlInfo.ok && dlInfo.downloadUrl) signedUrl = dlInfo.downloadUrl;
           }
-          if (typeof window.faydaRecordDownloadHistory === "function") {
-            const _maExt = /\.pdf$/i.test(outSafeName) ? "pdf" : (/\.jpe?g$/i.test(outSafeName) ? "jpg" : "png");
-            window.faydaRecordDownloadHistory("telegram_send", outSafeName, {
-              tgSent: true,
-              tgFileId: r.fileId || "",
-              downloadUrl: signedUrl || r.downloadUrl || "",
-              fileExt: _maExt
-            });
-          }
+          // Download / Telegram delivery never adds a duplicate row to History
         }
       } catch (_) {}
     }
@@ -895,10 +895,7 @@ let U = Lg("user"),
     const outName = typeof window.faydaCleanFileName === "function"
       ? window.faydaCleanFileName(n || "Document.pdf")
       : String(n || "Document.pdf");
-    if (!skipAutoTg && typeof window.faydaRecordDownloadHistory === "function") {
-      const k = /\.pdf$/i.test(outName) ? "download_pdf" : "download_png";
-      window.faydaRecordDownloadHistory(k, outName);
-    }
+    // Download sends locally + Telegram only (does not add new History row)
     if (!skipAutoTg && window._faydaTgMiniApp && window._faydaTgMiniApp.active) {
       window.faydaMiniAppDownload(blob, outName, tgLabel);
       return;
@@ -944,10 +941,7 @@ let U = Lg("user"),
       }).catch(() => {});
       return;
     }
-    if (!skipAutoTg && typeof window.faydaRecordDownloadHistory === "function") {
-      const k = /\.pdf$/i.test(outName) ? "download_pdf" : "download_png";
-      window.faydaRecordDownloadHistory(k, outName);
-    }
+    // Download sends locally + Telegram only (does not add new History row)
     if (!skipAutoTg && window._faydaTgMiniApp && window._faydaTgMiniApp.active) {
       window.faydaMiniAppDownload(u, outName, tgLabel);
       return;
@@ -2240,16 +2234,7 @@ let U = Lg("user"),
           it._downloadUrl = r.downloadUrl || "";
         }
       }
-      if (docsOnly.length && typeof window.faydaRecordDownloadHistory === "function") {
-        const _d0 = docsOnly[0];
-        const _d0Ext = /\.pdf$/i.test(_d0.filename || "") ? "pdf" : (/\.jpe?g$/i.test(_d0.filename || "") ? "jpg" : "png");
-        window.faydaRecordDownloadHistory("telegram_send", _d0.filename, {
-          tgSent: true,
-          tgFileId: _d0._tgFileId || "",
-          downloadUrl: _d0._downloadUrl || "",
-          fileExt: _d0Ext
-        });
-      }
+      // Telegram send does not create duplicate History rows
       return { ok: true, sentTo: lastSentTo, sentDocs: docsOnly };
     }
 
@@ -2293,16 +2278,7 @@ let U = Lg("user"),
           doc._downloadUrl = r.downloadUrl || "";
         }
       }
-      if (docs.length && typeof window.faydaRecordDownloadHistory === "function") {
-        const _p0 = docs[0];
-        const _p0Ext = /\.pdf$/i.test(_p0.filename || "") ? "pdf" : (/\.jpe?g$/i.test(_p0.filename || "") ? "jpg" : "png");
-        window.faydaRecordDownloadHistory("telegram_send", _p0.filename, {
-          tgSent: true,
-          tgFileId: _p0._tgFileId || "",
-          downloadUrl: _p0._downloadUrl || "",
-          fileExt: _p0Ext
-        });
-      }
+      // Telegram PDF send does not create duplicate History rows
       return { ok: true, sentTo: lastSentTo };
     }
 
@@ -2577,15 +2553,7 @@ let U = Lg("user"),
           blob: sendBlob
         });
         if (r && r.ok) {
-          if (typeof window.faydaRecordDownloadHistory === "function") {
-            const _aExt = /\.pdf$/i.test(r.filename || outName) ? "pdf" : (/\.jpe?g$/i.test(r.filename || outName) ? "jpg" : "png");
-            window.faydaRecordDownloadHistory("telegram_send", r.filename || outName, {
-              tgSent: true,
-              tgFileId: r.fileId || "",
-              downloadUrl: r.downloadUrl || "",
-              fileExt: _aExt
-            });
-          }
+          // Auto-send to Telegram does not create duplicate History rows
           notify(`✈ Sent ${kindLabel} to Telegram (${r.sentTo || username}) ✓`, "ok");
         } else if (r && r.needsStart) {
           _tgAutoSkipUntil[uKey] = Date.now() + 45000;
@@ -4128,9 +4096,7 @@ try {
           hasImg: Boolean(rec.img),
           snap: snapB
         };
-        H.push(_bEntry);
-        saveH();
-        _pushHistoryToCloud(_bEntry, rec.img).catch(() => {});
+        _saveUniqueNormalColorHistory(_bEntry, rec.img).catch(() => {});
         spend(1, { fcn: rec.fcn, file: rec.file, kind: "card" });
       });
       if (items && items.length) {
@@ -4312,9 +4278,7 @@ try {
           hasImg: Boolean(thumbImg),
           snap: snapS
         };
-        H.unshift(entry);
-        saveH();
-        _pushHistoryToCloud(entry, thumbImg).catch(() => {});
+        _saveUniqueNormalColorHistory(entry, thumbImg).catch(() => {});
         if (!isFreeSwap) {
           spend(1, { fcn: entry.fcn, file: entry.file, kind: 'card' });
           if (_uploadKey) _lastPaidUploadKey = _uploadKey;
@@ -4352,9 +4316,7 @@ try {
         hasImg: Boolean(_gImg),
         snap: _gSnap
       };
-      H.unshift(_gEntry);
-      saveH();
-      _pushHistoryToCloud(_gEntry, _gImg).catch(() => {});
+      _saveUniqueNormalColorHistory(_gEntry, _gImg).catch(() => {});
       spend(1, { fcn: H[0].fcn, file: H[0].file, kind: 'card' });
     };
   }
@@ -4382,8 +4344,7 @@ try {
         hasImg: Boolean(it.img),
         snap: it.snap || null
       };
-      H.unshift(_swEntry);
-      _pushHistoryToCloud(_swEntry, _swEntry.img).catch(() => {});
+      _saveUniqueNormalColorHistory(_swEntry, _swEntry.img).catch(() => {});
     }
     saveH();
   };
@@ -4455,7 +4416,7 @@ try {
       fcn: String(entry.fcn || "—"),
       file: cleanFile,
       kind: entry.kind || "convert",
-      profileMode: entry.profileMode || "color",
+      profileMode: "color",
       device: entry.device,
       tgSent: Boolean(entry.tgSent),
       tgFileId: String(entry.tgFileId || ""),
@@ -4584,67 +4545,137 @@ try {
     }
   }
 
-  window.faydaRecordDownloadHistory = function (kind, filename, optsOrBlob) {
-    if (!U || !U.token) return;
-    const rawFn = String(filename || "Document");
-    const inferredExt = /\.pdf$/i.test(rawFn) ? "pdf" : (/\.jpe?g$/i.test(rawFn) ? "jpg" : (/\.png$/i.test(rawFn) ? "png" : ""));
-    const cleanFile = _cleanDisplayName(rawFn);
-    const k = `${kind}|${cleanFile}`;
-    if (k === _lastDlLogKey && Date.now() - _lastDlLogAt < 1800) {
-      if (optsOrBlob && (optsOrBlob.tgFileId || optsOrBlob.downloadUrl) && H[0] && _matchHistKey(H[0].file, cleanFile)) {
-        if (optsOrBlob.tgFileId) H[0].tgFileId = optsOrBlob.tgFileId;
-        if (optsOrBlob.downloadUrl) H[0].downloadUrl = optsOrBlob.downloadUrl;
-        if (optsOrBlob.fileExt || inferredExt) H[0].fileExt = optsOrBlob.fileExt || inferredExt;
-        saveH(true);
-        _pushHistoryToCloud(H[0], H[0].img || false).catch(() => {});
+  const _DOWNLOAD_ONLY_HIST_KINDS = new Set(["download_png", "download_pdf", "download_jpg", "telegram_send"]);
+
+  function _histDedupeKey(rec) {
+    if (!rec || typeof rec !== "object") return "";
+    const fcnDigits = String(rec.fcn || "").replace(/\D/g, "");
+    if (fcnDigits.length >= 12) return `fcn:${fcnDigits}`;
+    const nm = _cleanDisplayName(rec.file || rec.fcn || "").toLowerCase().replace(/[^a-z0-9\u1200-\u137f]+/g, "");
+    return nm && nm !== "document" ? `name:${nm}` : "";
+  }
+
+  function _dedupeHistoryArray(list) {
+    const out = [];
+    const seen = new Map();
+    for (const r of (Array.isArray(list) ? list : [])) {
+      if (!r || typeof r !== "object") continue;
+      const k = String(r.kind || "convert").toLowerCase();
+      r.file = _cleanDisplayName(r.file || r.fcn || "Document");
+      const key = _histDedupeKey(r);
+      const isDlOnly = _DOWNLOAD_ONLY_HIST_KINDS.has(k);
+      if (isDlOnly && !r.snap) {
+        // Keep only if no primary conversion entry exists AND it actually has an image/file
+        if (key && seen.has(key)) continue;
+        if (!(r.img && r.img.length > 50) && !r.hasImg && !r.tgFileId && !r.downloadUrl) continue;
       }
-      return;
+      if (key && seen.has(key)) {
+        const prev = seen.get(key);
+        // Prefer keeping the single normal-color entry; enrich missing image/file fields without duplicating
+        if ((!prev.img || prev.img.length <= 50) && r.img && r.img.length > 50) {
+          prev.img = r.img;
+          prev.hasImg = true;
+        }
+        if (!prev.snap && r.snap) prev.snap = r.snap;
+        if (!prev.tgFileId && r.tgFileId) prev.tgFileId = r.tgFileId;
+        if (!prev.downloadUrl && r.downloadUrl) prev.downloadUrl = r.downloadUrl;
+        continue;
+      }
+      if (key) seen.set(key, r);
+      out.push(r);
     }
-    _lastDlLogKey = k;
-    _lastDlLogAt = Date.now();
+    return out;
+  }
 
-    const fcnVal = (optsOrBlob && optsOrBlob.fcn)
+  async function _saveUniqueNormalColorHistory(entry, rawColorImg = "") {
+    if (!entry || typeof entry !== "object") return entry;
+    entry.file = _cleanDisplayName(entry.file || entry.fcn || "Document");
+    entry.profileMode = "color";
+    let colorImg = rawColorImg || entry.img || "";
+    // Ensure the single saved History master copy is ALWAYS normal color PNG (not B&W)
+    if (entry.snap && entry.snap.fields && entry.snap.bw && typeof window.renderSnapshotToDataUrl === "function") {
+      try {
+        const colorSnap = { ...entry.snap, bw: false, whiteHalo: false };
+        const renderedColor = await window.renderSnapshotToDataUrl(colorSnap, window.TPL, { bw: false, whiteHalo: false });
+        if (renderedColor && renderedColor.length > 50) {
+          colorImg = renderedColor;
+        }
+        entry.snap = colorSnap;
+      } catch (_) {}
+    }
+    if (colorImg) {
+      entry.img = colorImg;
+      entry._origImg = colorImg;
+      entry.hasImg = true;
+    }
+
+    const key = _histDedupeKey(entry);
+    const existingIdx = key ? H.findIndex((x) => x && _histDedupeKey(x) === key) : -1;
+    let saved = entry;
+    if (existingIdx >= 0) {
+      const ex = H[existingIdx];
+      ex.file = entry.file;
+      if (entry.fcn && entry.fcn !== "—") ex.fcn = entry.fcn;
+      ex.profileMode = "color";
+      ex.t = entry.t || Date.now();
+      ex.ts = entry.ts || ex.t;
+      ex.expiresAt = (ex.t || Date.now()) + _HIST_TTL_MS;
+      if (colorImg) {
+        ex.img = colorImg;
+        ex._origImg = colorImg;
+        ex.hasImg = true;
+      }
+      if (entry.snap) ex.snap = entry.snap;
+      H.splice(existingIdx, 1);
+      H.unshift(ex);
+      saved = ex;
+    } else {
+      H.unshift(entry);
+    }
+    saveH();
+    _pushHistoryToCloud(saved, saved._origImg || saved.img || false).catch(() => {});
+    return saved;
+  }
+
+  window.faydaRecordDownloadHistory = function (kind, filename, optsOrBlob) {
+    const k = String(kind || "").toLowerCase();
+    // Never add new rows when pressing Download or sending to Telegram
+    if (_DOWNLOAD_ONLY_HIST_KINDS.has(k)) return;
+    if (!U || !U.token) return;
+    const cleanFile = _cleanDisplayName(filename || "Document");
+    const fcnVal = String(
+      (optsOrBlob && optsOrBlob.fcn)
       || (window.lastData && (window.lastData.fan_number || window.lastData.id_number))
-      || (H.find(x => x && x.fcn && x.fcn !== "—" && _matchHistKey(x.file, cleanFile)) || {}).fcn
-      || "—";
+      || "—"
+    );
+    const key = _histDedupeKey({ fcn: fcnVal, file: cleanFile });
+    if (key && H.some((x) => x && _histDedupeKey(x) === key)) return;
     const nowMs = Date.now();
-    const sibMatch = H.find(x => x && (
-      (String(fcnVal).replace(/\D/g, "").length >= 8 && String(x.fcn || "").replace(/\D/g, "") === String(fcnVal).replace(/\D/g, ""))
-      || _matchHistKey(x.file, cleanFile)
-    ) && ((x.img && x.img.length > 50) || x.hasImg));
-
-    let imgData = "";
-    if (optsOrBlob && typeof optsOrBlob.img === "string" && optsOrBlob.img.length > 50) {
-      imgData = optsOrBlob.img;
-    } else if (sibMatch && sibMatch.img && sibMatch.img.length > 50) {
-      imgData = sibMatch.img;
-    }
-
     const entry = {
       clientId: _makeClientId(),
       email: U.email || "",
-      fcn: String(fcnVal),
+      fcn: fcnVal,
       file: cleanFile,
-      kind: kind || "download_pdf",
-      profileMode: (optsOrBlob && optsOrBlob.profileMode) || (sibMatch && sibMatch.profileMode) || "color",
+      kind: k || "otp_pdf",
+      profileMode: "color",
       device: _detectDeviceLabel(),
-      tgSent: Boolean(kind === "telegram_send" || (optsOrBlob && optsOrBlob.tgSent)),
+      tgSent: false,
       tgFileId: String((optsOrBlob && optsOrBlob.tgFileId) || ""),
       downloadUrl: String((optsOrBlob && optsOrBlob.downloadUrl) || ""),
-      fileExt: String((optsOrBlob && optsOrBlob.fileExt) || inferredExt || ""),
+      fileExt: String((optsOrBlob && optsOrBlob.fileExt) || "pdf"),
       t: nowMs,
       ts: nowMs,
       expiresAt: nowMs + _HIST_TTL_MS,
-      img: imgData,
-      hasImg: Boolean(imgData || (sibMatch && sibMatch.hasImg)),
-      snap: (sibMatch && sibMatch.snap) || null
+      img: "",
+      hasImg: false,
+      snap: null
     };
     H.unshift(entry);
     saveH(true);
     if (Q("#p-history") && !Q("#p-history").classList.contains("hide")) {
       try { hist(); } catch (_) {}
     }
-    _pushHistoryToCloud(entry, imgData ? imgData : false).catch(() => {});
+    _pushHistoryToCloud(entry, false).catch(() => {});
   };
 
   function _mergeCloudHistory(cloudMeta) {
@@ -4704,8 +4735,9 @@ try {
     });
 
     merged.sort((a, b) => (_normTs(b) || 0) - (_normTs(a) || 0));
+    const deduped = _dedupeHistoryArray(merged);
     H.length = 0;
-    merged.forEach(x => H.push(x));
+    deduped.forEach(x => H.push(x));
     [...sel].forEach(k => { if (!Number.isInteger(k) || k < 0 || k >= H.length) sel.delete(k); });
     saveH(true);
 
@@ -5060,25 +5092,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
       window._bwProfile = !window._bwProfile;
       if (typeof render === "function" && window._lastRenderData) {
         await render(window._lastRenderData, window._bwProfile);
-        if (typeof saveH === "function") {
-          const f = typeof get === "function" ? get() : window._lastRenderData;
-          const _bwNow = Date.now();
-          const _bwSnap = typeof window.captureFullRenderSnapshot === "function" ? window.captureFullRenderSnapshot(f, Boolean(window._bwProfile), Boolean(window._whitePhotoHalo)) : null;
-          const _bwMode = window._bwProfile ? (window._whitePhotoHalo ? "bw-halo" : "bw") : (window._whitePhotoHalo ? "color-halo" : "color");
-          H.unshift({
-            email: (U && U.email) || "guest",
-            fcn: f.fan_number || "—",
-            file: (f.full_name_en ? f.full_name_en.replace(/[^a-z0-9]+/gi, "_") : (_bwNow % 1e9) + "_pair") + (window._bwProfile ? "_bw_profile" : "_color_profile"),
-            t: _bwNow,
-            ts: _bwNow,
-            profileMode: _bwMode,
-            img: Q("#out").toDataURL("image/png"),
-            snap: _bwSnap
-          });
-          saveH();
-        }
       }
-      
     };
   }
 
@@ -5134,8 +5148,8 @@ async function rerenderAllHistoryToCurrentTemplate() {
     const allBw = hasSel && chosen.every(r => _getHistProfObj(r).bw);
     const allColor = hasSel && chosen.every(r => !_getHistProfObj(r).bw);
     const allHalo = hasSel && chosen.every(r => _getHistProfObj(r).halo);
-    if (colBtn) colBtn.style.cssText = allColor ? "background:#1c5468;color:#ffffff;border-color:#1c5468" : "";
-    if (bwBtn) bwBtn.style.cssText = allBw ? "background:#1e293b;color:#ffffff;border-color:#1e293b" : "";
+    if (colBtn) colBtn.style.cssText = allColor ? "background:#0f766e;color:#ffffff;border-color:#0f766e" : "";
+    if (bwBtn) bwBtn.style.cssText = allBw ? "background:#0f172a;color:#ffffff;border-color:#0f172a" : "";
     if (haloBtn) haloBtn.style.cssText = allHalo ? "background:#ecfdf5;color:#0f766e;border-color:#14b8a6" : "";
   }
 
@@ -5178,7 +5192,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
   }
 
   function hist() {
-    const _pruned = _pruneExpiredH(H);
+    const _pruned = _dedupeHistoryArray(_pruneExpiredH(H));
     if (_pruned.length !== H.length) {
       H.length = 0;
       _pruned.forEach(x => H.push(x));
@@ -5396,9 +5410,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
             rec.snap.bw = nextObj.bw;
             rec.snap.whiteHalo = nextObj.halo;
           }
-          saveH();
           hist();
-          _pushHistoryToCloud(rec, nextUrl).catch(() => {});
           if (_histPvOpen) updateHistoryMirrorPreview();
           notify(nextObj.note, "ok");
         } else {
@@ -5654,20 +5666,14 @@ async function rerenderAllHistoryToCurrentTemplate() {
         const targetKey = nextBw ? (nextHalo ? "bw-halo" : "bw") : (nextHalo ? "color-halo" : "color");
         const modeObj = _HIST_PROF_MODES.find(m => m.key === targetKey) || _HIST_PROF_MODES[0];
 
-        if (!rec.snap && !rec._origImg && rec.img) rec._origImg = rec.img;
+        if (!rec._origImg && rec.img && _getHistProfMode(rec) === "color") rec._origImg = rec.img;
         const nextUrl = await _renderHistRecMode(rec, modeObj, null);
         if (nextUrl) {
           rec.img = nextUrl;
           rec.profileMode = modeObj.key;
-          if (rec.snap) {
-            rec.snap.bw = modeObj.bw;
-            rec.snap.whiteHalo = modeObj.halo;
-          }
-          _pushHistoryToCloud(rec, nextUrl).catch(() => {});
           updated++;
         }
       }
-      saveH();
       hist();
       if (_histPvOpen) await updateHistoryMirrorPreview();
       if (updated) {
@@ -6579,9 +6585,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
                 hasImg: Boolean(res.img),
                 snap: res.snap || null
               };
-              H.unshift(entry);
-              saveH();
-              _pushHistoryToCloud(entry, entry.img).catch(() => {});
+              _saveUniqueNormalColorHistory(entry, entry.img).catch(() => {});
             }
             if (neededEtb > 0) {
               spend(1, { fcn: (res.fields && res.fields.fan_number) || st.pf || "—", file: (st.pf || "otp") + "_card", kind: "fan_card" }, neededEtb);
@@ -6792,9 +6796,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
         hasImg: Boolean(res.img),
         snap: res.snap || null
       };
-      H.unshift(entry);
-      saveH();
-      _pushHistoryToCloud(entry, entry.img).catch(() => {});
+      _saveUniqueNormalColorHistory(entry, entry.img).catch(() => {});
 
       if (!botPaid) {
         spend(1, { fcn: entry.fcn, file: outStem, kind: "card" });
@@ -6848,7 +6850,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
   const RENDER_API_URL = "https://fayda-render-api.onrender.com";
   window.FAYDA_V522_CONFIG = Object.assign(
     {
-      version: "555",
+      version: "556",
       renderApiUrl: RENDER_API_URL,
       renderMaxSeconds: 10,
       targetMbPerId: 4,
@@ -7487,7 +7489,7 @@ async function rerenderAllHistoryToCurrentTemplate() {
   // ---------------------------------------------------------------------------
   // 8. Conversion History Cleanup (3 Toolbar Buttons + 5-Column Table)
   // ---------------------------------------------------------------------------
-  const HIDE_HIST_BTNS = ["hnj", "hnf", "hj", "hsp", "hp2", "hpv", "h-col", "h-bw", "h-halo", "h-edit"];
+  const HIDE_HIST_BTNS = ["hnj", "hnf", "hj", "hsp", "hp2", "hpv", "h-halo", "h-edit"];
   const HIST_DATE_RE = new RegExp("([A-Z][a-z]{2}\\s+\\d{1,2},?\\s+\\d{4}(?:,?\\s+\\d{1,2}:\\d{2}\\s*(?:AM|PM))?|\\d{4}-\\d{2}-\\d{2}(?:\\s+\\d{1,2}:\\d{2})?|\\d{1,2}/\\d{1,2}/\\d{4})", "i");
 
   function simplifyHistoryUi() {
@@ -7533,6 +7535,13 @@ async function rerenderAllHistoryToCurrentTemplate() {
       const tSpan = document.createElement("span");
       tSpan.className = "v522-hist-title";
       tSpan.textContent = topTxt || "—";
+      const rowBwBtn = tds[4].querySelector("button[data-bw]");
+      if (rowBwBtn && /B&W/i.test(rowBwBtn.textContent || "")) {
+        const bwBadge = document.createElement("span");
+        bwBadge.className = "v556-bw-pill";
+        bwBadge.textContent = "B&W";
+        tSpan.appendChild(bwBadge);
+      }
       tds[1].appendChild(tSpan);
       if (subTxt) {
         const sSpan = document.createElement("span");
